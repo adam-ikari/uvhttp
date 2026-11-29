@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-11-29T22:11:57"
+updated: "2026-11-29T22:41:28"
 ---
 
 <!-- compiled_truth -->
@@ -254,4 +254,10 @@ updated: "2026-11-29T22:11:57"
   kind: decision
   summary: "v3.1.2 pre-release 首次门禁：benchmark success、release gate failure（4 类既有问题：compression_server UAF、TempDir 硬编码 /tmp/opencode、umbrella 未暴露 connection API、minimal 无 mbedtls target）。修复提交 503bc4e 本地复现 CI 失败配置全绿（minimal 103/all-on 136/static-files 136 + 四配置 + 52 示例）。用户说 fix：force-push v3.1.2 tag 到 503bc4e、删除并重建 pre-release 触发门禁重跑（release gate 46271452579、benchmark 46271452614）"
   source: "gh release / git tag -f / 本地 CI 配置复现 + ctest"
+  affects: [production-readiness-push]
+
+- time: 2026-11-29T22:41:28
+  kind: evidence
+  summary: "v3.1.2 重跑门禁双绿：release gate 46271452579 success、benchmark 46271452614 success；pre-release 已发布（2026-11-29T14:11:27Z），tag 两端一致指向 503bc4e。按项目策略 pre-release 是转正式发布的必经阶段，正式 release（latest）需用户另行授权"
+  source: "gh api actions/runs + gh release view + tag ref 验证"
   affects: [production-readiness-push]
