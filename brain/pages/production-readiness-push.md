@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-11-27T16:40:23"
+updated: "2026-11-29T22:11:57"
 ---
 
 <!-- compiled_truth -->
@@ -248,4 +248,10 @@ updated: "2026-11-27T16:40:23"
   kind: decision
   summary: "用户授权发布 3.1.2：版本 bump（VERSION/CHANGELOG EN+ZH 38 h2 对齐/README+CN/VitePress 元数据）提交 ce81937；tag v3.1.2 已 push；经 question 确认后 gh release create --prerelease 成功，触发 ci-release-gate(45967170068) 与 ci-benchmark(45967170039)。本地全门禁绿：52/52 示例、doc-sync 31 对、check-docs、长度门禁、test-validity、VitePress build、四配置 ctest 135/136/135/135"
   source: "VERSION + CHANGELOG + README + VitePress config + gh release create + gh run list"
+  affects: [production-readiness-push]
+
+- time: 2026-11-29T22:11:57
+  kind: decision
+  summary: "v3.1.2 pre-release 首次门禁：benchmark success、release gate failure（4 类既有问题：compression_server UAF、TempDir 硬编码 /tmp/opencode、umbrella 未暴露 connection API、minimal 无 mbedtls target）。修复提交 503bc4e 本地复现 CI 失败配置全绿（minimal 103/all-on 136/static-files 136 + 四配置 + 52 示例）。用户说 fix：force-push v3.1.2 tag 到 503bc4e、删除并重建 pre-release 触发门禁重跑（release gate 46271452579、benchmark 46271452614）"
+  source: "gh release / git tag -f / 本地 CI 配置复现 + ctest"
   affects: [production-readiness-push]
