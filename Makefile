@@ -2,7 +2,7 @@
 # Direct cmake wrapper — no dependency on GNUmakefile
 # Use with: make <target>
 
-.PHONY: help build build-release build-coverage test bench verify-memory-safety coverage \
+.PHONY: help build build-release build-coverage test bench verify-memory-safety verify-release-gate coverage \
         check-syntax check-docs docs docs-clean docs-preview clean clean-all rebuild cmake cmake-options install-deps
 
 help:
@@ -17,6 +17,7 @@ help:
 	@echo "Test targets:"
 	@echo "  make test               - Run tests"
 	@echo "  make verify-memory-safety - ASan + UBSan gate"
+	@echo "  make verify-release-gate  - Mirror ci-release-gate's 6 compile/test configs"
 	@echo "  make coverage           - Generate coverage report"
 	@echo ""
 	@echo "Quality targets:"
@@ -88,6 +89,10 @@ verify-memory-safety:
 		echo "==> FAIL: sanitizer findings detected. See output above."; \
 	fi; \
 	exit $$status
+
+verify-release-gate:
+	@echo "==> Mirroring ci-release-gate compile + fast-test surface (6 configs)..."
+	@bash scripts/ci/verify-release-gate.sh
 
 coverage:
 	@echo "Generating coverage report..."

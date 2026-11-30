@@ -133,7 +133,11 @@ jobs:
           # lcov 2.x（ubuntu-latest 当前 2.4）把 vendored deps/miniz.c 的 gcov
           # 计数器不一致当成致命错误。这与本库代码无关，但不能跳过整个报告；
           # 忽略该错误类，并把 deps 从报告里移除（与 CMake 的 coverage 目标一致）。
-          lcov --capture --directory . --output-file coverage.info --ignore-errors inconsistent
+          # lcov_branch_coverage=1 makes geninfo collect BRDA from the gcov
+          # data (--coverage already records branch counters). Without it the
+          # report only shows line/function coverage, hiding the #if feature
+          # cuts that are this project's highest-risk surface.
+          lcov --capture --directory . --output-file coverage.info --rc lcov_branch_coverage=1 --ignore-errors inconsistent
           # Each test target compiles the sources independently, so lcov emits
           # many SF blocks per file. lcov 2.x merges them incorrectly for files
           # exercised mainly by mocks (connection.c 45.3% vs ~79.6% actual).
@@ -143,9 +147,9 @@ jobs:
           # lcov 2.x treats an unused exclude pattern as a fatal error (exit 25).
           # '/usr/*' is defensive (some toolchains instrument system headers)
           # and is legitimately unused in our builds, so allow it.
-          lcov --remove coverage.info '/usr/*' '*/deps/*' --output-file coverage.info --ignore-errors inconsistent,unused
-          lcov --list coverage.info --ignore-errors inconsistent
-          genhtml coverage.info --output-directory coverage-report --ignore-errors inconsistent
+          lcov --remove coverage.info '/usr/*' '*/deps/*' --output-file coverage.info --rc lcov_branch_coverage=1 --ignore-errors inconsistent,unused
+          lcov --list coverage.info --rc lcov_branch_coverage=1 --ignore-errors inconsistent
+          genhtml coverage.info --output-directory coverage-report --rc lcov_branch_coverage=1 --ignore-errors inconsistent
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v7.0.2
