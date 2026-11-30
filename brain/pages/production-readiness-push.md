@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-11-29T22:41:28"
+updated: "2026-11-30T13:00:54"
 ---
 
 <!-- compiled_truth -->
@@ -260,4 +260,10 @@ updated: "2026-11-29T22:41:28"
   kind: evidence
   summary: "v3.1.2 重跑门禁双绿：release gate 46271452579 success、benchmark 46271452614 success；pre-release 已发布（2026-11-29T14:11:27Z），tag 两端一致指向 503bc4e。按项目策略 pre-release 是转正式发布的必经阶段，正式 release（latest）需用户另行授权"
   source: "gh api actions/runs + gh release view + tag ref 验证"
+  affects: [production-readiness-push]
+
+- time: 2026-11-30T13:00:54
+  kind: decision
+  summary: "用户问'覆盖率够了吗'：实测 lines 80.4% (4323/5374) / functions 94.8% (289/305) / branches 无数据（本地 lcov 1.14 采集不出）；nightly 只上传报告无阈值门禁。判断两处都不够：验证配置覆盖度（v3.1.2 首轮门禁失败实证）、代码分支覆盖不可见。修：scripts/ci/verify-release-gate.sh 精确镜像 release gate 六配置（每配置清理避免撑爆 /tmp）、Makefile 入口、ci-nightly lcov 四处加 branch flag。6/6 绿 + 变异验证（去 connection include 复现 CI 失败）。未做覆盖率阈值门禁（需定阈值，风险高）"
+  source: "lcov --summary 实测 + verify-release-gate.sh + 变异验证 + gh workflow"
   affects: [production-readiness-push]
