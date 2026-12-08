@@ -99,9 +99,9 @@ coverage:
 	@if [ -d build_coverage ]; then \
 		command -v gcovr >/dev/null 2>&1 || { echo "Error: gcovr not found. Install it with 'pip install gcovr'."; exit 1; }; \
 		cd build_coverage && ctest && \
-		gcovr --root .. --exclude '.*/deps/.*' --exclude '/usr/.*' --exclude '.*/test/.*' --exclude '.*/benchmark/.*' --exclude '.*/manual/.*' --lcov coverage.info && \
+		gcovr --root .. --gcov-exclude '.*/deps/.*' --exclude '.*/deps/.*' --exclude '/usr/.*' --exclude '.*/test/.*' --exclude '.*/benchmark/.*' --exclude '.*/manual/.*' --lcov coverage.info && \
 		mkdir -p coverage_html && \
-		gcovr --root .. --exclude '.*/deps/.*' --exclude '/usr/.*' --exclude '.*/test/.*' --exclude '.*/benchmark/.*' --exclude '.*/manual/.*' --html-details coverage_html/index.html; \
+		gcovr --root .. --gcov-exclude '.*/deps/.*' --exclude '.*/deps/.*' --exclude '/usr/.*' --exclude '.*/test/.*' --exclude '.*/benchmark/.*' --exclude '.*/manual/.*' --html-details coverage_html/index.html; \
 	else \
 		echo "Error: build_coverage directory not found. Run 'make build-coverage' first."; \
 		exit 1; \
