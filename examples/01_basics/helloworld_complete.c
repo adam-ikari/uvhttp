@@ -79,9 +79,9 @@ static int hello_handler(uvhttp_request_t* request,
     app_context_t* ctx = g_ctx;
     if (!ctx || !ctx->config) {
         fprintf(stderr, "Error: Application context not found\n");
-        
+
         const char* err = "Internal Server Error";
-        
+
         return uvhttp_respond(response, 500, NULL, err, strlen(err));
     }
 
@@ -108,9 +108,9 @@ static int hello_handler(uvhttp_request_t* request,
         (size_t)UVHTTP_MAX_BODY_SIZE / (1024 * 1024)
     );
 
-    
-    
-    
+
+
+
 
     printf("Request handled: %s %s (Active connections: %zu/%d)\n",
            uvhttp_method_to_string(request->method),

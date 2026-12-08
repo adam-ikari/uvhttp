@@ -41,10 +41,10 @@ static void on_signal(uv_signal_t* handle, int signum) {
 
 static int hello_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     (void)req;
-    
-    
+
+
     const char* body = "Hello from embedded uvhttp!\n";
-    
+
     return (int)uvhttp_respond(res, 200, "text/plain; charset=utf-8", body, strlen(body));
 }
 

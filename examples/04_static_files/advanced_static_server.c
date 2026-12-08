@@ -37,10 +37,10 @@ void signal_handler(int signal) {
 int stats_handler(uvhttp_request_t* request, uvhttp_response_t* response) {
     app_context_t* ctx = (app_context_t*)request->client->loop->data;
     if (!ctx || !ctx->static_ctx) {
-        
-        
+
+
         const char* error = "{\"error\":\"Static context not initialized\"}";
-        
+
         uvhttp_respond(response, 500, "application/json", error, strlen(error));
         return -1;
     }
@@ -48,10 +48,10 @@ int stats_handler(uvhttp_request_t* request, uvhttp_response_t* response) {
     /* 使用 cJSON 创建 JSON 响应 */
     cJSON* json_obj = cJSON_CreateObject();
     if (!json_obj) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to create JSON\"}";
-        
+
         uvhttp_respond(response, 500, "application/json", error, strlen(error));
         return -1;
     }
@@ -64,10 +64,10 @@ int stats_handler(uvhttp_request_t* request, uvhttp_response_t* response) {
     cJSON_Delete(json_obj);
 
     if (!json_string) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to generate JSON\"}";
-        
+
         uvhttp_respond(response, 500, "application/json", error, strlen(error));
         return -1;
     }

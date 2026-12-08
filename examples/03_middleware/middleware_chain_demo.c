@@ -37,11 +37,11 @@ static int auth_middleware(uvhttp_request_t* req, uvhttp_response_t* resp, uvhtt
         // 使用 cJSON 创建 JSON 错误响应
         cJSON* error_obj = cJSON_CreateObject();
         if (!error_obj) {
-            
-            
-            
+
+
+
             const char* error = "{\"error\":\"未授权\"}";
-            
+
             uvhttp_respond_with_headers(resp, 401, (uvhttp_header_view_t[]){{"Content-Type", "application/json; charset=utf-8"}, {"WWW-Authenticate", "Bearer"}}, 2, error, strlen(error));
             return UVHTTP_MIDDLEWARE_STOP;
         }
@@ -53,11 +53,11 @@ static int auth_middleware(uvhttp_request_t* req, uvhttp_response_t* resp, uvhtt
         cJSON_Delete(error_obj);
 
         if (!error_string) {
-            
-            
-            
+
+
+
             const char* error = "{\"error\":\"未授权\"}";
-            
+
             uvhttp_respond_with_headers(resp, 401, (uvhttp_header_view_t[]){{"Content-Type", "application/json; charset=utf-8"}, {"WWW-Authenticate", "Bearer"}}, 2, error, strlen(error));
             return UVHTTP_MIDDLEWARE_STOP;
         }
@@ -109,10 +109,10 @@ static int user_handler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     // 使用 cJSON 创建 JSON 响应
     cJSON* json_obj = cJSON_CreateObject();
     if (!json_obj) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to create JSON\"}";
-        
+
         return uvhttp_respond(resp, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -122,10 +122,10 @@ static int user_handler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     cJSON_Delete(json_obj);
 
     if (!json_string) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to generate JSON\"}";
-        
+
         return uvhttp_respond(resp, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -143,10 +143,10 @@ static int admin_handler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     // 使用 cJSON 创建 JSON 响应
     cJSON* json_obj = cJSON_CreateObject();
     if (!json_obj) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to create JSON\"}";
-        
+
         return uvhttp_respond(resp, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -156,10 +156,10 @@ static int admin_handler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     cJSON_Delete(json_obj);
 
     if (!json_string) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to generate JSON\"}";
-        
+
         return uvhttp_respond(resp, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -177,10 +177,10 @@ static int health_handler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     // 使用 cJSON 创建 JSON 响应
     cJSON* json_obj = cJSON_CreateObject();
     if (!json_obj) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to create JSON\"}";
-        
+
         return uvhttp_respond(resp, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -190,10 +190,10 @@ static int health_handler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     cJSON_Delete(json_obj);
 
     if (!json_string) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to generate JSON\"}";
-        
+
         return uvhttp_respond(resp, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 

@@ -77,9 +77,9 @@ static int hello_handler(uvhttp_request_t* request, uvhttp_response_t* response)
 
     app_context_t* ctx = g_ctx;
     if (!ctx || !ctx->config) {
-        
+
         const char* err = "Internal Server Error";
-        
+
         return uvhttp_respond(response, 500, NULL, err, strlen(err));
     }
 

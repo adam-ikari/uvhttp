@@ -156,13 +156,13 @@ static int on_http_request(uvhttp_request_t* request, uvhttp_response_t* respons
     }
 
     /* Default response */
-    
-    
+
+
 
     const char* body = "WebSocket Performance Test Server\n\nEndpoints:\n"
                       "  /ws - WebSocket endpoint (echo server)\n"
                       "  /health - Health check\n";
-    
+
 
     uvhttp_respond(response, 200, "text/plain", body, strlen(body));
     return UVHTTP_OK;

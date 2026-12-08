@@ -131,9 +131,9 @@ static int handler_strategy_1(uvhttp_request_t* request, uvhttp_response_t* resp
     
     size_t content_len = strlen(large_content);
     
-    
-    
-    
+
+
+
     
     /* 使用自定义策略 1 */
     if (custom_strategy_1("sample.txt", content_len)) {
@@ -170,9 +170,9 @@ static int handler_strategy_2(uvhttp_request_t* request, uvhttp_response_t* resp
     
     size_t content_len = strlen(json_content);
     
-    
-    
-    
+
+
+
     
     /* 使用自定义策略 2 */
     if (custom_strategy_2("application/json", content_len)) {
@@ -205,9 +205,9 @@ static int handler_strategy_3(uvhttp_request_t* request, uvhttp_response_t* resp
     
     size_t content_len = strlen(content);
     
-    
-    
-    
+
+
+
     
     /* 使用自定义策略 3（最灵活，考虑客户端支持） */
     if (custom_strategy_3(request, content_len)) {
@@ -247,7 +247,7 @@ static int handler_convenient(uvhttp_request_t* request, uvhttp_response_t* resp
     /* 单一判定点：纯谓词 + 设置动作，便捷包装已删除 */
     uvhttp_response_set_compress(
         response, uvhttp_should_compress_by_content_type("text/html"));
-    
+
     return uvhttp_respond(response, 200, "text/html", content, content_len);
 }
 

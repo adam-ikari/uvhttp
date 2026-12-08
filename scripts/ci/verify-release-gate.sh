@@ -14,7 +14,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BUILD_ROOT="${BUILD_ROOT:-/tmp/opencode/uvhttp-release-gate}"
+BUILD_ROOT="${BUILD_ROOT:-${TMPDIR:-/tmp}/uvhttp-release-gate}"
 JOBS="${JOBS:-$(nproc)}"
 
 # name|cmake flags|run fast tests (matches matrix run-tests + ubuntu-test-fast)

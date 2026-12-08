@@ -32,8 +32,8 @@ static int simple_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
         method = "UNKNOWN";
     }
 
-    
-    
+
+
 
     char response[1024];
     snprintf(response, sizeof(response),
@@ -42,7 +42,7 @@ static int simple_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
         "</body>"
         "</html>", html_prefix, path, method);
 
-    
+
 
     return uvhttp_respond(res, 200, "text/html; charset=utf-8", response, strlen(response));
 }

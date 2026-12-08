@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-08T12:07:29"
+updated: "2026-12-08T12:57:16"
 ---
 
 <!-- compiled_truth -->
@@ -272,4 +272,10 @@ updated: "2026-12-08T12:07:29"
   kind: reversal
   summary: "nightly 自 12 月 3 日连续红：lcov 2.4 + gcov 15.2.0 在 capture 阶段 die(unknown index 0)（FNA 引用未声明 FN 索引，lcovutil.pm:8900）。--ignore-errors 无效。推翻上一轮把 lcov 分支 flag 当解法：改用 gcovr（原生合并多 target、分支默认导出、上游声明支持 gcc-15），删除 fix_lcov_aggregation.py。本地 GCC 11.4 + gcovr 8.6 实测 lines 80.4%/functions 94.8%/branches 72.5%，make coverage 端到端通过。CI 的 gcov 15 环境无法本地验证"
   source: "gh run 47755568733 日志 + lcovutil 2.4 源码 + 本地 gcovr 实测"
+  affects: [production-readiness-push]
+
+- time: 2026-12-08T12:57:16
+  kind: decision
+  summary: "按项目流程（issue #496 原文：修复后合并，nightly 自动验证）开 PR #510：fix/nightly-lcov-unused → main（13 提交，含 3.1.2 发布、release gate 修复、verify-release-gate 脚本、nightly gcovr 修复，Closes #496）。不自行合并，合并权留用户。PR CI 在真实 GCC 15 环境验证本地无法确认的部分"
+  source: "gh pr create #510 + git rev-list（origin/main 仅多 #509 合并提交）"
   affects: [production-readiness-push]

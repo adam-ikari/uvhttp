@@ -41,8 +41,8 @@ static int ws_close_handler(uvhttp_ws_connection_t* ws_conn) {
 static int http_handler(uvhttp_request_t* request, uvhttp_response_t* response) {
     (void)request;  // 避免未使用参数警告
     
-    
-    
+
+
     
     const char* html = 
         "<!DOCTYPE html>"
@@ -81,7 +81,7 @@ static int http_handler(uvhttp_request_t* request, uvhttp_response_t* response) 
         "</body>"
         "</html>";
     
-    
+
     uvhttp_respond(response, 200, "text/html; charset=utf-8", html, strlen(html));
     
     return 0;

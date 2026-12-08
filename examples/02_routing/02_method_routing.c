@@ -58,10 +58,10 @@ int get_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     // 使用 cJSON 创建 JSON 对象
     cJSON* json_obj = cJSON_CreateObject();
     if (!json_obj) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to create JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -81,10 +81,10 @@ int get_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     cJSON_Delete(json_obj);
 
     if (!json_string) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to generate JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -106,10 +106,10 @@ int post_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     // 使用 cJSON 创建 JSON 对象
     cJSON* json_obj = cJSON_CreateObject();
     if (!json_obj) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to create JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -133,10 +133,10 @@ int post_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     cJSON_Delete(json_obj);
 
     if (!json_string) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to generate JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -158,10 +158,10 @@ int put_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     // 使用 cJSON 创建 JSON 对象
     cJSON* json_obj = cJSON_CreateObject();
     if (!json_obj) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to create JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -185,10 +185,10 @@ int put_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     cJSON_Delete(json_obj);
 
     if (!json_string) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to generate JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -208,10 +208,10 @@ int delete_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     // 使用 cJSON 创建 JSON 对象
     cJSON* json_obj = cJSON_CreateObject();
     if (!json_obj) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to create JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -226,10 +226,10 @@ int delete_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     cJSON_Delete(json_obj);
 
     if (!json_string) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to generate JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -250,10 +250,10 @@ int method_not_allowed_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     // 使用 cJSON 创建 JSON 对象
     cJSON* json_obj = cJSON_CreateObject();
     if (!json_obj) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to create JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 
@@ -276,10 +276,10 @@ int method_not_allowed_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     cJSON_Delete(json_obj);
 
     if (!json_string) {
-        
-        
+
+
         const char* error = "{\"error\":\"Failed to generate JSON\"}";
-        
+
         return uvhttp_respond(res, 500, "application/json; charset=utf-8", error, strlen(error));
     }
 

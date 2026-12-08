@@ -79,4 +79,3 @@ TEST_F(ConfigValidationGateTest, TakeConfigReplacesOwnedConfig) {
     ASSERT_EQ(uvhttp_server_take_config(server_, second), UVHTTP_OK);
     EXPECT_EQ(uvhttp_server_get_config(server_), second);
 }
-

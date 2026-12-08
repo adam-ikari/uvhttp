@@ -46,14 +46,14 @@ static app_context_t* g_ctx = NULL;
 static int on_request(uvhttp_request_t* request, uvhttp_response_t* response) {
     (void)request;
     /* Set status and headers */
-    
-    
-    
-    
+
+
+
+
 
     /* Simple response body */
     const char* body = "HTTPS Performance Test OK";
-    
+
 
     /* Send response */
     uvhttp_respond_with_headers(response, 200, (uvhttp_header_view_t[]){{"Content-Type", "text/plain"}, {"Server", "uvhttp/https-perf"}, {"Connection", "keep-alive"}}, 3, body, strlen(body));
@@ -70,13 +70,13 @@ static int on_request(uvhttp_request_t* request, uvhttp_response_t* response) {
 static int on_request_json(uvhttp_request_t* request, uvhttp_response_t* response) {
     (void)request;
     /* Set status and headers */
-    
-    
-    
+
+
+
 
     /* JSON response body */
     const char* json_body = "{\"status\":\"ok\",\"message\":\"HTTPS performance test\",\"requests\":0}";
-    
+
 
     /* Send response */
     uvhttp_respond_with_headers(response, 200, (uvhttp_header_view_t[]){{"Content-Type", "application/json"}, {"Server", "uvhttp/https-perf"}}, 2, json_body, strlen(json_body));

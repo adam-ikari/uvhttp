@@ -147,14 +147,14 @@ static void on_db_query_complete(uv_timer_t* handle) {
     }
 
     /* Send response */
-    
-    
+
+
     
     char content_length_str[32];
     snprintf(content_length_str, sizeof(content_length_str), "%zu", ctx->response_length);
     
-    
-    
+
+
     uvhttp_respond_with_headers(ctx->response, 200, (uvhttp_header_view_t[]){{"Content-Type", "application/json"}, {"Content-Length", content_length_str}}, 2, ctx->response_body, ctx->response_length);
 
     /* Cleanup */
@@ -395,9 +395,9 @@ static int compression_text_handler(uvhttp_request_t* request, uvhttp_response_t
 
     size_t text_len = strlen(compressible_text);
 
-    
-    
-    
+
+
+
     
 #if UVHTTP_FEATURE_COMPRESSION
     /* Use helper function for smart compression decision */
@@ -445,9 +445,9 @@ static int compression_json_handler(uvhttp_request_t* request, uvhttp_response_t
 
     size_t json_len = strlen(json_data);
 
-    
-    
-    
+
+
+
     
 #if UVHTTP_FEATURE_COMPRESSION
     /* Use helper function for smart compression decision */
