@@ -140,7 +140,12 @@ jobs:
           # on ubuntu-latest. Branch counters are exported by default (gcovr
           # 8.x): --coverage already records them, and BRDA is what makes
           # feature #if cuts visible.
-          EXCLUDES=(--gcov-exclude '.*deps/.*' --exclude '.*/deps/.*' --exclude '/usr/.*' --exclude '.*/test/.*' --exclude '.*/benchmark/.*' --exclude '.*/manual/.*')
+          # deps/*.gcda carry stale notes stamps; gcov fails on them with
+          # "stamp mismatch" before any filter applies (--gcov-exclude filters
+          # gcov OUTPUT files, not which files gcov is invoked on). deps are
+          # excluded from the report anyway, so drop their counters up front.
+          find ../deps -name '*.gcda' -delete 2>/dev/null || true
+          EXCLUDES=(--exclude '.*/deps/.*' --exclude '/usr/.*' --exclude '.*/test/.*' --exclude '.*/benchmark/.*' --exclude '.*/manual/.*')
           gcovr --root .. "${EXCLUDES[@]}" --lcov coverage.info
           mkdir -p coverage-report
           gcovr --root .. "${EXCLUDES[@]}" --html-details coverage-report/index.html \
