@@ -140,7 +140,7 @@ jobs:
           # on ubuntu-latest. Branch counters are exported by default (gcovr
           # 8.x): --coverage already records them, and BRDA is what makes
           # feature #if cuts visible.
-          EXCLUDES=(--gcov-exclude '.*/deps/.*' --exclude '.*/deps/.*' --exclude '/usr/.*' --exclude '.*/test/.*' --exclude '.*/benchmark/.*' --exclude '.*/manual/.*')
+          EXCLUDES=(--gcov-exclude '.*deps/.*' --exclude '.*/deps/.*' --exclude '/usr/.*' --exclude '.*/test/.*' --exclude '.*/benchmark/.*' --exclude '.*/manual/.*')
           gcovr --root .. "${EXCLUDES[@]}" --lcov coverage.info
           mkdir -p coverage-report
           gcovr --root .. "${EXCLUDES[@]}" --html-details coverage-report/index.html \
