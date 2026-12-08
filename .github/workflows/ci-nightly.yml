@@ -149,7 +149,7 @@ jobs:
           gcovr --root .. "${EXCLUDES[@]}" --lcov coverage.info
           mkdir -p coverage-report
           gcovr --root .. "${EXCLUDES[@]}" --html-details coverage-report/index.html \
-            --title "UVHTTP coverage report"
+            --html-title "UVHTTP coverage report"
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v7.0.2
