@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-08T13:58:35"
+updated: "2026-12-08T16:33:56"
 ---
 
 <!-- compiled_truth -->
@@ -290,4 +290,10 @@ updated: "2026-12-08T13:58:35"
   kind: decision
   summary: "用户授权合并：PR #510 以 merge commit 合入 main（17e4820），本地 main 已同步 0/0。main 无分支保护。已手动 dispatch nightly（47998208297）在 main 上立即验证 gcovr 修复，不等下一晚计划任务；监控 test-coverage job"
   source: "gh pr merge 510 --merge + gh workflow run ci-nightly.yml --ref main"
+  affects: [production-readiness-push]
+
+- time: 2026-12-08T16:33:56
+  kind: evidence
+  summary: "nightly 修复完成并验证：手动 dispatch 48018218081 整轮 success（test-coverage/stress/ubsan/security 全过），main 9036d57。五轮收敛：lcov 2.4+GCC15 崩溃→换 gcovr；gcovr 处理 deps 坏 .gcda→读源码确认 --gcov-exclude 只过滤输出文件，改为采集前删 deps .gcda；最后 --title→--html-title。issue #496 已关闭。教训：门禁修复必须每层在真实环境复验，不能凭单点证据宣布完成"
+  source: "gh run 48018218081 + gcovr 源码 formats/gcov/read.py + 五次 dispatch 日志"
   affects: [production-readiness-push]
