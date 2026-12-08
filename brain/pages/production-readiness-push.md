@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-11-30T13:00:54"
+updated: "2026-12-08T12:07:29"
 ---
 
 <!-- compiled_truth -->
@@ -266,4 +266,10 @@ updated: "2026-11-30T13:00:54"
   kind: decision
   summary: "用户问'覆盖率够了吗'：实测 lines 80.4% (4323/5374) / functions 94.8% (289/305) / branches 无数据（本地 lcov 1.14 采集不出）；nightly 只上传报告无阈值门禁。判断两处都不够：验证配置覆盖度（v3.1.2 首轮门禁失败实证）、代码分支覆盖不可见。修：scripts/ci/verify-release-gate.sh 精确镜像 release gate 六配置（每配置清理避免撑爆 /tmp）、Makefile 入口、ci-nightly lcov 四处加 branch flag。6/6 绿 + 变异验证（去 connection include 复现 CI 失败）。未做覆盖率阈值门禁（需定阈值，风险高）"
   source: "lcov --summary 实测 + verify-release-gate.sh + 变异验证 + gh workflow"
+  affects: [production-readiness-push]
+
+- time: 2026-12-08T12:07:29
+  kind: reversal
+  summary: "nightly 自 12 月 3 日连续红：lcov 2.4 + gcov 15.2.0 在 capture 阶段 die(unknown index 0)（FNA 引用未声明 FN 索引，lcovutil.pm:8900）。--ignore-errors 无效。推翻上一轮把 lcov 分支 flag 当解法：改用 gcovr（原生合并多 target、分支默认导出、上游声明支持 gcc-15），删除 fix_lcov_aggregation.py。本地 GCC 11.4 + gcovr 8.6 实测 lines 80.4%/functions 94.8%/branches 72.5%，make coverage 端到端通过。CI 的 gcov 15 环境无法本地验证"
+  source: "gh run 47755568733 日志 + lcovutil 2.4 源码 + 本地 gcovr 实测"
   affects: [production-readiness-push]
