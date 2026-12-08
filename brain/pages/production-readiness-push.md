@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-08T12:57:16"
+updated: "2026-12-08T13:15:17"
 ---
 
 <!-- compiled_truth -->
@@ -278,4 +278,10 @@ updated: "2026-12-08T12:57:16"
   kind: decision
   summary: "按项目流程（issue #496 原文：修复后合并，nightly 自动验证）开 PR #510：fix/nightly-lcov-unused → main（13 提交，含 3.1.2 发布、release gate 修复、verify-release-gate 脚本、nightly gcovr 修复，Closes #496）。不自行合并，合并权留用户。PR CI 在真实 GCC 15 环境验证本地无法确认的部分"
   source: "gh pr create #510 + git rev-list（origin/main 仅多 #509 合并提交）"
+  affects: [production-readiness-push]
+
+- time: 2026-12-08T13:15:17
+  kind: evidence
+  summary: "PR #510 评审完成：首轮 CI 11 项全绿；实质审查 224 文件后修复 3 处（API_REFERENCE 版本头 v3.1.1→v3.1.2、verify-release-gate.sh 默认 BUILD_ROOT 去机器路径、189 处改动行行尾空白 + EOF 空行，difflib 只清本 PR 变更行），提交 138f75c；重跑 PR CI 亦全绿（47991712720）。PR 已可合并，合并权留用户"
+  source: "gh pr checks 510 两次 + git diff 审查 + 138f75c"
   affects: [production-readiness-push]
