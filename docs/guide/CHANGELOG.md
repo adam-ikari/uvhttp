@@ -29,6 +29,17 @@ from translation units including only `<uvhttp.h>`.
   the same `uvhttp_respond` call twice.
 - **production_app.c** dropped the stale `LD_LIBRARY_PATH` hint (the library is
   linked statically).
+- **uvhttp.h now includes uvhttp_connection.h**: the connection API was
+  declared in a header the umbrella did not expose, so code including only
+  `<uvhttp.h>` hit incomplete-type errors.
+- **compression_server.c use-after-free**: the generated body was freed before
+  `uvhttp_respond`, which copies it; the free now runs after the call.
+- **Examples build in the fully stripped configuration**:
+  `examples/CMakeLists.txt` linked mbedTLS unconditionally, but the
+  HTTPS-off + WebSocket-off configuration does not build it; an empty
+  interface target keeps the link valid.
+- **Test fixes**: temp directories no longer hardcode a local-only path, and
+  `test_server_ops` includes the connection header.
 
 ### Verification
 - 52/52 examples compile; Release 135/135, Static 136/136, ASan 135/135,
