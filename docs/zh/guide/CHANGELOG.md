@@ -22,6 +22,10 @@ description: UVHTTP 全部重要变更记录。格式基于 Keep a Changelog，�
 - **uvhttp.h 补包含 uvhttp_logging.h**：umbrella header 注释写"define UVHTTP_LOG_EMIT before including <uvhttp.h>"，却漏掉该 include，导致只用 umbrella 的编译单元拿到未定义的 `UVHTTP_LOG_*`。
 - **unified_response_demo.c** 清理 4 处写着已删 API `uvhttp_response_set_body` 的响应体字符串，以及"旧方式/新方式"两段相同 `uvhttp_respond` 调用的误导演示。
 - **production_app.c** 去掉过时的 `LD_LIBRARY_PATH` 提示（库为静态链接）。
+- **uvhttp.h 补包含 uvhttp_connection.h**：connection API 声明的头文件未被 umbrella 暴露，只 include `<uvhttp.h>` 的代码遇到不完整类型错误。
+- **compression_server.c use-after-free**：生成的响应体在 `uvhttp_respond`（会复制 body）之前被释放；现在 free 在调用之后。
+- **完全裁剪配置下示例可构建**：`examples/CMakeLists.txt` 无条件链接 mbedTLS，而 HTTPS 与 WebSocket 均关闭的配置不构建它；用空 interface target 保持链接有效。
+- **测试修复**：临时目录不再硬编码仅本机存在的路径，`test_server_ops` 显式包含 connection 头。
 
 ### 验证
 - 52/52 示例编译通过；Release 135/135、静态 136/136、ASan 135/135、UBSan 135/135；响应体长度、测试有效性、文档同步（31 对中英）与链接检查全过。
