@@ -98,6 +98,10 @@ const char* uvhttp_request_get_query_string(uvhttp_request_t* request);
 const char* uvhttp_request_get_query_param(uvhttp_request_t* request,
                                            const char* name);
 const char* uvhttp_request_get_client_ip(uvhttp_request_t* request);
+/* First header with that name (case-insensitive), or NULL. HTTP trailers
+ * from a chunked request are parsed into the same list after the body, so
+ * they are visible here too; a trailer repeating a header name is shadowed
+ * by the earlier header. */
 const char* uvhttp_request_get_header(uvhttp_request_t* request,
                                       const char* name);
 const char* uvhttp_request_get_body(uvhttp_request_t* request);
