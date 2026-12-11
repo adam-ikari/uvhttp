@@ -20,24 +20,27 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 | Plugin system, microservices, cloud-native, serverless | Infrastructure. Compile-time feature selection (27 CMake options) covers capability needs |
 | Hot reload | Process/supervisor concern |
 
-## Current Status (v3.0.0)
+## Current Status (v3.1.2)
 
 ### Delivered
 
 - HTTP/1.1 handles ~85K RPS on CI runners (paired-gate measured).
-- WebSocket is full-duplex over RFC 6455, with Ping/Pong heartbeat.
+- WebSocket is full-duplex over RFC 6455, with Ping/Pong heartbeat and subprotocol negotiation.
 - TLS 1.2/1.3 runs on mbedtls, with a session cache of 2048 entries for 24h.
-- Static files use `sendfile` zero-copy with a chunked fallback; path resolution is fuzz-verified.
+- Static files use `sendfile` zero-copy with a chunked fallback; path resolution is fuzz-verified, and single byte ranges (206/416, If-Range) are served on every send path.
 - gzip compression with an LRU cache.
 - Rate limiting runs in the pre-dispatch request filter; the library ships no limiter.
 - Middleware is compile-time and adds no runtime overhead.
 - 32-bit embedded support.
 - 27 compile-time options trim capabilities.
+- 3.1 API: atomic responses (`uvhttp_respond` family), single config channel, stats/draining/error observer, `Expect: 100-continue`, cookie helpers, conditional-response helpers, streaming request bodies with a multipart parser, SO_REUSEPORT listening.
 
 ### Quality Infrastructure
 
-- 119 unit tests, all green
+- 145 unit tests in the default configuration (146 with static files, 100 in the minimal cut), all green
 - ASan runs in the pre-release gate; UBSan, stress, and coverage run nightly
+- Coverage floor enforced (79% lines / 93% functions / 71% branches; baseline 80.4 / 94.8 / 72.5)
+- `make verify-release-gate` mirrors the six release-gate configurations locally
 - 4 libFuzzer harnesses (router / request / websocket / static-path)
 - Same-runner paired performance gate: head vs base, 10% threshold, fail-closed
 - cppcheck static analysis, zero warnings
@@ -45,7 +48,8 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 
 ## Open Work
 
-Genuine gaps, ordered by value.
+Remaining gaps, ordered by value. The 3.1 backlog was delivered; what is left
+is architectural.
 
 ### Performance
 
@@ -55,18 +59,18 @@ Genuine gaps, ordered by value.
 
 ### Developer Experience
 
-- [ ] Enhanced logging framework (structured levels, pluggable sinks)
-- [ ] API reference completeness pass
+- [ ] Unix domain socket listening (`uv_pipe`)
+- [ ] TLS SNI with multiple certificates
 
 ### Documentation
 
 - [ ] Architecture diagrams
 - [ ] Performance tuning guide
 
-### Platform — no schedule, on demand
+### Platform
 
-- [ ] macOS
-- [ ] FreeBSD
+- [x] macOS (built and tested on GitHub macOS runners)
+- [ ] FreeBSD - no schedule, on demand
 
 ## Technology Stack
 
