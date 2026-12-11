@@ -146,7 +146,10 @@ jobs:
           # excluded from the report anyway, so drop their counters up front.
           find ../deps -name '*.gcda' -delete 2>/dev/null || true
           EXCLUDES=(--exclude '.*/deps/.*' --exclude '/usr/.*' --exclude '.*/test/.*' --exclude '.*/benchmark/.*' --exclude '.*/manual/.*')
-          gcovr --root .. "${EXCLUDES[@]}" --lcov coverage.info
+          # Coverage floor: catches regressions, not noise. Baseline at v3.1.2
+          # is 80.4% lines / 94.8% functions / 72.5% branches; the margins
+          # below absorb run-to-run variation. Raise them as the baseline grows.
+          gcovr --root .. "${EXCLUDES[@]}" --fail-under-line 79 --fail-under-function 93 --fail-under-branch 71 --lcov coverage.info
           mkdir -p coverage-report
           gcovr --root .. "${EXCLUDES[@]}" --html-details coverage-report/index.html \
             --html-title "UVHTTP coverage report"

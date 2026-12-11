@@ -132,6 +132,11 @@ callback-trigger interfaces.
 | `make verify-memory-safety` | `build_asan`, `build_ubsan` | Leaks, use-after-free, overflows, undefined behavior |
 | `make build-coverage && make coverage` | `build_coverage` | Line/function/branch coverage |
 
+Coverage floors are enforced: `make coverage` and the nightly job fail when
+library coverage drops below **79% lines, 93% functions or 71% branches**
+(baseline at v3.1.2: 80.4 / 94.8 / 72.5). The floor catches regressions; raise
+it when the baseline improves.
+
 `make verify-memory-safety` builds Debug with ASan, then Debug with UBSan, and
 runs the full registered suite in both trees. The CI release gate runs a
 separate ASan job with static files and router cache enabled; nightly adds
