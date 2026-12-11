@@ -29,6 +29,7 @@
 
 #include <netinet/tcp.h>
 #include <signal.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -318,6 +319,7 @@ uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server) {
     // Initialize the pre-dispatch request filter seam
     s->request_filter = NULL;
     s->body_consumer = NULL;
+    s->reuse_port = 0;
     s->body_consumer_user_data = NULL;
     s->request_filter_user_data = NULL;
 
@@ -591,9 +593,21 @@ uvhttp_error_t uvhttp_server_listen(uvhttp_server_t* server, const char* host,
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* libuv creates the socket inside bind, so SO_REUSEPORT cannot be set by
+     * hand beforehand; the bind flag is the supported way (every socket
+     * sharing the port must pass it). Enables one worker per core. */
+    unsigned int bind_flags = 0;
+#if defined(UV_VERSION_HEX) && UV_VERSION_HEX >= 0x013100
+    /* UV_TCP_REUSEPORT exists since libuv 1.49 as an enum value, so the
+     * preprocessor cannot test for the name itself. */
+    if (server->reuse_port) {
+        bind_flags |= UV_TCP_REUSEPORT;
+    }
+#endif
+
     /* Nginx optimize: bindport */
-    int ret =
-        uv_tcp_bind(&server->tcp_handle, (const struct sockaddr*)&addr, 0);
+    int ret = uv_tcp_bind(&server->tcp_handle, (const struct sockaddr*)&addr,
+                          bind_flags);
     if (ret != 0) {
         /* uv_strerror_r (not uv_strerror): see error_helpers.c - uv_strerror
          * can leak for unmapped status values. */
@@ -1203,6 +1217,20 @@ uvhttp_error_t uvhttp_server_set_body_consumer(uvhttp_server_t* server,
     server->body_consumer = consumer;
     server->body_consumer_user_data = user_data;
 
+    return UVHTTP_OK;
+}
+
+uvhttp_error_t uvhttp_server_set_reuse_port(uvhttp_server_t* server,
+                                            int enable) {
+    if (!server) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+#if !defined(UV_VERSION_HEX) || UV_VERSION_HEX < 0x013100
+    if (enable) {
+        return UVHTTP_ERROR_NOT_SUPPORTED; /* libuv < 1.49 */
+    }
+#endif
+    server->reuse_port = enable ? 1 : 0;
     return UVHTTP_OK;
 }
 

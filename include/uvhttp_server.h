@@ -201,7 +201,8 @@ struct uvhttp_server {
     void* request_filter_user_data;         /* 8 bytes - filter context */
     uvhttp_error_callback_t error_callback; /* 8 bytes - async error observer */
     void* error_callback_user_data;         /* 8 bytes - observer context */
-    int _padding5[8];                       /* 32 bytes - padding to 64 bytes */
+    int reuse_port; /* SO_REUSEPORT for multi-process listening */
+    int _padding5[7]; /* 28 bytes - padding to 64 bytes */
     /* Cache line 5 total: 64 bytes */
 
     /* ========== Cache line 6 (320-383 bytes): protocol upgrade ========== */
@@ -574,6 +575,19 @@ uvhttp_error_t uvhttp_server_set_request_filter(uvhttp_server_t* server,
 uvhttp_error_t uvhttp_server_set_body_consumer(uvhttp_server_t* server,
                                                uvhttp_body_consumer_t consumer,
                                                void* user_data);
+
+/**
+ * @brief Allow several processes (or servers) to listen on the same port.
+ *
+ * Sets SO_REUSEPORT before bind; every socket sharing the port must enable
+ * it. Useful for running one worker per CPU core. Off by default.
+ *
+ * @param server Server to configure (before uvhttp_server_listen)
+ * @param enable Non-zero to enable
+ * @return UVHTTP_OK, or UVHTTP_ERROR_INVALID_PARAM if @p server is NULL
+ */
+uvhttp_error_t uvhttp_server_set_reuse_port(uvhttp_server_t* server,
+                                            int enable);
 
 /* ========== Misc ========== */
 
