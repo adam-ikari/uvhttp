@@ -1,0 +1,238 @@
+/*
+ * Streaming multipart/form-data parser (RFC 7578).
+ * The parser must give identical results for any chunk split, including
+ * splits inside the boundary delimiter.
+ */
+
+#include <gtest/gtest.h>
+
+#include "uvhttp_multipart.h"
+
+#include <string>
+#include <vector>
+
+namespace {
+
+struct Part {
+    std::string name;
+    std::string filename; /* empty = none */
+    std::string content_type;
+    std::string data;
+    bool ended = false;
+};
+
+std::vector<Part> g_parts;
+std::string g_error;
+
+void OnPartBegin(const char* name, const char* filename,
+                 const char* content_type, void* ud) {
+    (void)ud;
+    g_parts.push_back(Part{name, filename ? filename : "",
+                           content_type ? content_type : "", "", false});
+}
+
+int OnPartData(const char* data, size_t length, void* ud) {
+    (void)ud;
+    g_parts.back().data.append(data, length);
+    return 0;
+}
+
+void OnPartEnd(void* ud) {
+    (void)ud;
+    g_parts.back().ended = true;
+}
+
+void OnError(const char* reason, void* ud) {
+    (void)ud;
+    g_error = reason;
+}
+
+const uvhttp_multipart_callbacks_t kCallbacks = {
+    OnPartBegin, OnPartData, OnPartEnd, OnError};
+
+const char kBoundary[] = "----uvhttpBoundary7MA4YWxkTrZu0gW";
+
+std::string BuildBody() {
+    std::string b;
+    b += "--";
+    b += kBoundary;
+    b += "\r\nContent-Disposition: form-data; name=\"field1\"\r\n\r\n";
+    b += "value1";
+    b += "\r\n--";
+    b += kBoundary;
+    b += "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"hello.txt\"\r\n";
+    b += "Content-Type: text/plain\r\n\r\n";
+    b += "line1\r\nline2\r\n--not-a-boundary\r\n"; /* CRLFs that are data */
+    b += "\r\n--";
+    b += kBoundary;
+    b += "\r\nContent-Disposition: form-data; name=\"empty\"\r\n\r\n";
+    b += "\r\n--";
+    b += kBoundary;
+    b += "--\r\n";
+    return b;
+}
+
+std::string ContentType() {
+    return std::string("multipart/form-data; boundary=") + kBoundary;
+}
+
+/* Feeds the whole body in fixed-size chunks (chunk == 0: byte by byte). */
+std::vector<Part> Parse(const std::string& body, size_t chunk) {
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    EXPECT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    size_t step = chunk == 0 ? 1 : chunk;
+    for (size_t off = 0; off < body.size(); off += step) {
+        size_t n = body.size() - off < step ? body.size() - off : step;
+        EXPECT_EQ(uvhttp_multipart_feed(&parser, body.data() + off, n), 0);
+    }
+    EXPECT_EQ(uvhttp_multipart_finish(&parser), UVHTTP_OK) << g_error;
+    uvhttp_multipart_cleanup(&parser);
+    return g_parts;
+}
+
+}  // namespace
+
+TEST(MultipartTest, ParsesFieldFileAndEmptyPart) {
+    std::vector<Part> parts = Parse(BuildBody(), 0);
+    ASSERT_EQ(parts.size(), 3u);
+
+    EXPECT_EQ(parts[0].name, "field1");
+    EXPECT_EQ(parts[0].filename, "");
+    EXPECT_EQ(parts[0].data, "value1");
+    EXPECT_EQ(parts[0].content_type, "");
+    EXPECT_TRUE(parts[0].ended);
+
+    EXPECT_EQ(parts[1].name, "file");
+    EXPECT_EQ(parts[1].filename, "hello.txt");
+    EXPECT_EQ(parts[1].content_type, "text/plain");
+    EXPECT_EQ(parts[1].data, "line1\r\nline2\r\n--not-a-boundary\r\n");
+    EXPECT_TRUE(parts[1].ended);
+
+    EXPECT_EQ(parts[2].name, "empty");
+    EXPECT_EQ(parts[2].data, "");
+    EXPECT_TRUE(parts[2].ended);
+}
+
+/* Every split point is exercised: one-byte feeds, plus a range of chunk
+ * sizes around the delimiter length. Results must be identical. */
+TEST(MultipartTest, AnyChunkingGivesSameResult) {
+    const std::string body = BuildBody();
+    const std::vector<Part> reference = Parse(body, (size_t)body.size());
+
+    for (size_t chunk : {1u, 2u, 3u, 5u, 7u, 13u, 64u, 71u, 73u, 74u, 75u,
+                         100u, 256u}) {
+        g_parts.clear();
+        g_error.clear();
+        uvhttp_multipart_parser_t parser;
+        ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                        &kCallbacks, nullptr),
+                  UVHTTP_OK);
+        for (size_t off = 0; off < body.size(); off += chunk) {
+            size_t n = body.size() - off < chunk ? body.size() - off : chunk;
+            ASSERT_EQ(uvhttp_multipart_feed(&parser, body.data() + off, n), 0);
+        }
+        ASSERT_EQ(uvhttp_multipart_finish(&parser), UVHTTP_OK) << g_error;
+        uvhttp_multipart_cleanup(&parser);
+
+        ASSERT_EQ(g_parts.size(), reference.size()) << "chunk=" << chunk;
+        for (size_t i = 0; i < reference.size(); ++i) {
+            EXPECT_EQ(g_parts[i].name, reference[i].name) << "chunk=" << chunk;
+            EXPECT_EQ(g_parts[i].filename, reference[i].filename);
+            EXPECT_EQ(g_parts[i].content_type, reference[i].content_type);
+            EXPECT_EQ(g_parts[i].data, reference[i].data) << "chunk=" << chunk;
+            EXPECT_TRUE(g_parts[i].ended);
+        }
+    }
+}
+
+TEST(MultipartTest, ToleratesPreambleAndEpilogue) {
+    std::string body = "preamble text\r\n" + BuildBody() + "epilogue";
+    std::vector<Part> parts = Parse(body, 3);
+    ASSERT_EQ(parts.size(), 3u);
+    EXPECT_EQ(parts[1].data, "line1\r\nline2\r\n--not-a-boundary\r\n");
+}
+
+TEST(MultipartTest, QuotedFilenameWithEscapes) {
+    std::string body;
+    body += "--";
+    body += kBoundary;
+    body += "\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a \\\"b\\\".txt\"\r\n\r\n";
+    body += "x";
+    body += "\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    std::vector<Part> parts = Parse(body, 5);
+    ASSERT_EQ(parts.size(), 1u);
+    EXPECT_EQ(parts[0].filename, "a \"b\".txt");
+    EXPECT_EQ(parts[0].data, "x");
+}
+
+TEST(MultipartTest, BinaryDataWithNulBytes) {
+    std::string body;
+    body += "--";
+    body += kBoundary;
+    body += "\r\nContent-Disposition: form-data; name=\"bin\"; filename=\"b.bin\"\r\n\r\n";
+    std::string binary("\x00\x01\x02\r\n\x00\xff\r\n", 10);
+    body += binary;
+    body += "\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    std::vector<Part> parts = Parse(body, 7);
+    ASSERT_EQ(parts.size(), 1u);
+    EXPECT_EQ(parts[0].data, binary);
+}
+
+TEST(MultipartTest, TruncatedBodyFails) {
+    std::string body = BuildBody();
+    body.resize(body.size() / 2);
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    uvhttp_multipart_feed(&parser, body.data(), body.size());
+    EXPECT_EQ(uvhttp_multipart_finish(&parser), UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(parser.state, UVHTTP_MULTIPART_STATE_ERROR);
+    EXPECT_FALSE(g_error.empty());
+    uvhttp_multipart_cleanup(&parser);
+}
+
+TEST(MultipartTest, RejectsBadContentType) {
+    uvhttp_multipart_parser_t parser;
+    EXPECT_EQ(uvhttp_multipart_init(&parser, "application/json", &kCallbacks,
+                                    nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_multipart_init(&parser, "multipart/form-data",
+                                    &kCallbacks, nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(), nullptr,
+                                    nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+}
+
+TEST(MultipartTest, CallbackAbortStopsParsing) {
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    /* Abort on the first data byte. */
+    g_parts.clear();
+    auto aborting = kCallbacks;
+    aborting.on_part_data = [](const char*, size_t, void*) { return 1; };
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(), &aborting,
+                                    nullptr),
+              UVHTTP_OK);
+    const std::string body = BuildBody();
+    int rc = uvhttp_multipart_feed(&parser, body.data(), body.size());
+    EXPECT_NE(rc, 0);
+    EXPECT_EQ(parser.state, UVHTTP_MULTIPART_STATE_ERROR);
+    EXPECT_FALSE(g_error.empty());
+    uvhttp_multipart_cleanup(&parser);
+}
