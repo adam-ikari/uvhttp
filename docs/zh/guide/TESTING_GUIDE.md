@@ -125,6 +125,8 @@ EXPECT_EQ(calls, 1);
 | `make verify-memory-safety` | `build_asan`、`build_ubsan` | 泄漏、use-after-free、越界、未定义行为 |
 | `make build-coverage && make coverage` | `build_coverage` | 行/函数/分支覆盖率 |
 
+覆盖率有地板门禁：`make coverage` 与 nightly 在库覆盖率低于 **79% 行、93% 函数或 71% 分支**时失败（v3.1.2 基线：80.4 / 94.8 / 72.5）。地板用于防回归；基线提升后应同步上调。
+
 `make verify-memory-safety` 先以 ASan 构建 Debug，再以 UBSan 构建 Debug，并在两个
 构建树中运行全部已注册测试。CI 发布门禁另有独立的 ASan job（启用 static files
 与 router cache）；nightly 额外跑覆盖率、压力和 UBSan。
