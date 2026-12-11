@@ -12,6 +12,7 @@
 #include "uvhttp_request.h"
 #include "uvhttp_response.h"
 #include "uvhttp_connection.h"
+#include "uvhttp_cookie.h"
 #include "uvhttp_router.h"
 #include "uvhttp_server.h"
 #include "uvhttp_utils.h"
