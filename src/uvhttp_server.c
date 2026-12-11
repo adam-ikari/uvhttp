@@ -320,6 +320,9 @@ uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server) {
     s->request_filter = NULL;
     s->body_consumer = NULL;
     s->reuse_port = 0;
+#if UVHTTP_FEATURE_WEBSOCKET
+    s->ws_subprotocol = NULL;
+#endif
     s->body_consumer_user_data = NULL;
     s->request_filter_user_data = NULL;
 
@@ -1218,6 +1221,20 @@ uvhttp_error_t uvhttp_server_set_body_consumer(uvhttp_server_t* server,
     server->body_consumer_user_data = user_data;
 
     return UVHTTP_OK;
+}
+
+uvhttp_error_t uvhttp_server_set_ws_subprotocol(uvhttp_server_t* server,
+                                                const char* subprotocol) {
+    if (!server) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+#if UVHTTP_FEATURE_WEBSOCKET
+    server->ws_subprotocol = subprotocol;
+    return UVHTTP_OK;
+#else
+    (void)subprotocol;
+    return UVHTTP_ERROR_NOT_SUPPORTED;
+#endif
 }
 
 uvhttp_error_t uvhttp_server_set_reuse_port(uvhttp_server_t* server,

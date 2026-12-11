@@ -186,7 +186,8 @@ struct uvhttp_server {
     void* ws_routes; /* 8 bytes - WebSocket Router(deprecate) */
     ws_connection_manager_t*
         ws_connection_manager; /* 8 bytes - WebSocket connectionmanage */
-    int _padding4[12];         /* 48bytes - paddingto64bytes */
+    const char* ws_subprotocol; /* 8 bytes - selected subprotocol, or NULL */
+    int _padding4[10];          /* 40bytes - paddingto64bytes */
 #else
     int _padding4[16]; /* 64bytes - paddingto64bytes */
 #endif
@@ -605,6 +606,20 @@ uvhttp_error_t uvhttp_server_set_reuse_port(uvhttp_server_t* server,
  */
 uvhttp_error_t uvhttp_server_enable_health_check(uvhttp_server_t* server,
                                                  const char* path);
+
+/**
+ * @brief Select the WebSocket subprotocol to echo in the 101 response.
+ *
+ * The value is sent as Sec-WebSocket-Protocol only when the client offered
+ * it (RFC 6455 §4.2.2). NULL clears the selection. The string is borrowed:
+ * it must outlive the server or be cleared first.
+ *
+ * @param server      Server
+ * @param subprotocol Subprotocol name, or NULL
+ * @return UVHTTP_OK, or UVHTTP_ERROR_INVALID_PARAM if @p server is NULL
+ */
+uvhttp_error_t uvhttp_server_set_ws_subprotocol(uvhttp_server_t* server,
+                                                const char* subprotocol);
 
 /* WebSocket API */
 #if UVHTTP_FEATURE_WEBSOCKET
