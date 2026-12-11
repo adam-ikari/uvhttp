@@ -1216,6 +1216,31 @@ static int websocket_protocol_detector(uvhttp_request_t* request,
     return 1;
 }
 
+/* Does a comma-separated Sec-WebSocket-Protocol offer contain @p wanted?
+ * Tokens are compared exactly after trimming optional whitespace. */
+static int ws_offer_contains(const char* offered, const char* wanted) {
+    size_t wanted_len = strlen(wanted);
+    const char* p = offered;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ',') {
+            p++;
+        }
+        const char* start = p;
+        while (*p && *p != ',') {
+            p++;
+        }
+        const char* end = p;
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) {
+            end--;
+        }
+        if ((size_t)(end - start) == wanted_len &&
+            strncmp(start, wanted, wanted_len) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
  * @brief WebSocket upgrade handler
  */
@@ -1243,6 +1268,15 @@ static uvhttp_error_t websocket_upgrade_handler(uvhttp_connection_t* conn,
                                UVHTTP_VALUE_WEBSOCKET);
     uvhttp_response_set_header(conn->response, UVHTTP_HEADER_CONNECTION,
                                UVHTTP_HEADER_UPGRADE);
+
+    /* Subprotocol: echo only one the client offered (RFC 6455 §4.2.2). */
+    const char* chosen = conn->server ? conn->server->ws_subprotocol : NULL;
+    const char* offered =
+        uvhttp_request_get_header(conn->request, "Sec-WebSocket-Protocol");
+    if (chosen && *chosen && offered && ws_offer_contains(offered, chosen)) {
+        uvhttp_response_set_header(conn->response, "Sec-WebSocket-Protocol",
+                                   chosen);
+    }
 
     /* Generate and set Sec-WebSocket-Accept header */
     char accept[64];
