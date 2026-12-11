@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-08T16:33:56"
+updated: "2026-12-11T13:45:35"
 ---
 
 <!-- compiled_truth -->
@@ -296,4 +296,10 @@ updated: "2026-12-08T16:33:56"
   kind: evidence
   summary: "nightly 修复完成并验证：手动 dispatch 48018218081 整轮 success（test-coverage/stress/ubsan/security 全过），main 9036d57。五轮收敛：lcov 2.4+GCC15 崩溃→换 gcovr；gcovr 处理 deps 坏 .gcda→读源码确认 --gcov-exclude 只过滤输出文件，改为采集前删 deps .gcda；最后 --title→--html-title。issue #496 已关闭。教训：门禁修复必须每层在真实环境复验，不能凭单点证据宣布完成"
   source: "gh run 48018218081 + gcovr 源码 formats/gcov/read.py + 五次 dispatch 日志"
+  affects: [production-readiness-push]
+
+- time: 2026-12-11T13:45:35
+  kind: decision
+  summary: "用户选'开始'后做覆盖率地板门禁：阈值 lines 79 / functions 93 / branches 71（基线 80.4/94.8/72.5，留余量防噪声），接入 nightly gcovr 与 make coverage，TESTING_GUIDE 中英说明。变异验证：99 阈值 rc=2 且 lcov 报告仍写出，79/93/71 rc=0。此前评估的覆盖率问题（无门禁）由此关闭"
+  source: "gcovr 实测 + Makefile/ci-nightly.yml + TESTING_GUIDE"
   affects: [production-readiness-push]
