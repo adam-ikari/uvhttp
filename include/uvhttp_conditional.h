@@ -21,6 +21,16 @@ typedef struct uvhttp_request uvhttp_request_t;
 typedef struct uvhttp_response uvhttp_response_t;
 
 /**
+ * @brief Parse an HTTP-date (IMF-fixdate, RFC 850 or asctime) as GMT.
+ *
+ * @param value Header value to parse
+ * @param out   Receives the epoch seconds on success
+ *
+ * @return 1 on success, 0 when the value is not a valid HTTP-date
+ */
+int uvhttp_parse_http_date(const char* value, time_t* out);
+
+/**
  * @brief Would a 304 be correct for this request?
  *
  * Evaluates If-None-Match first (RFC 9110 §13.1.2: it takes precedence over

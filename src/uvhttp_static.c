@@ -104,7 +104,7 @@ static const char* get_file_extension(const char* file_path) {
 /* forward declaration */
 static uvhttp_result_t uvhttp_static_sendfile_with_config(
     const char* file_path, void* response,
-    const uvhttp_static_config_t* config);
+    const uvhttp_static_config_t* config, size_t offset, size_t length);
 
 /**
  * HTML escape function - prevent XSS attack
@@ -301,7 +301,8 @@ static char* read_file_content(const char* file_path, size_t* file_size) {
  */
 static int send_file_chunked(const char* file_path, size_t file_size,
                              time_t last_modified, uvhttp_response_t* response,
-                             const char* etag, const char* safe_path) {
+                             const char* etag, const char* safe_path,
+                             size_t offset, size_t length) {
     if (!file_path || !response)
         return UVHTTP_ERROR_INVALID_PARAM;
 
@@ -318,10 +319,25 @@ static int send_file_chunked(const char* file_path, size_t file_size,
         return UVHTTP_ERROR_OUT_OF_MEMORY;
     }
 
+    /* serve only the requested window */
+    int partial = (offset != 0) || (length != file_size);
+    if (fseek(file, (long)offset, SEEK_SET) != 0) {
+        uvhttp_free(chunk_buffer);
+        fclose(file);
+        return UVHTTP_ERROR_IO_ERROR;
+    }
+
     /* set response headers (only once) */
-    uvhttp_static_set_response_headers(response, safe_path, file_size,
+    uvhttp_static_set_response_headers(response, safe_path, length,
                                        last_modified, etag);
-    uvhttp_response_set_status(response, 200);
+    uvhttp_response_set_header(response, "Accept-Ranges", "bytes");
+    if (partial) {
+        char content_range[64];
+        snprintf(content_range, sizeof(content_range), "bytes %zu-%zu/%zu",
+                 offset, offset + length - 1, file_size);
+        uvhttp_response_set_header(response, "Content-Range", content_range);
+    }
+    uvhttp_response_set_status(response, partial ? 206 : 200);
 
     /* send headers first */
     char* response_data = NULL;
@@ -348,9 +364,9 @@ static int send_file_chunked(const char* file_path, size_t file_size,
 
     /* send file in chunks */
     size_t bytes_sent = 0;
-    while (bytes_sent < file_size) {
+    while (bytes_sent < length) {
         size_t bytes_to_read = UVHTTP_FILE_CHUNK_SIZE;
-        size_t remaining = file_size - bytes_sent;
+        size_t remaining = length - bytes_sent;
 
         if (bytes_to_read > remaining) {
             bytes_to_read = remaining;
@@ -740,6 +756,107 @@ static void set_304_validators(void* response, const char* etag,
 /**
  * checkconditionrequest(If-None-Match, If-Modified-Since)
  */
+/* Parse one decimal number; returns 0 on overflow or no digits. */
+static int parse_size(const char** pp, size_t* out, int* have) {
+    const char* p = *pp;
+    size_t v = 0;
+    *have = 0;
+    while (*p >= '0' && *p <= '9') {
+        size_t d = (size_t)(*p - '0');
+        if (v > (SIZE_MAX - d) / 10) {
+            return 0;
+        }
+        v = v * 10 + d;
+        *have = 1;
+        p++;
+    }
+    *pp = p;
+    *out = v;
+    return 1;
+}
+
+uvhttp_range_result_t uvhttp_static_parse_range(
+    const char* range_header, const char* if_range, const char* etag,
+    time_t last_modified, size_t file_size, size_t* offset, size_t* length) {
+    if (!range_header || !offset || !length) {
+        return UVHTTP_RANGE_NONE;
+    }
+
+    /* If-Range: apply the range only when the validator still matches.
+     * ETags need a strong match (a weak validator never satisfies If-Range);
+     * a date matches only the exact Last-Modified second. */
+    if (if_range && *if_range) {
+        int matches = 0;
+        if (if_range[0] == '"' ||
+            (if_range[0] == 'W' && if_range[1] == '/')) {
+            matches = etag && strcmp(if_range, etag) == 0 &&
+                      strncmp(etag, "W/", 2) != 0;
+        } else {
+            time_t t;
+            matches = last_modified > 0 &&
+                      uvhttp_parse_http_date(if_range, &t) &&
+                      t == last_modified;
+        }
+        if (!matches) {
+            return UVHTTP_RANGE_NONE;
+        }
+    }
+
+    if (strncasecmp(range_header, "bytes=", 6) != 0) {
+        return UVHTTP_RANGE_NONE;
+    }
+    const char* p = range_header + 6;
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+    if (strchr(p, ',')) {
+        return UVHTTP_RANGE_NONE; /* multiple ranges: RFC allows ignoring */
+    }
+
+    size_t start = 0;
+    size_t end = 0;
+    int have_start = 0;
+    int have_end = 0;
+    if (!parse_size(&p, &start, &have_start) || *p != '-') {
+        return UVHTTP_RANGE_NONE;
+    }
+    p++;
+    if (!parse_size(&p, &end, &have_end)) {
+        return UVHTTP_RANGE_NONE;
+    }
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+    if (*p != '\0' || (!have_start && !have_end)) {
+        return UVHTTP_RANGE_NONE;
+    }
+
+    if (file_size == 0) {
+        return UVHTTP_RANGE_UNSATISFIABLE;
+    }
+    if (!have_start) {
+        /* suffix-byte-range-spec: the last N bytes */
+        if (end == 0) {
+            return UVHTTP_RANGE_UNSATISFIABLE;
+        }
+        *length = end > file_size ? file_size : end;
+        *offset = file_size - *length;
+        return UVHTTP_RANGE_SATISFIABLE;
+    }
+    if (start >= file_size) {
+        return UVHTTP_RANGE_UNSATISFIABLE;
+    }
+    if (!have_end || end >= file_size) {
+        end = file_size - 1;
+    }
+    if (end < start) {
+        return UVHTTP_RANGE_NONE; /* invalid range: ignore it */
+    }
+    *offset = start;
+    *length = end - start + 1;
+    return UVHTTP_RANGE_SATISFIABLE;
+}
+
 int uvhttp_static_check_conditional_request(void* request, const char* etag,
                                             time_t last_modified) {
     /* Kept for source compatibility with uvhttp_static.h; the logic lives in
@@ -1005,13 +1122,49 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                                cache_entry->last_modified);
             apply_custom_headers(response, ctx->config.custom_headers);
         } else {
-            uvhttp_static_set_response_headers(
-                response, cache_entry->file_path, cache_entry->content_length,
-                cache_entry->last_modified, cache_entry->etag);
-            uvhttp_response_set_body(response, cache_entry->content,
-                                     cache_entry->content_length);
-            uvhttp_response_set_status(response, 200);
-            apply_custom_headers(response, ctx->config.custom_headers);
+            size_t range_off = 0;
+            size_t range_len = 0;
+            uvhttp_range_result_t range_state = uvhttp_static_parse_range(
+                uvhttp_request_get_header(request, "Range"),
+                uvhttp_request_get_header(request, "If-Range"),
+                cache_entry->etag, cache_entry->last_modified,
+                cache_entry->content_length, &range_off, &range_len);
+            if (range_state == UVHTTP_RANGE_UNSATISFIABLE) {
+                char content_range[64];
+                snprintf(content_range, sizeof(content_range), "bytes */%zu",
+                         cache_entry->content_length);
+                uvhttp_response_set_status(response, 416);
+                uvhttp_response_set_header(response, "Content-Range",
+                                           content_range);
+                uvhttp_response_set_header(response, "Accept-Ranges", "bytes");
+                apply_custom_headers(response, ctx->config.custom_headers);
+            } else {
+                int partial = range_state == UVHTTP_RANGE_SATISFIABLE;
+                if (!partial) {
+                    range_off = 0;
+                    range_len = cache_entry->content_length;
+                }
+                uvhttp_static_set_response_headers(
+                    response, cache_entry->file_path, range_len,
+                    cache_entry->last_modified, cache_entry->etag);
+                uvhttp_response_set_header(response, "Accept-Ranges", "bytes");
+                if (partial) {
+                    char content_range[64];
+                    snprintf(content_range, sizeof(content_range),
+                             "bytes %zu-%zu/%zu", range_off,
+                             range_off + range_len - 1,
+                             cache_entry->content_length);
+                    uvhttp_response_set_header(response, "Content-Range",
+                                               content_range);
+                    uvhttp_response_set_status(response, 206);
+                } else {
+                    uvhttp_response_set_status(response, 200);
+                }
+                uvhttp_response_set_body(response,
+                                         cache_entry->content + range_off,
+                                         range_len);
+                apply_custom_headers(response, ctx->config.custom_headers);
+            }
         }
         uvhttp_response_send(response);
         return UVHTTP_OK;
@@ -1120,16 +1273,40 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
 
         apply_custom_headers(response, ctx->config.custom_headers);
 
+        /* Range (single byte range); 304 above already took precedence */
+        size_t range_off = 0;
+        size_t range_len = 0;
+        uvhttp_range_result_t range_state = uvhttp_static_parse_range(
+            uvhttp_request_get_header(request, "Range"),
+            uvhttp_request_get_header(request, "If-Range"), etag,
+            last_modified, file_size, &range_off, &range_len);
+        if (range_state == UVHTTP_RANGE_UNSATISFIABLE) {
+            char content_range[64];
+            snprintf(content_range, sizeof(content_range), "bytes */%zu",
+                     file_size);
+            uvhttp_response_set_status(response, 416);
+            uvhttp_response_set_header(response, "Content-Range",
+                                       content_range);
+            uvhttp_response_set_header(response, "Accept-Ranges", "bytes");
+            uvhttp_response_send(response);
+            return UVHTTP_OK;
+        }
+        if (range_state != UVHTTP_RANGE_SATISFIABLE) {
+            range_off = 0;
+            range_len = file_size;
+        }
+
         /* use sendfile to send (pass config) */
         uvhttp_result_t sendfile_result = uvhttp_static_sendfile_with_config(
-            safe_path, response, &ctx->config);
+            safe_path, response, &ctx->config, range_off, range_len);
         if (sendfile_result != UVHTTP_OK) {
             UVHTTP_LOG_ERROR("sendfile failed: %s",
                              uvhttp_error_string(sendfile_result));
             /* fallback to chunked transfer for large files */
             /* chunked transfer avoids loading entire file into memory */
             int chunked_result = send_file_chunked(
-                safe_path, file_size, last_modified, response, etag, safe_path);
+                safe_path, file_size, last_modified, response, etag, safe_path,
+                range_off, range_len);
             return chunked_result;
         } else {
             /* sendfilesuccess, return */
@@ -1157,7 +1334,7 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
     /* checkconditionrequest */
     if (uvhttp_static_check_conditional_request(request, etag, last_modified)) {
         uvhttp_free(file_content);
-        uvhttp_response_set_status(response, 304); /* Not Modified */
+            uvhttp_response_set_status(response, 304); /* Not Modified */
         set_304_validators(response, etag, last_modified);
         apply_custom_headers(response, ctx->config.custom_headers);
         uvhttp_response_send(response);
@@ -1171,11 +1348,45 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
         uvhttp_log_safe_error(0, "static_cache", "Failed to cache file");
     }
 
+    /* Range (single byte range); 304 above already took precedence */
+    size_t range_off = 0;
+    size_t range_len = 0;
+    uvhttp_range_result_t range_state = uvhttp_static_parse_range(
+        uvhttp_request_get_header(request, "Range"),
+        uvhttp_request_get_header(request, "If-Range"), etag, last_modified,
+        file_size, &range_off, &range_len);
+    if (range_state == UVHTTP_RANGE_UNSATISFIABLE) {
+        char content_range[64];
+        snprintf(content_range, sizeof(content_range), "bytes */%zu",
+                 file_size);
+        uvhttp_free(file_content);
+        uvhttp_response_set_status(response, 416);
+        uvhttp_response_set_header(response, "Content-Range", content_range);
+        uvhttp_response_set_header(response, "Accept-Ranges", "bytes");
+        apply_custom_headers(response, ctx->config.custom_headers);
+        uvhttp_response_send(response);
+        return UVHTTP_OK;
+    }
+    int partial = range_state == UVHTTP_RANGE_SATISFIABLE;
+    if (!partial) {
+        range_off = 0;
+        range_len = file_size;
+    }
+
     /* sendresponse */
-    uvhttp_static_set_response_headers(response, safe_path, file_size,
+    uvhttp_static_set_response_headers(response, safe_path, range_len,
                                        last_modified, etag);
-    uvhttp_response_set_body(response, file_content, file_size);
-    uvhttp_response_set_status(response, 200);
+    uvhttp_response_set_header(response, "Accept-Ranges", "bytes");
+    if (partial) {
+        char content_range[64];
+        snprintf(content_range, sizeof(content_range), "bytes %zu-%zu/%zu",
+                 range_off, range_off + range_len - 1, file_size);
+        uvhttp_response_set_header(response, "Content-Range", content_range);
+        uvhttp_response_set_status(response, 206);
+    } else {
+        uvhttp_response_set_status(response, 200);
+    }
+    uvhttp_response_set_body(response, file_content + range_off, range_len);
     apply_custom_headers(response, ctx->config.custom_headers);
     uvhttp_response_send(response);
 
@@ -1765,8 +1976,10 @@ uvhttp_error_t uvhttp_static_set_cache_config(uvhttp_static_context_t* ctx,
 /* internal function: sendfile with config */
 static uvhttp_result_t uvhttp_static_sendfile_with_config(
     const char* file_path, void* response,
-    const uvhttp_static_config_t* config) {
+    const uvhttp_static_config_t* config, size_t offset, size_t length) {
     uvhttp_response_t* resp = (uvhttp_response_t*)response;
+    int partial = 1; /* offset/length are finalised after fstat */
+    char content_range[64];
 
     /* Open once and derive the size from the descriptor: stat() followed by
      * open() races with a symlink swapped in after realpath verification.
@@ -1796,14 +2009,19 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
 
         /* fd is already open */
 
-        /* readfilecontent */
-        char* buffer = (char*)uvhttp_alloc(file_size + 1);
+        /* readfilecontent: only the requested window (Range) */
+        char* buffer = (char*)uvhttp_alloc(length + 1);
         if (!buffer) {
             close(fd);
             return UVHTTP_ERROR_OUT_OF_MEMORY;
         }
 
-        ssize_t bytes_read = read(fd, buffer, (size_t)file_size);
+        if (lseek(fd, (off_t)offset, SEEK_SET) < 0) {
+            close(fd);
+            uvhttp_free(buffer);
+            return UVHTTP_ERROR_RESPONSE_SEND;
+        }
+        ssize_t bytes_read = read(fd, buffer, length);
         close(fd);
 
         if (bytes_read < 0) {
@@ -1816,8 +2034,16 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         char mime_type[UVHTTP_MAX_HEADER_VALUE_SIZE];
         uvhttp_static_get_mime_type(file_path, mime_type, sizeof(mime_type));
 
-        uvhttp_response_set_status(resp, 200);
+        partial = (offset != 0) || (length != file_size);
+        uvhttp_response_set_status(resp, partial ? 206 : 200);
         uvhttp_response_set_header(resp, "Content-Type", mime_type);
+        uvhttp_response_set_header(resp, "Accept-Ranges", "bytes");
+        if (partial) {
+            snprintf(content_range, sizeof(content_range),
+                     "bytes %zu-%zu/%zu", offset,
+                     offset + (size_t)bytes_read - 1, file_size);
+            uvhttp_response_set_header(resp, "Content-Range", content_range);
+        }
         uvhttp_response_set_body(resp, buffer, (size_t)bytes_read);
 
         uvhttp_free(buffer);
@@ -1843,8 +2069,8 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         memset(ctx, 0, sizeof(sendfile_context_t));
         ctx->response = resp;
         ctx->loop = loop;
-        ctx->file_size = file_size;
-        ctx->offset = 0;
+        ctx->file_size = length;
+        ctx->offset = (int64_t)offset;
         ctx->bytes_sent = 0;
         ctx->completed = 0;
         ctx->start_time = uv_now(loop);
@@ -1854,7 +2080,7 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         ctx->cork_enabled = 0;        /* initialize as disabled */
 
         /* initializeconfigparameter */
-        init_sendfile_config(ctx, file_size, config);
+        init_sendfile_config(ctx, length, config);
 
         /* allocatefilepathmemory */
         size_t path_len = strlen(file_path);
@@ -1886,11 +2112,19 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         uvhttp_static_get_mime_type(file_path, mime_type, sizeof(mime_type));
 
         char content_length[64];
-        snprintf(content_length, sizeof(content_length), "%zu", file_size);
+        snprintf(content_length, sizeof(content_length), "%zu", length);
 
-        uvhttp_response_set_status(resp, 200);
+        partial = (offset != 0) || (length != file_size);
+        uvhttp_response_set_status(resp, partial ? 206 : 200);
         uvhttp_response_set_header(resp, "Content-Type", mime_type);
         uvhttp_response_set_header(resp, "Content-Length", content_length);
+        uvhttp_response_set_header(resp, "Accept-Ranges", "bytes");
+        if (partial) {
+            snprintf(content_range, sizeof(content_range),
+                     "bytes %zu-%zu/%zu", offset, offset + length - 1,
+                     file_size);
+            uvhttp_response_set_header(resp, "Content-Range", content_range);
+        }
 
         /* The body is streamed asynchronously after these headers. HTTP reads
          * are NOT implicitly stopped when a request is parsed, so without
@@ -1990,8 +2224,9 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
 
 /* zero-copy send static file (mixed strategy) - use default config */
 uvhttp_result_t uvhttp_static_sendfile(const char* file_path, void* response) {
-    /* call internal function, use NULL config (use default value) */
-    return uvhttp_static_sendfile_with_config(file_path, response, NULL);
+    /* call internal function, use NULL config (use default value);
+     * offset 0 + length 0 means "the whole file" */
+    return uvhttp_static_sendfile_with_config(file_path, response, NULL, 0, 0);
 }
 
 #endif /* UVHTTP_FEATURE_STATIC_FILES */
