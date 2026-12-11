@@ -528,6 +528,7 @@ set(SOURCES
     src/uvhttp_response.c
     src/uvhttp_cookie.c
     src/uvhttp_conditional.c
+    src/uvhttp_multipart.c
     src/uvhttp_router.c
     src/uvhttp_router_cache.c
     src/uvhttp_connection.c
