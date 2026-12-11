@@ -79,30 +79,40 @@ int uvhttp_request_is_not_modified(uvhttp_request_t* request,
         return 0; /* INM present: If-Modified-Since is ignored */
     }
 
-    /* If-Modified-Since fallback. Parse as GMT (timegm, not mktime, which
-     * would apply the local timezone) and accept all three HTTP-date forms. */
+    /* If-Modified-Since fallback. */
     const char* if_modified_since =
         uvhttp_request_get_header(request, "If-Modified-Since");
     if (if_modified_since && last_modified > 0) {
-        static const char* const http_date_formats[] = {
-            "%a, %d %b %Y %H:%M:%S GMT", /* IMF-fixdate */
-            "%A, %d-%b-%y %H:%M:%S GMT", /* obsolete RFC 850 */
-            "%a %b %e %H:%M:%S %Y"       /* asctime */
-        };
-        for (size_t i = 0;
-             i < sizeof(http_date_formats) / sizeof(http_date_formats[0]);
-             ++i) {
-            struct tm tm = {0};
-            if (strptime(if_modified_since, http_date_formats[i], &tm)) {
-                time_t if_time = timegm(&tm);
-                if (if_time >= last_modified) {
-                    return 1;
-                }
-                break;
-            }
+        time_t if_time;
+        if (uvhttp_parse_http_date(if_modified_since, &if_time) &&
+            if_time >= last_modified) {
+            return 1;
         }
     }
 
+    return 0;
+}
+
+int uvhttp_parse_http_date(const char* value, time_t* out) {
+    if (!value || !out) {
+        return 0;
+    }
+    /* RFC 9110 §5.6.7: recipients MUST accept all three HTTP-date forms.
+     * Parse as GMT (timegm, not mktime, which would apply the local
+     * timezone). */
+    static const char* const http_date_formats[] = {
+        "%a, %d %b %Y %H:%M:%S GMT", /* IMF-fixdate */
+        "%A, %d-%b-%y %H:%M:%S GMT", /* obsolete RFC 850 */
+        "%a %b %e %H:%M:%S %Y"       /* asctime */
+    };
+    for (size_t i = 0;
+         i < sizeof(http_date_formats) / sizeof(http_date_formats[0]); ++i) {
+        struct tm tm = {0};
+        if (strptime(value, http_date_formats[i], &tm)) {
+            *out = timegm(&tm);
+            return 1;
+        }
+    }
     return 0;
 }
 

@@ -214,6 +214,35 @@ uvhttp_result_t uvhttp_static_generate_etag(const char* file_path,
 int uvhttp_static_check_conditional_request(void* request, const char* etag,
                                             time_t last_modified);
 
+/* Outcome of uvhttp_static_parse_range. */
+typedef enum {
+    UVHTTP_RANGE_NONE = 0,      /* no Range, or ignored: serve the full 200 */
+    UVHTTP_RANGE_SATISFIABLE,   /* offset/length are valid: answer 206 */
+    UVHTTP_RANGE_UNSATISFIABLE /* answer 416 with "Content-Range: bytes *\/size" */
+} uvhttp_range_result_t;
+
+/**
+ * Parse a single-byte-range Range header (RFC 9110 §14).
+ *
+ * If-Range is honoured: the range applies only when its validator (ETag or
+ * HTTP-date) still matches the current representation; otherwise the caller
+ * serves the full 200. Multiple ranges and non-bytes units are ignored
+ * (UVHTTP_RANGE_NONE), which the RFC allows.
+ *
+ * @param range_header   Value of the Range header (may be NULL)
+ * @param if_range       Value of the If-Range header (may be NULL)
+ * @param etag           Current ETag, quoted (may be NULL)
+ * @param last_modified  Current mtime (0 = unknown)
+ * @param file_size      Current representation size
+ * @param offset         Output: first byte to send
+ * @param length         Output: number of bytes to send
+ *
+ * @return see uvhttp_range_result_t
+ */
+uvhttp_range_result_t uvhttp_static_parse_range(
+    const char* range_header, const char* if_range, const char* etag,
+    time_t last_modified, size_t file_size, size_t* offset, size_t* length);
+
 /**
  * setStatic fileResponse
  *

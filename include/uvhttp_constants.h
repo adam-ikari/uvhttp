@@ -95,8 +95,12 @@
 #        define FALSE 0
 #    endif
 
-/* Stringification macro */
-#    define UVHTTP_STRINGIFY(x) #x
+/* Stringification macro. Two levels so a macro ARGUMENT is expanded to its
+ * value first: UVHTTP_STRINGIFY(UVHTTP_CACHE_DEFAULT_TTL) is "3600", not the
+ * literal name. Single-level stringification silently put macro names into
+ * HTTP header values (Cache-Control max-age, 503 Content-Length). */
+#    define UVHTTP_STRINGIFY_IMPL(x) #x
+#    define UVHTTP_STRINGIFY(x) UVHTTP_STRINGIFY_IMPL(x)
 
 /* ========== HTTP Protocol Related ========== */
 

@@ -1,0 +1,380 @@
+/*
+ * Static file Range requests (RFC 9110 §14): 206 with Content-Range, 416 for
+ * unsatisfiable ranges, If-Range validation, and unchanged 200 behaviour.
+ *
+ * Both serving paths are covered: a small file (handler buffered path) and a
+ * 256 KiB file (sendfile path).
+ */
+
+#include "uvhttp_features.h"
+
+#if UVHTTP_FEATURE_STATIC_FILES
+
+#    include "uvhttp_allocator.h"
+#    include "uvhttp_constants.h"
+#    include "uvhttp_error.h"
+#    include "uvhttp_request.h"
+#    include "uvhttp_response.h"
+#    include "uvhttp_router.h"
+#    include "uvhttp_server.h"
+#    include "uvhttp_static.h"
+
+#    include <arpa/inet.h>
+#    include <gtest/gtest.h>
+#    include <netinet/in.h>
+#    include <poll.h>
+#    include <stdio.h>
+#    include <stdlib.h>
+#    include <string.h>
+#    include <sys/socket.h>
+#    include <unistd.h>
+#    include <uv.h>
+
+namespace {
+
+const size_t kSmallSize = 1000;
+const size_t kLargeSize = 256 * 1024;
+
+uvhttp_static_context_t* g_static_ctx = nullptr;
+
+int StaticHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
+    return uvhttp_static_handle_request(g_static_ctx, req, resp) == UVHTTP_OK
+               ? 0
+               : -1;
+}
+
+char PatternByte(size_t i, unsigned seed) {
+    return (char)('a' + (int)((i + seed * 7) % 26));
+}
+
+std::string TempDir() {
+    char tmpl[] = "/tmp/uvhttp_range_XXXXXX";
+    char* dir = mkdtemp(tmpl);
+    return dir ? std::string(dir) : std::string();
+}
+
+void WritePatternFile(const std::string& dir, const char* name, size_t size,
+                      unsigned seed) {
+    std::string path = dir + "/" + name;
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) {
+        return;
+    }
+    for (size_t i = 0; i < size; ++i) {
+        fputc(PatternByte(i, seed), f);
+    }
+    fclose(f);
+}
+
+int ConnectTo(int port) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+void Pump(uv_loop_t* loop) {
+    uv_timer_t timer;
+    uv_timer_init(loop, &timer);
+    timer.data = loop;
+    uv_timer_start(&timer, [](uv_timer_t* t) { uv_stop((uv_loop_t*)t->data); }, 5,
+                   0);
+    uv_run(loop, UV_RUN_DEFAULT);
+    uv_close((uv_handle_t*)&timer, NULL);
+    uv_run(loop, UV_RUN_NOWAIT);
+}
+
+size_t HeaderEnd(const std::string& raw) {
+    size_t at = raw.find("\r\n\r\n");
+    return at == std::string::npos ? std::string::npos : at + 4;
+}
+
+bool ReadAtLeast(uv_loop_t* loop, int fd, std::string* buf, size_t want) {
+    char chunk[16384];
+    for (int i = 0; i < 400 && buf->size() < want; ++i) {
+        Pump(loop);
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        if (poll(&pfd, 1, 20) <= 0) {
+            continue;
+        }
+        ssize_t n = recv(fd, chunk, sizeof(chunk), 0);
+        if (n <= 0) {
+            return false;
+        }
+        buf->append(chunk, (size_t)n);
+    }
+    return buf->size() >= want;
+}
+
+std::string HeaderValue(const std::string& raw, const char* name) {
+    std::string key = std::string(name) + ": ";
+    size_t at = raw.find(key);
+    if (at == std::string::npos) {
+        return "";
+    }
+    at += key.size();
+    size_t end = raw.find("\r\n", at);
+    return raw.substr(at, end - at);
+}
+
+size_t DeclaredLength(const std::string& raw) {
+    std::string v = HeaderValue(raw, "Content-Length");
+    return v.empty() ? 0 : (size_t)atol(v.c_str());
+}
+
+class StaticRangeTest : public ::testing::Test {
+   protected:
+    void SetUp() override {
+        dir_ = TempDir();
+        ASSERT_FALSE(dir_.empty());
+        WritePatternFile(dir_, "small.txt", kSmallSize, 1);
+        WritePatternFile(dir_, "large.bin", kLargeSize, 2);
+
+        uvhttp_static_config_t config;
+        memset(&config, 0, sizeof(config));
+        strncpy(config.root_directory, dir_.c_str(),
+                sizeof(config.root_directory) - 1);
+        config.max_cache_size = 1024 * 1024;
+        config.cache_ttl = 3600;
+        config.max_cache_entries = 100;
+        ASSERT_EQ(uvhttp_static_create(&config, &g_static_ctx), UVHTTP_OK);
+
+        loop_ = uv_loop_new();
+        ASSERT_NE(loop_, nullptr);
+        ASSERT_EQ(uvhttp_server_new(loop_, &server_), UVHTTP_OK);
+        uvhttp_router_t* router = nullptr;
+        ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/small.txt", StaticHandler),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/large.bin", StaticHandler),
+                  UVHTTP_OK);
+        uvhttp_server_take_router(server_, router);
+        ASSERT_EQ(uvhttp_server_listen(server_, "127.0.0.1", 0), UVHTTP_OK);
+        struct sockaddr_in addr;
+        int namelen = sizeof(addr);
+        memset(&addr, 0, sizeof(addr));
+        ASSERT_EQ(uv_tcp_getsockname(&server_->tcp_handle,
+                                     (struct sockaddr*)&addr, &namelen),
+                  0);
+        port_ = ntohs(addr.sin_port);
+    }
+
+    void TearDown() override {
+        if (server_) {
+            uvhttp_server_free(server_);
+            server_ = nullptr;
+        }
+        if (loop_) {
+            uv_run(loop_, UV_RUN_NOWAIT);
+            uv_loop_close(loop_);
+            uvhttp_free(loop_);
+            loop_ = nullptr;
+        }
+        if (g_static_ctx) {
+            uvhttp_static_free(g_static_ctx);
+            g_static_ctx = nullptr;
+        }
+        for (const char* name : {"small.txt", "large.bin"}) {
+            unlink((dir_ + "/" + name).c_str());
+        }
+        if (!dir_.empty()) {
+            rmdir(dir_.c_str());
+        }
+    }
+
+    /* One request on a fresh connection; returns the raw header block and
+     * fills body with exactly Content-Length bytes. */
+    std::string Request(const char* path, const char* extra_headers,
+                        std::string* body) {
+        int fd = ConnectTo(port_);
+        EXPECT_GE(fd, 0);
+        std::string req = std::string("GET ") + path +
+                          " HTTP/1.1\r\nHost: localhost\r\n" +
+                          (extra_headers ? extra_headers : "") + "\r\n";
+        EXPECT_EQ(send(fd, req.data(), req.size(), 0), (ssize_t)req.size());
+
+        std::string raw;
+        EXPECT_TRUE(ReadAtLeast(loop_, fd, &raw, 0));
+        /* header terminator */
+        for (int i = 0; i < 400 && HeaderEnd(raw) == std::string::npos; ++i) {
+            EXPECT_TRUE(ReadAtLeast(loop_, fd, &raw, raw.size() + 1));
+        }
+        size_t hdr_end = HeaderEnd(raw);
+        EXPECT_NE(hdr_end, std::string::npos);
+        size_t want = hdr_end + DeclaredLength(raw);
+        EXPECT_TRUE(ReadAtLeast(loop_, fd, &raw, want));
+        if (body) {
+            *body = raw.substr(hdr_end, want - hdr_end);
+        }
+        close(fd);
+        return raw.substr(0, hdr_end);
+    }
+
+    std::string dir_;
+    uv_loop_t* loop_ = nullptr;
+    uvhttp_server_t* server_ = nullptr;
+    int port_ = 0;
+};
+
+/* Expected pattern bytes for [offset, offset+len). */
+std::string PatternSlice(size_t offset, size_t len, unsigned seed) {
+    std::string out;
+    for (size_t i = 0; i < len; ++i) {
+        out.push_back(PatternByte(offset + i, seed));
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_F(StaticRangeTest, SmallFileFullResponseUnchanged) {
+    std::string body;
+    std::string hdr = Request("/small.txt", nullptr, &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+    EXPECT_EQ(HeaderValue(hdr, "Accept-Ranges"), "bytes");
+    EXPECT_EQ(body, PatternSlice(0, kSmallSize, 1));
+}
+
+TEST_F(StaticRangeTest, SmallFileRange) {
+    std::string body;
+    std::string hdr = Request("/small.txt", "Range: bytes=10-19\r\n", &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 206"), std::string::npos) << hdr;
+    EXPECT_EQ(HeaderValue(hdr, "Content-Range"), "bytes 10-19/1000");
+    EXPECT_EQ(HeaderValue(hdr, "Content-Length"), "10");
+    EXPECT_EQ(body, PatternSlice(10, 10, 1));
+}
+
+TEST_F(StaticRangeTest, LargeFileRangeUsesSendfilePath) {
+    std::string body;
+    std::string hdr = Request("/large.bin", "Range: bytes=1000-1999\r\n", &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 206"), std::string::npos) << hdr;
+    char expect_cr[64];
+    snprintf(expect_cr, sizeof(expect_cr), "bytes 1000-1999/%zu", kLargeSize);
+    EXPECT_EQ(HeaderValue(hdr, "Content-Range"), expect_cr);
+    EXPECT_EQ(body, PatternSlice(1000, 1000, 2));
+}
+
+TEST_F(StaticRangeTest, SuffixRange) {
+    std::string body;
+    std::string hdr = Request("/large.bin", "Range: bytes=-100\r\n", &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 206"), std::string::npos) << hdr;
+    char expect_cr[64];
+    snprintf(expect_cr, sizeof(expect_cr), "bytes %zu-%zu/%zu", kLargeSize - 100,
+             kLargeSize - 1, kLargeSize);
+    EXPECT_EQ(HeaderValue(hdr, "Content-Range"), expect_cr);
+    EXPECT_EQ(body, PatternSlice(kLargeSize - 100, 100, 2));
+}
+
+TEST_F(StaticRangeTest, OpenEndedRange) {
+    std::string body;
+    char range[64];
+    snprintf(range, sizeof(range), "Range: bytes=%zu-\r\n", kLargeSize - 10);
+    std::string hdr = Request("/large.bin", range, &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 206"), std::string::npos) << hdr;
+    EXPECT_EQ(body, PatternSlice(kLargeSize - 10, 10, 2));
+}
+
+TEST_F(StaticRangeTest, UnsatisfiableRangeIs416) {
+    std::string body;
+    std::string hdr =
+        Request("/small.txt", "Range: bytes=5000-\r\n", &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 416"), std::string::npos) << hdr;
+    EXPECT_EQ(HeaderValue(hdr, "Content-Range"), "bytes */1000");
+    EXPECT_TRUE(body.empty());
+}
+
+TEST_F(StaticRangeTest, IfRangeHonoursMatchingEtag) {
+    std::string hdr = Request("/small.txt", nullptr, nullptr);
+    std::string etag = HeaderValue(hdr, "ETag");
+    ASSERT_FALSE(etag.empty());
+
+    std::string if_range = "Range: bytes=0-3\r\nIf-Range: " + etag + "\r\n";
+    std::string body;
+    hdr = Request("/small.txt", if_range.c_str(), &body);
+    fprintf(stderr, "DEBUG etag=[%s] second=[%s]\n", etag.c_str(), hdr.c_str());
+    EXPECT_NE(hdr.find("HTTP/1.1 206"), std::string::npos) << hdr;
+    EXPECT_EQ(body, PatternSlice(0, 4, 1));
+}
+
+TEST_F(StaticRangeTest, IfRangeMismatchServesFull) {
+    std::string body;
+    std::string hdr = Request(
+        "/small.txt",
+        "Range: bytes=0-3\r\nIf-Range: \"stale-validator\"\r\n", &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+    EXPECT_EQ(body, PatternSlice(0, kSmallSize, 1));
+}
+
+TEST_F(StaticRangeTest, InvalidAndMultiRangeAreIgnored) {
+    std::string body;
+    std::string hdr = Request("/small.txt", "Range: bytes=abc\r\n", &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+
+    hdr = Request("/small.txt", "Range: bytes=0-1,3-4\r\n", &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+    EXPECT_EQ(body, PatternSlice(0, kSmallSize, 1));
+}
+
+/* Pure parser unit tests (work in every configuration). */
+TEST(RangeParserTest, ParsesSingleRangeForms) {
+    size_t off = 0, len = 0;
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=0-9", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_SATISFIABLE);
+    EXPECT_EQ(off, 0u);
+    EXPECT_EQ(len, 10u);
+
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=90-", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_SATISFIABLE);
+    EXPECT_EQ(off, 90u);
+    EXPECT_EQ(len, 10u);
+
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=-30", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_SATISFIABLE);
+    EXPECT_EQ(off, 70u);
+    EXPECT_EQ(len, 30u);
+
+    /* end clamps to size-1 */
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=90-500", nullptr, nullptr, 0,
+                                        100, &off, &len),
+              UVHTTP_RANGE_SATISFIABLE);
+    EXPECT_EQ(len, 10u);
+}
+
+TEST(RangeParserTest, RejectsOrFlagsBadRanges) {
+    size_t off = 0, len = 0;
+    EXPECT_EQ(uvhttp_static_parse_range(nullptr, nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_NONE);
+    EXPECT_EQ(uvhttp_static_parse_range("items=0-1", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_NONE);
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=5-2", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_NONE);
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=100-", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_UNSATISFIABLE);
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=-0", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_UNSATISFIABLE);
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=0-0", nullptr, nullptr, 0, 0,
+                                        &off, &len),
+              UVHTTP_RANGE_UNSATISFIABLE);
+}
+
+#endif /* UVHTTP_FEATURE_STATIC_FILES */
