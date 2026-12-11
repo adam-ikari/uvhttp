@@ -1,0 +1,140 @@
+/*
+ * Conditional request helpers (RFC 9110 §13).
+ * Shared by static file serving and any handler with validators.
+ */
+
+#define _XOPEN_SOURCE 600 /* strptime, timegm */
+
+#include "uvhttp_conditional.h"
+
+#include "uvhttp_request.h"
+#include "uvhttp_response_internal.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+int uvhttp_request_is_not_modified(uvhttp_request_t* request,
+                                   const char* etag, time_t last_modified) {
+    if (!request) {
+        return 0;
+    }
+
+    /* If-None-Match takes precedence (RFC 9110 §13.1.2). The header is a
+     * comma-separated list of entity-tags; comparison is weak, so the W/
+     * prefix is stripped from both sides. "*" matches any representation. */
+    const char* if_none_match =
+        uvhttp_request_get_header(request, "If-None-Match");
+    if (if_none_match) {
+        /* RFC 9110 §13.1.2: a recipient MUST ignore If-Modified-Since when
+         * If-None-Match is present, even if the ETag did not match. */
+        if (!etag || !*etag) {
+            return 0;
+        }
+        if (if_none_match[0] == '*' && if_none_match[1] == '\0') {
+            return 1;
+        }
+        const char* p = if_none_match;
+        while (*p) {
+            while (*p == ' ' || *p == ',' || *p == '\t') {
+                p++;
+            }
+            if (*p == '\0') {
+                break;
+            }
+            const char* entry = p;
+            int in_quotes = 0;
+            const char* end = p;
+            while (*end) {
+                if (*end == '"') {
+                    in_quotes = !in_quotes;
+                } else if (*end == ',' && !in_quotes) {
+                    break;
+                }
+                end++;
+            }
+            const char* cmp = entry;
+            size_t cmp_len = (size_t)(end - entry);
+            while (cmp_len > 0 &&
+                   (cmp[cmp_len - 1] == ' ' || cmp[cmp_len - 1] == '\t')) {
+                cmp_len--;
+            }
+            if (cmp_len >= 2 && (cmp[0] == 'W' || cmp[0] == 'w') &&
+                cmp[1] == '/') {
+                cmp += 2;
+                cmp_len -= 2;
+            }
+            const char* ref = etag;
+            size_t ref_len = strlen(etag);
+            if (ref_len >= 2 && (ref[0] == 'W' || ref[0] == 'w') &&
+                ref[1] == '/') {
+                ref += 2;
+                ref_len -= 2;
+            }
+            if (cmp_len == ref_len && strncmp(cmp, ref, cmp_len) == 0) {
+                return 1;
+            }
+            p = end;
+        }
+        return 0; /* INM present: If-Modified-Since is ignored */
+    }
+
+    /* If-Modified-Since fallback. Parse as GMT (timegm, not mktime, which
+     * would apply the local timezone) and accept all three HTTP-date forms. */
+    const char* if_modified_since =
+        uvhttp_request_get_header(request, "If-Modified-Since");
+    if (if_modified_since && last_modified > 0) {
+        static const char* const http_date_formats[] = {
+            "%a, %d %b %Y %H:%M:%S GMT", /* IMF-fixdate */
+            "%A, %d-%b-%y %H:%M:%S GMT", /* obsolete RFC 850 */
+            "%a %b %e %H:%M:%S %Y"       /* asctime */
+        };
+        for (size_t i = 0;
+             i < sizeof(http_date_formats) / sizeof(http_date_formats[0]);
+             ++i) {
+            struct tm tm = {0};
+            if (strptime(if_modified_since, http_date_formats[i], &tm)) {
+                time_t if_time = timegm(&tm);
+                if (if_time >= last_modified) {
+                    return 1;
+                }
+                break;
+            }
+        }
+    }
+
+    return 0;
+}
+
+uvhttp_error_t uvhttp_respond_not_modified(uvhttp_response_t* response,
+                                           const char* etag,
+                                           time_t last_modified) {
+    if (!response) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
+    uvhttp_error_t err = uvhttp_response_set_status(response, 304);
+    if (err != UVHTTP_OK) {
+        return err;
+    }
+    if (etag && *etag) {
+        err = uvhttp_response_set_header(response, "ETag", etag);
+        if (err != UVHTTP_OK) {
+            return err;
+        }
+    }
+    if (last_modified > 0) {
+        char time_str[64];
+        struct tm tm_buf;
+        if (gmtime_r(&last_modified, &tm_buf) &&
+            strftime(time_str, sizeof(time_str),
+                     "%a, %d %b %Y %H:%M:%S GMT", &tm_buf) > 0) {
+            err = uvhttp_response_set_header(response, "Last-Modified",
+                                             time_str);
+            if (err != UVHTTP_OK) {
+                return err;
+            }
+        }
+    }
+    return uvhttp_response_send(response);
+}

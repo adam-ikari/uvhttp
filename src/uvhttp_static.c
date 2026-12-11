@@ -19,6 +19,7 @@
 #    include "uvhttp_request.h"
 #    include "uvhttp_response.h"
 #    include "uvhttp_response_internal.h"
+#    include "uvhttp_conditional.h"
 #    include "uvhttp_utils.h"
 #    include "uvhttp_validation.h"
 
@@ -741,98 +742,10 @@ static void set_304_validators(void* response, const char* etag,
  */
 int uvhttp_static_check_conditional_request(void* request, const char* etag,
                                             time_t last_modified) {
-    if (!request)
-        return 0;
-
-    /* Parse If-None-Match as comma-separated entity-tag list per RFC 7232
-     * §3.2. Each entry may be a strong or weak validator: 'W/"abc"' or
-     * '"abc"'. Strip the optional W/ prefix and surrounding quotes before
-     * comparing to the resource ETag (which is already quoted). If any
-     * entry matches (or the list contains "*"), return 304. */
-    const char* if_none_match =
-        uvhttp_request_get_header(request, "If-None-Match");
-    if (if_none_match && etag && *etag) {
-        if (if_none_match[0] == '*' && if_none_match[1] == '\0') {
-            return 1; /* wildcard — matches any resource */
-        }
-        /* Walk comma-separated list, comparing each entry to etag. */
-        const char* p = if_none_match;
-        while (*p) {
-            /* Skip leading whitespace/commas */
-            while (*p == ' ' || *p == ',' || *p == '\t') {
-                p++;
-            }
-            if (*p == '\0') {
-                break;
-            }
-            /* Start of this entry */
-            const char* entry = p;
-            /* Find end (next unquoted comma) */
-            int in_quotes = 0;
-            const char* end = p;
-            while (*end) {
-                if (*end == '"') {
-                    in_quotes = !in_quotes;
-                } else if (*end == ',' && !in_quotes) {
-                    break;
-                }
-                end++;
-            }
-            /* Weak comparison per RFC 7232 §2.3.2: strip the optional W/
-             * prefix from BOTH the header entry and the resource etag, so
-             * weak validators match strong ones and vice versa. */
-            const char* cmp = entry;
-            size_t cmp_len = (size_t)(end - entry);
-            /* Trim trailing whitespace/commas from this entry */
-            while (cmp_len > 0 &&
-                   (cmp[cmp_len - 1] == ' ' || cmp[cmp_len - 1] == '\t')) {
-                cmp_len--;
-            }
-            if (cmp_len >= 2 && (cmp[0] == 'W' || cmp[0] == 'w') &&
-                cmp[1] == '/') {
-                cmp += 2;
-                cmp_len -= 2;
-            }
-            const char* ref = etag;
-            size_t ref_len = strlen(etag);
-            if (ref_len >= 2 && (ref[0] == 'W' || ref[0] == 'w') &&
-                ref[1] == '/') {
-                ref += 2;
-                ref_len -= 2;
-            }
-            if (cmp_len == ref_len && strncmp(cmp, ref, cmp_len) == 0) {
-                return 1; /* return 304 */
-            }
-            p = end;
-        }
-    }
-
-    /* checkIf-Modified-Since */
-    const char* if_modified_since =
-        uvhttp_request_get_header(request, "If-Modified-Since");
-    if (if_modified_since && last_modified > 0) {
-        /* RFC 7231 §7.1.1.1: recipients MUST accept all three HTTP-date
-         * formats. Parse as GMT and convert with timegm (mktime would apply
-         * the local timezone and skew the comparison). */
-        static const char* const http_date_formats[] = {
-            "%a, %d %b %Y %H:%M:%S GMT", /* IMF-fixdate */
-            "%A, %d-%b-%y %H:%M:%S GMT", /* obsolete RFC 850 */
-            "%a %b %e %H:%M:%S %Y"       /* asctime */
-        };
-        size_t i;
-        for (i = 0; i < sizeof(http_date_formats) / sizeof(char*); i++) {
-            struct tm tm = {0};
-            if (strptime(if_modified_since, http_date_formats[i], &tm)) {
-                time_t if_time = timegm(&tm);
-                if (if_time >= last_modified) {
-                    return 1; /* return304 */
-                }
-                break;
-            }
-        }
-    }
-
-    return 0; /* need to return complete content */
+    /* Kept for source compatibility with uvhttp_static.h; the logic lives in
+     * the always-compiled conditional module (shared with dynamic handlers). */
+    return uvhttp_request_is_not_modified((uvhttp_request_t*)request, etag,
+                                          last_modified);
 }
 
 /**
