@@ -32,6 +32,7 @@ static int on_message_begin(llhttp_t* parser);
 static int on_url(llhttp_t* parser, const char* at, size_t length);
 static int on_header_field(llhttp_t* parser, const char* at, size_t length);
 static int on_header_value(llhttp_t* parser, const char* at, size_t length);
+static int on_headers_complete(llhttp_t* parser);
 static int on_body(llhttp_t* parser, const char* at, size_t length);
 static int on_message_complete(llhttp_t* parser);
 
@@ -94,6 +95,7 @@ uvhttp_error_t uvhttp_request_init(uvhttp_request_t* request,
     request->parser_settings->on_url = on_url;
     request->parser_settings->on_header_field = on_header_field;
     request->parser_settings->on_header_value = on_header_value;
+    request->parser_settings->on_headers_complete = on_headers_complete;
     request->parser_settings->on_body = on_body;
     request->parser_settings->on_message_complete = on_message_complete;
 
@@ -295,6 +297,31 @@ static int on_header_value(llhttp_t* parser, const char* at, size_t length) {
      * here on and is reset when the next on_header_field starts. */
     conn->parsing_header_field = 2;
 
+    return 0;
+}
+
+/* "Expect: 100-continue" (HTTP/1.1) means the client waits for an interim
+ * response before uploading the body. Without it the client sits until its own
+ * timeout, then sends anyway. The interim write is queued with response=NULL:
+ * its completion callback only frees the buffer and never touches the final
+ * response state. The final status still comes from the handler. */
+static int on_headers_complete(llhttp_t* parser) {
+    uvhttp_connection_t* conn = (uvhttp_connection_t*)parser->data;
+    if (!conn || !conn->request) {
+        return 0;
+    }
+    if (parser->http_major < 1 ||
+        (parser->http_major == 1 && parser->http_minor < 1)) {
+        return 0; /* 100-continue is defined for HTTP/1.1 only */
+    }
+    const char* expect =
+        uvhttp_request_get_header(conn->request, "Expect");
+    if (!expect || strcasecmp(expect, "100-continue") != 0) {
+        return 0;
+    }
+    static const char interim[] = "HTTP/1.1 100 Continue\r\n\r\n";
+    uvhttp_response_send_raw(interim, sizeof(interim) - 1,
+                             (void*)&conn->tcp_handle, NULL);
     return 0;
 }
 
