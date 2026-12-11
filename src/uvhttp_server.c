@@ -317,6 +317,8 @@ uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server) {
 
     // Initialize the pre-dispatch request filter seam
     s->request_filter = NULL;
+    s->body_consumer = NULL;
+    s->body_consumer_user_data = NULL;
     s->request_filter_user_data = NULL;
 
     // Loop must be provided by application layer
@@ -1187,6 +1189,19 @@ uvhttp_error_t uvhttp_server_set_request_filter(uvhttp_server_t* server,
 
     server->request_filter = filter;
     server->request_filter_user_data = user_data;
+
+    return UVHTTP_OK;
+}
+
+uvhttp_error_t uvhttp_server_set_body_consumer(uvhttp_server_t* server,
+                                               uvhttp_body_consumer_t consumer,
+                                               void* user_data) {
+    if (!server) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
+    server->body_consumer = consumer;
+    server->body_consumer_user_data = user_data;
 
     return UVHTTP_OK;
 }

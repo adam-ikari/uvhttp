@@ -104,6 +104,29 @@ typedef uvhttp_error_t (*uvhttp_request_filter_t)(uvhttp_request_t* request,
                                                   uvhttp_response_t* response,
                                                   void* user_data);
 
+/* ========== Streaming request body ========== */
+/**
+ * @brief Receives request-body bytes as they arrive.
+ *
+ * Installed per server with uvhttp_server_set_body_consumer. When set, the
+ * body is NOT buffered in uvhttp_request_t: each chunk is handed to this
+ * callback instead, so uploads are not limited by UVHTTP_MAX_BODY_SIZE.
+ *
+ * @param request  Request whose headers are already parsed
+ * @param data     Chunk bytes (valid only during the call)
+ * @param length   Chunk length
+ * @param user_data Context from uvhttp_server_set_body_consumer
+ *
+ * @return 0 to continue, non-zero to abort the request (the client receives
+ *         a 500 response and the rest of the body is discarded)
+ *
+ * @note Runs on the event loop thread: keep it short and never block. Size
+ *       limits belong to the consumer (return non-zero to enforce one).
+ */
+typedef int (*uvhttp_body_consumer_t)(uvhttp_request_t* request,
+                                      const char* data, size_t length,
+                                      void* user_data);
+
 /* ========== Error observer seam ========== */
 /**
  * Callback for asynchronous failures that have no return path to the caller:
@@ -201,6 +224,10 @@ struct uvhttp_server {
     /* Intrusive list of accepted connections, used by stop to close them. */
     struct uvhttp_connection* connections;
     size_t backpressure_pauses; /* times reads were paused */
+    /* Appended after all existing fields so cache-line offsets above stay
+     * unchanged; only sizeof grows. */
+    uvhttp_body_consumer_t body_consumer; /* streaming body sink, or NULL */
+    void* body_consumer_user_data;        /* context for body_consumer */
 };
 
 /* ========== Memory Layout Verification Static Assertions ========== */
@@ -528,6 +555,25 @@ uvhttp_error_t uvhttp_server_take_context(uvhttp_server_t* server,
 uvhttp_error_t uvhttp_server_set_request_filter(uvhttp_server_t* server,
                                                 uvhttp_request_filter_t filter,
                                                 void* user_data);
+
+/**
+ * @brief Install (or remove) the streaming request-body consumer.
+ *
+ * With a consumer installed, request bodies are delivered chunk by chunk
+ * instead of being buffered; uvhttp_request_get_body stays NULL and
+ * uvhttp_request_get_body_length reports the total delivered. Passing NULL
+ * restores normal buffering.
+ *
+ * @param server Server to configure
+ * @param consumer Callback, or NULL to restore buffering
+ * @param user_data Context passed back to @p consumer (borrowed, like the
+ *        request filter's)
+ * @return UVHTTP_OK on success, UVHTTP_ERROR_INVALID_PARAM if @p server is
+ *         NULL
+ */
+uvhttp_error_t uvhttp_server_set_body_consumer(uvhttp_server_t* server,
+                                               uvhttp_body_consumer_t consumer,
+                                               void* user_data);
 
 /* ========== Misc ========== */
 

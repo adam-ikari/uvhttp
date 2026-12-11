@@ -331,6 +331,20 @@ static int on_body(llhttp_t* parser, const char* at, size_t length) {
         return -1;
     }
 
+    /* Streaming consumer installed: hand the chunk over and skip buffering
+     * entirely, so uploads are not capped by UVHTTP_MAX_BODY_SIZE. The
+     * consumer owns size limits; a non-zero return aborts the request. */
+    if (conn->server && conn->server->body_consumer) {
+        int rc = conn->server->body_consumer(conn->request, at, length,
+                                            conn->server->body_consumer_user_data);
+        if (rc != 0) {
+            conn->body_error_status = UVHTTP_STATUS_INTERNAL_ERROR;
+            return HPE_PAUSED;
+        }
+        conn->request->body_length += length;
+        return 0;
+    }
+
     // check if need to expand body buffer
     if (conn->request->body_length + length > conn->request->body_capacity) {
         // calculate new capacity (at least double previous size or meet
