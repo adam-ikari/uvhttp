@@ -18,6 +18,102 @@
 #include <string.h>
 #include "uvhttp_allocator.h"
 
+#if UVHTTP_ALLOCATOR_TYPE == 2
+/*
+ * 使用者自己实现的分配器示例（UVHTTP_ALLOCATOR_TYPE=2 时必须提供这四个函数）。
+ *
+ * 这里是一个最小的定长槽位内存池：<= 256 字节的请求从 4096 个槽位里取，
+ * 释放时归还；更大的请求退回 malloc/free。真实项目可以替换成 arena、
+ * 分级空闲链表或接入应用自己的内存管理器。
+ */
+#include <stdint.h>
+
+#define POOL_SLOT_SIZE 256
+#define POOL_SLOTS 4096
+
+static unsigned char g_slots[POOL_SLOTS][POOL_SLOT_SIZE] __attribute__((aligned(16)));
+static int g_free_stack[POOL_SLOTS];
+static int g_free_top = -1;
+static int g_pool_inited = 0;
+static size_t g_slot_size[POOL_SLOTS]; /* requested size of a live slot */
+static size_t g_pool_hits = 0;
+static size_t g_malloc_fallbacks = 0;
+
+/* 超过槽位大小的请求退回 malloc，头部两字保存块大小，保证 realloc 正确。 */
+#define BIG_HEADER ((size_t)2)
+
+static void pool_init(void) {
+    if (!g_pool_inited) {
+        for (int i = 0; i < POOL_SLOTS; i++) {
+            g_free_stack[++g_free_top] = i;
+        }
+        g_pool_inited = 1;
+    }
+}
+
+/* 指针属于池时返回槽位号，否则 -1。 */
+static int pool_slot_of(void* ptr) {
+    uintptr_t p = (uintptr_t)ptr;
+    uintptr_t base = (uintptr_t)&g_slots[0][0];
+    if (p < base || p >= base + sizeof(g_slots)) return -1;
+    if ((p - base) % POOL_SLOT_SIZE != 0) return -1;
+    int slot = (int)((p - base) / POOL_SLOT_SIZE);
+    return g_slot_size[slot] ? slot : -1;
+}
+
+void* uvhttp_custom_alloc(size_t size) {
+    if (size == 0) size = 1; /* a live slot is identified by a non-zero size */
+    pool_init();
+    if (size <= POOL_SLOT_SIZE && g_free_top >= 0) {
+        int slot = g_free_stack[g_free_top--];
+        g_slot_size[slot] = size;
+        g_pool_hits++;
+        return g_slots[slot];
+    }
+    g_malloc_fallbacks++;
+    size_t* hdr = malloc((size + BIG_HEADER) * sizeof(size_t));
+    if (!hdr) return NULL;
+    hdr[0] = size;
+    return hdr + BIG_HEADER;
+}
+
+void uvhttp_custom_free(void* ptr) {
+    if (!ptr) return;
+    int slot = pool_slot_of(ptr);
+    if (slot >= 0) {
+        g_slot_size[slot] = 0;
+        g_free_stack[++g_free_top] = slot;
+        return;
+    }
+    free((size_t*)ptr - BIG_HEADER);
+}
+
+void* uvhttp_custom_realloc(void* ptr, size_t size) {
+    if (!ptr) return uvhttp_custom_alloc(size);
+    size_t old_size;
+    int slot = pool_slot_of(ptr);
+    if (slot >= 0) {
+        old_size = g_slot_size[slot];
+    } else {
+        old_size = ((size_t*)ptr - BIG_HEADER)[0];
+    }
+    void* next = uvhttp_custom_alloc(size);
+    if (next) {
+        memcpy(next, ptr, old_size < size ? old_size : size);
+        uvhttp_custom_free(ptr);
+    }
+    return next;
+}
+
+void* uvhttp_custom_calloc(size_t nmemb, size_t size) {
+    if (size != 0 && nmemb > (size_t)-1 / size) return NULL;
+    size_t total = nmemb * size;
+    void* ptr = uvhttp_custom_alloc(total);
+    if (ptr) memset(ptr, 0, total);
+    return ptr;
+}
+#endif
+
 /* 示例1：基本使用 */
 void example1_basic_usage(void) {
     printf("\n=== 示例1：基本使用 ===\n");
