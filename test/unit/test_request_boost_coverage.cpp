@@ -521,7 +521,7 @@ TEST_F(RequestBoostTest, GetHeader_ValueTooLong_ReturnsNull) {
 
 TEST_F(RequestBoostTest, RequestInit_NullRequest) {
     uv_tcp_t fake_client;
-    EXPECT_EQ(uvhttp_request_init(nullptr, &fake_client),
+    EXPECT_EQ(uvhttp_request_init(nullptr, (uv_stream_t*)&fake_client),
               UVHTTP_ERROR_INVALID_PARAM);
 }
 
@@ -532,12 +532,12 @@ TEST_F(RequestBoostTest, RequestInit_NullClient) {
 TEST_F(RequestBoostTest, RequestInit_Valid) {
     uv_tcp_t fake_client;
     memset(&fake_client, 0, sizeof(fake_client));
-    EXPECT_EQ(uvhttp_request_init(req, &fake_client), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_request_init(req, (uv_stream_t*)&fake_client), UVHTTP_OK);
     EXPECT_EQ(req->method, UVHTTP_GET);
     EXPECT_NE(req->body, nullptr);
     EXPECT_NE(req->parser, nullptr);
     EXPECT_NE(req->parser_settings, nullptr);
-    EXPECT_EQ(req->client, &fake_client);
+    EXPECT_EQ(req->client, (uv_stream_t*)&fake_client);
     // Cleanup internals allocated by init; TearDown will free req itself
     uvhttp_request_cleanup(req);
 }
@@ -547,7 +547,7 @@ TEST_F(RequestBoostTest, RequestInit_Valid) {
 TEST_F(RequestBoostTest, RequestCleanup_WithParser) {
     uv_tcp_t fake_client;
     memset(&fake_client, 0, sizeof(fake_client));
-    ASSERT_EQ(uvhttp_request_init(req, &fake_client), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_request_init(req, (uv_stream_t*)&fake_client), UVHTTP_OK);
     // cleanup frees parser, parser_settings, and body
     uvhttp_request_cleanup(req);
     // No crash means success; TearDown will free req
@@ -558,7 +558,7 @@ TEST_F(RequestBoostTest, RequestCleanup_WithParser) {
 TEST_F(RequestBoostTest, RequestFree_Valid) {
     uv_tcp_t fake_client;
     memset(&fake_client, 0, sizeof(fake_client));
-    ASSERT_EQ(uvhttp_request_init(req, &fake_client), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_request_init(req, (uv_stream_t*)&fake_client), UVHTTP_OK);
     // free does cleanup + free(req); null out req so TearDown does not double-free
     uvhttp_request_free(req);
     req = nullptr;

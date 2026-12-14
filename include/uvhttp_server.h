@@ -230,6 +230,10 @@ struct uvhttp_server {
      * unchanged; only sizeof grows. */
     uvhttp_body_consumer_t body_consumer; /* streaming body sink, or NULL */
     void* body_consumer_user_data;        /* context for body_consumer */
+    /* Unix domain socket listener, used when is_unix is set. Appended so all
+     * offsets above stay unchanged. */
+    uv_pipe_t unix_handle;
+    int is_unix;
 };
 
 /* ========== Memory Layout Verification Static Assertions ========== */
@@ -282,6 +286,26 @@ uvhttp_error_t uvhttp_server_new_with_loop(uvhttp_server_t** server);
  */
 uvhttp_error_t uvhttp_server_listen(uvhttp_server_t* server, const char* host,
                                     int port);
+
+/**
+ * @brief Start listening on a Unix domain socket.
+ *
+ * Same server object and connection pipeline as uvhttp_server_listen, but
+ * bound to a filesystem path via uv_pipe. TCP-only socket options (nodelay,
+ * keepalive, peer address) are skipped; client IP is not available.
+ *
+ * @param server Server (no router required to bind)
+ * @param path   Socket path; it must not already exist
+ * @return UVHTTP_OK on success, UVHTTP_ERROR_INVALID_PARAM for NULL or
+ *         empty arguments or when already listening,
+ *         UVHTTP_ERROR_SERVER_INVALID_CONFIG for invalid config,
+ *         UVHTTP_ERROR_SERVER_LISTEN when bind/listen fails
+ *
+ * @note A stale socket file from a crashed process makes bind fail; unlink
+ *       it first. Only one listener (TCP or Unix) per server.
+ */
+uvhttp_error_t uvhttp_server_listen_unix(uvhttp_server_t* server,
+                                         const char* path);
 /**
  * @brief Stop listening and close accepted connections
  *

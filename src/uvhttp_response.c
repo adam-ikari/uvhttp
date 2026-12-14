@@ -608,7 +608,7 @@ static void uvhttp_response_after_write(uvhttp_response_t* response) {
     if (!response) {
         return;
     }
-    uv_tcp_t* client = (uv_tcp_t*)response->client;
+    uv_stream_t* client = (uv_stream_t*)response->client;
     if (!client) {
         return;
     }
@@ -976,8 +976,8 @@ uvhttp_error_t uvhttp_response_send_raw(const char* data, size_t length,
 
     uv_stream_t* stream = (uv_stream_t*)client;
 
-    /* check if stream is valid */
-    if (stream->type != UV_TCP) {
+    /* check if stream is valid: HTTP can run over TCP or a Unix-domain pipe */
+    if (stream->type != UV_TCP && stream->type != UV_NAMED_PIPE) {
         uvhttp_free(write_data);
         return UVHTTP_ERROR_INVALID_PARAM;
     }

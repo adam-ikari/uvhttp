@@ -66,7 +66,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 
     /* uvhttp_request_init zeroes the struct, allocates the llhttp parser +
      * settings, and wires up every callback (on_url, on_header_field, etc). */
-    if (uvhttp_request_init(req, &g_tcp) != UVHTTP_OK) {
+    if (uvhttp_request_init(req, (uv_stream_t*)&g_tcp) != UVHTTP_OK) {
         uvhttp_free(req);
         return 0;
     }

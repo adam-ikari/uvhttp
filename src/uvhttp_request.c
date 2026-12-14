@@ -66,7 +66,7 @@ static uvhttp_method_t llhttp_method_to_uvhttp(llhttp_method_t m) {
 static void ensure_valid_url(uvhttp_request_t* request);
 
 uvhttp_error_t uvhttp_request_init(uvhttp_request_t* request,
-                                   uv_tcp_t* client) {
+                                   uv_stream_t* client) {
     if (!request || !client) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
@@ -964,12 +964,12 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
         }
     }
     // get real IP from TCP connection (need to access underlying socket)
-    if (request->client) {
+    if (request->client && request->client->type == UV_TCP) {
         struct sockaddr_storage addr;
         int addr_len = sizeof(addr);
 
-        if (uv_tcp_getpeername(request->client, (struct sockaddr*)&addr,
-                               &addr_len) == 0) {
+        if (uv_tcp_getpeername((uv_tcp_t*)request->client,
+                               (struct sockaddr*)&addr, &addr_len) == 0) {
             static char ip_string[UVHTTP_IPV6_MAX_STRING_LENGTH];
 
             if (addr.ss_family == AF_INET) {

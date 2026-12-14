@@ -37,7 +37,7 @@ struct uvhttp_request {
     size_t header_count;    /* 8 bytes - header count */
     size_t body_length;     /* 8 bytes - body length */
     size_t body_capacity;   /* 8 bytes - body capacity */
-    uv_tcp_t* client;       /* 8 bytes - TCP client handle */
+    uv_stream_t* client;    /* 8 bytes - client stream (tcp or pipe) */
     llhttp_t* parser;       /* 8 bytes - HTTP parser */
     /* Cache line 1 total: 56 bytes (remaining 8 bytes padding) */
 
@@ -88,7 +88,7 @@ UVHTTP_STATIC_ASSERT(offsetof(uvhttp_request_t, headers) >= 64,
                      "headers array should be after first 64 bytes");
 
 /* API functions */
-uvhttp_error_t uvhttp_request_init(uvhttp_request_t* request, uv_tcp_t* client);
+uvhttp_error_t uvhttp_request_init(uvhttp_request_t* request, uv_stream_t* client);
 const char* uvhttp_request_get_method(uvhttp_request_t* request);
 const char* uvhttp_request_get_url(uvhttp_request_t* request);
 void uvhttp_request_free(uvhttp_request_t* request);

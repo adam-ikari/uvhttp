@@ -740,8 +740,23 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
     c->current_header_field_len = 0;
     c->parsing_header_field = 0;
 
-    // TCP initialize - complete implementation
-    if (uv_tcp_init(server->loop, &c->tcp_handle) != 0) {
+    /* Stream initialize: a Unix-domain server accepts pipe clients, a TCP
+     * server accepts TCP clients. */
+    int init_rc;
+    if (server->is_unix) {
+        init_rc = uv_pipe_init(server->loop, &c->unix_handle, 0);
+        if (init_rc == 0) {
+            c->unix_handle.data = c;
+            c->stream = (uv_stream_t*)&c->unix_handle;
+        }
+    } else {
+        init_rc = uv_tcp_init(server->loop, &c->tcp_handle);
+        if (init_rc == 0) {
+            c->tcp_handle.data = c;
+            c->stream = (uv_stream_t*)&c->tcp_handle;
+        }
+    }
+    if (init_rc != 0) {
         /* idle + timeout handles are already registered on the loop:
          * release them via uv_close; the close callback frees the
          * connection memory once both handles are closed. */
@@ -750,8 +765,6 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
         uv_close((uv_handle_t*)&c->timeout_timer, connection_new_close_cb);
         return UVHTTP_ERROR_IO_ERROR;
     }
-    c->stream = (uv_stream_t*)&c->tcp_handle;
-    c->tcp_handle.data = c;
 
     // TCP options are set uniformly at server level (TCP_NODELAY and
     // TCP_KEEPALIVE) Avoid duplicate settings to improve performance allocate
@@ -801,7 +814,7 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
     }
 
     // correctly initialize request object (contains HTTP parser)
-    if (uvhttp_request_init(c->request, &c->tcp_handle) != 0) {
+    if (uvhttp_request_init(c->request, c->stream) != 0) {
         uvhttp_free(c->request);
         c->request = NULL;
         uvhttp_free(c->read_buffer);
@@ -828,7 +841,7 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
     }
 
     // correctly initialize response object
-    if (uvhttp_response_init(c->response, &c->tcp_handle) != 0) {
+    if (uvhttp_response_init(c->response, c->stream) != 0) {
         uvhttp_request_cleanup(c->request);
         uvhttp_free(c->request);
         uvhttp_free(c->response); /* no cleanup: init failed */

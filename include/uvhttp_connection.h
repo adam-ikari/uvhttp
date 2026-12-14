@@ -121,6 +121,8 @@ struct uvhttp_connection {
     uv_poll_t tls_write_poll;
     int tls_poll_active;
 #endif
+    /* Stream used by Unix-domain connections (stream points here). */
+    uv_pipe_t unix_handle;
 };
 
 /* ========== Memory Layout Verification Static Assertions ========== */

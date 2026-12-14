@@ -11,7 +11,7 @@
 /* 测试请求初始化 NULL 客户端 */
 TEST(UvhttpRequestTest, InitNullClient) {
     uvhttp_request_t request;
-    int result = uvhttp_request_init(&request, NULL);
+    int result = uvhttp_request_init(&request, (uv_stream_t*)NULL);
     EXPECT_EQ(result, -1);
 }
 
@@ -23,7 +23,7 @@ TEST(UvhttpRequestTest, InitNullRequest) {
     uv_tcp_t client;
     uv_tcp_init(loop.get(), &client);
 
-    int result = uvhttp_request_init(NULL, &client);
+    int result = uvhttp_request_init(NULL, (uv_stream_t*)&client);
     EXPECT_EQ(result, -1);
 }
 
@@ -36,7 +36,7 @@ TEST(UvhttpRequestTest, Init) {
     uv_tcp_init(loop.get(), &client);
 
     uvhttp_request_t request;
-    int result = uvhttp_request_init(&request, &client);
+    int result = uvhttp_request_init(&request, (uv_stream_t*)&client);
     EXPECT_EQ(result, 0);
     EXPECT_NE(request.parser, nullptr);
     EXPECT_NE(request.parser_settings, nullptr);
@@ -63,7 +63,7 @@ TEST(UvhttpRequestTest, Cleanup) {
     uv_tcp_init(loop.get(), &client);
 
     uvhttp_request_t request;
-    uvhttp_request_init(&request, &client);
+    uvhttp_request_init(&request, (uv_stream_t*)&client);
 
     uvhttp_request_cleanup(&request);
     /* 不应该崩溃 */
@@ -87,7 +87,7 @@ TEST(UvhttpRequestTest, Free) {
     uv_tcp_t client;
     uv_tcp_init(loop.get(), &client);
 
-    uvhttp_request_init(request, &client);
+    uvhttp_request_init(request, (uv_stream_t*)&client);
 
     uvhttp_request_free(request);
     /* 不应该崩溃 */

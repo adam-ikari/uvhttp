@@ -367,7 +367,7 @@ static uvhttp_request_handler_t find_in_hash_table(cache_optimized_router_t* cr,
 static int static_file_handler_wrapper(uvhttp_request_t* request,
                                        uvhttp_response_t* response) {
     /* get connection */
-    uv_tcp_t* client = request->client;
+    uv_stream_t* client = request->client;
     if (!client) {
         uvhttp_response_set_status(response, 500);
         uvhttp_response_set_header(response, "Content-Type", "text/plain");
