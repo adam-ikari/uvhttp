@@ -42,13 +42,18 @@ int CollectBody(uvhttp_request_t* req, const char* data, size_t length,
 }
 
 int UploadHandler(uvhttp_request_t* req, uvhttp_response_t* res) {
-    char buf[128];
-    const char* body = uvhttp_request_get_body(req);
-    /* The body buffer is pre-allocated, so non-NULL does not mean non-empty. */
-    int has_body = body && body[0] != '\0';
-    int n = snprintf(buf, sizeof(buf), "got %zu %s",
-                     uvhttp_request_get_body_length(req),
-                     has_body ? "buffered" : "empty");
+    char buf[160];
+    size_t len = uvhttp_request_get_body_length(req);
+    int n;
+    if (!g_stream.empty()) {
+        /* The consumer saw data: the body was streamed, so the request body
+         * buffer holds nothing meaningful (do not read it). */
+        n = snprintf(buf, sizeof(buf), "got %zu streamed", len);
+    } else {
+        const char* body = uvhttp_request_get_body(req);
+        n = snprintf(buf, sizeof(buf), "got %zu body=%.*s", len,
+                     (int)(len < 64 ? len : 64), body ? body : "");
+    }
     return uvhttp_respond(res, 200, "text/plain", buf, (size_t)n);
 }
 
@@ -134,9 +139,14 @@ class StreamingBodyTest : public ::testing::Test {
         return true;
     }
 
+    /* Reads a complete response: headers plus Content-Length bytes. Waiting
+     * for a marker like "got " is not enough - the body can arrive split and
+     * a slow (sanitizer) run would stop at a partial body. */
     std::string ReadResponse(int fd) {
         std::string out;
         char buf[4096];
+        size_t want = 0;
+        bool have_header = false;
         for (int i = 0; i < 400; ++i) {
             Pump(loop_, 5);
             struct pollfd pfd;
@@ -150,9 +160,19 @@ class StreamingBodyTest : public ::testing::Test {
                 break;
             }
             out.append(buf, (size_t)n);
-            if (out.find("\r\n\r\n") != std::string::npos &&
-                (out.find("got ") != std::string::npos ||
-                 out.find("HTTP/1.1 500") != std::string::npos)) {
+            size_t header_end = out.find("\r\n\r\n");
+            if (header_end == std::string::npos) {
+                continue;
+            }
+            if (!have_header) {
+                have_header = true;
+                want = header_end + 4;
+                size_t at = out.find("Content-Length: ");
+                if (at != std::string::npos && at < header_end) {
+                    want += (size_t)atol(out.c_str() + at + 16);
+                }
+            }
+            if (out.size() >= want) {
                 break;
             }
         }
@@ -192,7 +212,7 @@ TEST_F(StreamingBodyTest, LargeBodyExceedsBufferLimitWhenStreamed) {
 
     std::string resp = ReadResponse(fd);
     EXPECT_NE(resp.find("HTTP/1.1 200"), std::string::npos) << resp;
-    EXPECT_NE(resp.find("got 2097152 empty"), std::string::npos) << resp;
+    EXPECT_NE(resp.find("got 2097152 streamed"), std::string::npos) << resp;
 
     /* The consumer saw every byte, in order. */
     EXPECT_EQ(g_stream.size(), kSize);
@@ -231,6 +251,6 @@ TEST_F(StreamingBodyTest, DefaultBufferingStillWorks) {
 
     std::string resp = ReadResponse(fd);
     EXPECT_NE(resp.find("HTTP/1.1 200"), std::string::npos) << resp;
-    EXPECT_NE(resp.find("got 5 buffered"), std::string::npos) << resp;
+    EXPECT_NE(resp.find("got 5 body=hello"), std::string::npos) << resp;
     close(fd);
 }

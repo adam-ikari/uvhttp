@@ -180,11 +180,11 @@ TEST_F(ConditionalRequest, ZeroLastModifiedSkipsDateComparison) {
 /* ========== 两个头同时存在：If-None-Match 优先 ========== */
 
 TEST_F(ConditionalRequest, IfNoneMatchTakesPrecedenceOverIfModifiedSince) {
-    /* If-None-Match 不匹配但 If-Modified-Since 匹配 → 仍回 304
-     * （任一前置条件成立即为 not-modified） */
+    /* RFC 9110 §13.1.2：存在 If-None-Match 时必须忽略 If-Modified-Since，
+     * 即使 ETag 不匹配。3.1.2 前的实现会落到 IMS 返回 304，是错的。 */
     WithHeader("If-None-Match", "\"nomatch\"");
     WithHeader("If-Modified-Since", "Thu, 15 Jan 2026 12:00:00 GMT");
-    EXPECT_EQ(uvhttp_static_check_conditional_request(&req_, kEtag, kRef), 1);
+    EXPECT_EQ(uvhttp_static_check_conditional_request(&req_, kEtag, kRef), 0);
 }
 
 TEST_F(ConditionalRequest, BothHeadersFailMeansFullContent) {
