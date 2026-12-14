@@ -544,6 +544,12 @@ set(SOURCES
     src/uvhttp_version.c
 )
 
+# Weak defaults for the custom allocator hooks: only in custom mode, and an
+# embedder's strong definitions override them at link time.
+if(UVHTTP_ALLOCATOR_TYPE EQUAL 2)
+    list(APPEND SOURCES src/uvhttp_allocator_default.c)
+endif()
+
 # Conditionally compile TLS source files
 if(BUILD_WITH_HTTPS OR BUILD_WITH_WEBSOCKET)
     list(APPEND SOURCES src/uvhttp_tls.c)
