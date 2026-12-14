@@ -3,7 +3,11 @@
  * Shared by static file serving and any handler with validators.
  */
 
-#define _XOPEN_SOURCE 600 /* strptime, timegm */
+#if defined(__APPLE__)
+#    define _DARWIN_C_SOURCE 1 /* strptime, timegm (hidden by _XOPEN_SOURCE) */
+#else
+#    define _XOPEN_SOURCE 600 /* strptime, timegm */
+#endif
 
 #include "uvhttp_conditional.h"
 
