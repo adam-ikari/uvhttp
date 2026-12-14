@@ -30,7 +30,7 @@ class ConditionalDecisionTest : public ::testing::Test {
    protected:
     void SetUp() override {
         memset(&client_, 0, sizeof(client_));
-        ASSERT_EQ(uvhttp_request_init(&request_, &client_), UVHTTP_OK);
+        ASSERT_EQ(uvhttp_request_init(&request_, (uv_stream_t*)&client_), UVHTTP_OK);
     }
     void TearDown() override { uvhttp_request_cleanup(&request_); }
 

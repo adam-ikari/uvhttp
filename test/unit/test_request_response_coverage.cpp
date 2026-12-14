@@ -843,7 +843,7 @@ TEST_F(ClientIpTcpTest, GetClientIp_TcpPeerName_IPv4) {
     // Initialize the request with the accepted handle as client
     memset(&req, 0, sizeof(req));
     req.headers_capacity = UVHTTP_INLINE_HEADERS_CAPACITY;
-    req.client = accepted_handle;
+    req.client = (uv_stream_t*)accepted_handle;
 
     const char* ip = uvhttp_request_get_client_ip(&req);
     ASSERT_NE(ip, nullptr);
@@ -861,7 +861,7 @@ TEST_F(ClientIpTcpTest, GetClientIp_TcpPeerName_WithXForwardedFor_Untrusted) {
 
     memset(&req, 0, sizeof(req));
     req.headers_capacity = UVHTTP_INLINE_HEADERS_CAPACITY;
-    req.client = accepted_handle;
+    req.client = (uv_stream_t*)accepted_handle;
 
     // Add X-Forwarded-For header
     uvhttp_request_add_header(&req, "X-Forwarded-For", "10.0.0.1, 10.0.0.2");

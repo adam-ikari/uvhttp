@@ -531,7 +531,7 @@ TEST_F(RouterBoostCoverageTest, StaticHandler_NullConnection) {
 
     uvhttp_request_t request;
     memset(&request, 0, sizeof(request));
-    request.client = &tcp_handle;  // valid client handle
+    request.client = (uv_stream_t*)&tcp_handle;  // valid client handle
 
     uvhttp_response_t response;
     memset(&response, 0, sizeof(response));
@@ -583,7 +583,7 @@ TEST_F(RouterBoostCoverageTest, StaticHandler_NullStaticContext_404) {
 
     uvhttp_request_t request;
     memset(&request, 0, sizeof(request));
-    request.client = &tcp_handle;
+    request.client = (uv_stream_t*)&tcp_handle;
 
     uvhttp_response_t response;
     memset(&response, 0, sizeof(response));
@@ -625,7 +625,7 @@ TEST_F(RouterBoostCoverageTest, StaticHandler_NullServer_InConnection) {
 
     uvhttp_request_t request;
     memset(&request, 0, sizeof(request));
-    request.client = &tcp_handle;
+    request.client = (uv_stream_t*)&tcp_handle;
 
     uvhttp_response_t response;
     memset(&response, 0, sizeof(response));
@@ -670,7 +670,7 @@ TEST_F(RouterBoostCoverageTest, StaticHandler_NullRouter_InServer) {
 
     uvhttp_request_t request;
     memset(&request, 0, sizeof(request));
-    request.client = &tcp_handle;
+    request.client = (uv_stream_t*)&tcp_handle;
 
     uvhttp_response_t response;
     memset(&response, 0, sizeof(response));

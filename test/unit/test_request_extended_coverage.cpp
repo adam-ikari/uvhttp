@@ -138,7 +138,7 @@ TEST(UvhttpRequestExtendedTest, RequestFieldsInitialization) {
     EXPECT_EQ(request.header_count, (size_t)0);
     EXPECT_EQ(request.body_length, (size_t)0);
     EXPECT_EQ(request.body_capacity, (size_t)0);
-    EXPECT_EQ(request.client, (uv_tcp_t*)NULL);
+    EXPECT_EQ(request.client, (uv_stream_t*)NULL);
     EXPECT_EQ(request.parser, (llhttp_t*)NULL);
     EXPECT_EQ(request.parser_settings, (llhttp_settings_t*)NULL);
     EXPECT_EQ(request.path, (char*)NULL);

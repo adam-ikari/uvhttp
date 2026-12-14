@@ -301,9 +301,14 @@ uvhttp_error_t uvhttp_connection_get_peer_address(uvhttp_connection_t* conn,
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Unix-domain sockets have no peer IP address. */
+    if (!conn->stream || conn->stream->type != UV_TCP) {
+        return UVHTTP_ERROR_NOT_SUPPORTED;
+    }
+
     int len = (int)*addr_len;
-    int result =
-        uv_tcp_getpeername(&conn->tcp_handle, (struct sockaddr*)addr, &len);
+    int result = uv_tcp_getpeername((uv_tcp_t*)conn->stream,
+                                    (struct sockaddr*)addr, &len);
     if (result != 0) {
         UVHTTP_LOG_ERROR("Failed to get peer address");
         return UVHTTP_ERROR_IO_ERROR;

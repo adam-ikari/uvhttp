@@ -66,7 +66,7 @@ static void write_503_response_cb(uv_write_t* req, int status) {
      * req->data by on_connection. It is not tracked anywhere else, so we must
      * close and free it here; otherwise it (and libuv-internal peer info)
      * leaks. Read it before uvhttp_handle_write_error frees req. */
-    uv_tcp_t* temp_client = (uv_tcp_t*)req->data;
+    uv_stream_t* temp_client = (uv_stream_t*)req->data;
     uvhttp_handle_write_error(req, status, "503_response");
     if (temp_client) {
         if (!uv_is_closing((uv_handle_t*)temp_client)) {
@@ -87,6 +87,15 @@ static void write_503_response_cb(uv_write_t* req, int status) {
  * @param server_handle server handle
  * @param status connection state
  */
+/* Close whichever listen handle this server uses (TCP or Unix). */
+static void close_listen_handle(uvhttp_server_t* server) {
+    uv_handle_t* h = server->is_unix ? (uv_handle_t*)&server->unix_handle
+                                    : (uv_handle_t*)&server->tcp_handle;
+    if (!uv_is_closing(h)) {
+        uv_close(h, NULL);
+    }
+}
+
 static void on_connection(uv_stream_t* server_handle, int status) {
     UVHTTP_LOG_DEBUG("on_connection called with status: %d\n", status);
 
@@ -118,21 +127,38 @@ static void on_connection(uv_stream_t* server_handle, int status) {
     if (server->active_connections >= max_connections) {
         UVHTTP_LOG_WARN("Connection limit reached: %zu/%zu\n",
                         server->active_connections, (size_t)max_connections);
-        /* Create temporary connection to send 503 response */
-        uv_tcp_t* temp_client = uvhttp_alloc(sizeof(uv_tcp_t));
-        if (!temp_client) {
-            uvhttp_handle_memory_failure("temporary_client_allocation", NULL,
-                                         NULL);
-            return;
+        /* Create temporary connection to send 503 response. Its type must
+         * match the listener, so a Unix server accepts a pipe client. */
+        uv_stream_t* temp_client;
+        if (server->is_unix) {
+            uv_pipe_t* pipe = uvhttp_alloc(sizeof(uv_pipe_t));
+            if (!pipe) {
+                uvhttp_handle_memory_failure("temporary_client_allocation",
+                                             NULL, NULL);
+                return;
+            }
+            if (uv_pipe_init(server->loop, pipe, 0) != 0) {
+                UVHTTP_LOG_ERROR("Failed to initialize temporary client\n");
+                uvhttp_free(pipe);
+                return;
+            }
+            temp_client = (uv_stream_t*)pipe;
+        } else {
+            uv_tcp_t* tcp = uvhttp_alloc(sizeof(uv_tcp_t));
+            if (!tcp) {
+                uvhttp_handle_memory_failure("temporary_client_allocation",
+                                             NULL, NULL);
+                return;
+            }
+            if (uv_tcp_init(server->loop, tcp) != 0) {
+                UVHTTP_LOG_ERROR("Failed to initialize temporary client\n");
+                uvhttp_free(tcp);
+                return;
+            }
+            temp_client = (uv_stream_t*)tcp;
         }
 
-        if (uv_tcp_init(server->loop, temp_client) != 0) {
-            UVHTTP_LOG_ERROR("Failed to initialize temporary client\n");
-            uvhttp_free(temp_client);
-            return;
-        }
-
-        if (uv_accept(server_handle, (uv_stream_t*)temp_client) == 0) {
+        if (uv_accept(server_handle, temp_client) == 0) {
             /* Send HTTP 503 response - use static constants to avoid repeated
              * allocation */
             static const char response_503[] = UVHTTP_VERSION_1_1
@@ -213,7 +239,7 @@ static void on_connection(uv_stream_t* server_handle, int status) {
 
     /* acceptconnection */
     int accept_result =
-        uv_accept(server_handle, (uv_stream_t*)&conn->tcp_handle);
+        uv_accept(server_handle, conn->stream);
 
     if (accept_result != 0) {
         UVHTTP_LOG_ERROR("Failed to accept connection: %d\n", accept_result);
@@ -340,7 +366,7 @@ uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server) {
     /* Cross-thread stop wakeup. Initialized on the loop thread and unref'd so
      * an idle server loop is still allowed to exit. */
     if (uv_async_init(s->loop, &s->async_stop_handle, on_async_stop) != 0) {
-        uv_close((uv_handle_t*)&s->tcp_handle, NULL);
+        close_listen_handle(s);
         uv_run(s->loop, UV_RUN_NOWAIT);
         uvhttp_free(s);
         return UVHTTP_ERROR_IO_ERROR;
@@ -412,10 +438,8 @@ uvhttp_error_t uvhttp_server_free(uvhttp_server_t* server) {
      * close callbacks while server (and its owned resources) are still valid. */
     (void)uvhttp_server_close_connections(server);
 
-    /* close TCP handle */
-    if (!uv_is_closing((uv_handle_t*)&server->tcp_handle)) {
-        uv_close((uv_handle_t*)&server->tcp_handle, NULL);
-    }
+    /* close the listen handle */
+    close_listen_handle(server);
 
     /* Close the embedded async wakeup handle; no allocation to release. */
 #if UVHTTP_FEATURE_ASYNC_STOP
@@ -681,6 +705,70 @@ uvhttp_error_t uvhttp_server_listen(uvhttp_server_t* server, const char* host,
                          err_desc);
         UVHTTP_LOG_ERROR("uv_listen failed: %s\n", err_desc);
         return UVHTTP_ERROR_SERVER_LISTEN;
+    }
+
+    server->is_listening = 1;
+    return UVHTTP_OK;
+}
+
+uvhttp_error_t uvhttp_server_listen_unix(uvhttp_server_t* server,
+                                         const char* path) {
+    if (!server || !path || path[0] == '\0') {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+    if (server->is_listening) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
+    const uvhttp_config_t* cfg = uvhttp_server_get_config(server);
+    if (cfg) {
+        int cfg_err = uvhttp_config_validate(cfg);
+        if (cfg_err != UVHTTP_OK) {
+            UVHTTP_LOG_ERROR("Invalid config: %s",
+                             uvhttp_error_string((uvhttp_error_t)cfg_err));
+            return UVHTTP_ERROR_SERVER_INVALID_CONFIG;
+        }
+    }
+
+    if (uv_pipe_init(server->loop, &server->unix_handle, 0) != 0) {
+        return UVHTTP_ERROR_SERVER_LISTEN;
+    }
+    server->unix_handle.data = server;
+    /* From here on connections may arrive: on_connection must already know
+     * the listener type. */
+    server->is_unix = 1;
+
+    int ret = uv_pipe_bind(&server->unix_handle, path);
+    if (ret != 0) {
+        char err_desc[UVHTTP_ERROR_CONTEXT_BUFFER_SIZE];
+        uv_strerror_r(ret, err_desc, sizeof(err_desc));
+        UVHTTP_LOG_ERROR("uv_pipe_bind(%s) failed: %s\n", path, err_desc);
+        server->is_unix = 0;
+        uv_close((uv_handle_t*)&server->unix_handle, NULL);
+        uv_run(server->loop, UV_RUN_NOWAIT);
+        return UVHTTP_ERROR_SERVER_LISTEN;
+    }
+
+    int backlog = UVHTTP_BACKLOG;
+    if (cfg && cfg->backlog > 0) {
+        backlog = cfg->backlog > SOMAXCONN ? SOMAXCONN : cfg->backlog;
+    }
+
+    ret = uv_listen((uv_stream_t*)&server->unix_handle, backlog, on_connection);
+    if (ret != 0) {
+        char err_desc[UVHTTP_ERROR_CONTEXT_BUFFER_SIZE];
+        uv_strerror_r(ret, err_desc, sizeof(err_desc));
+        UVHTTP_LOG_ERROR("uv_listen on unix socket failed: %s\n", err_desc);
+        server->is_unix = 0;
+        uv_close((uv_handle_t*)&server->unix_handle, NULL);
+        uv_run(server->loop, UV_RUN_NOWAIT);
+        return UVHTTP_ERROR_SERVER_LISTEN;
+    }
+
+    /* server_new always initialises the TCP handle; in Unix mode it is
+     * unused, and an open handle keeps uv_loop_close from ever succeeding. */
+    if (!uv_is_closing((uv_handle_t*)&server->tcp_handle)) {
+        uv_close((uv_handle_t*)&server->tcp_handle, NULL);
     }
 
     server->is_listening = 1;
@@ -973,7 +1061,7 @@ uvhttp_error_t uvhttp_server_stop(uvhttp_server_t* server) {
     }
 
     if (server->is_listening) {
-        uv_close((uv_handle_t*)&server->tcp_handle, NULL);
+        close_listen_handle(server);
         server->is_listening = 0;
     }
 
