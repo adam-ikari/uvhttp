@@ -212,17 +212,25 @@ static void append_str(char* buffer, size_t* pos, size_t capacity,
 
 static void append_uint(char* buffer, size_t* pos, size_t capacity,
                         size_t value) {
-    char digits[20];
-    size_t n = 0;
-    do {
-        digits[n++] = (char)('0' + value % 10);
-        value /= 10;
-    } while (value);
-    char out[20];
-    for (size_t i = 0; i < n; ++i) {
-        out[i] = digits[n - 1 - i];
+    /* Digits are written straight into the destination, least significant
+     * first from the end, so there is no temporary array for an analyzer (or
+     * a reader) to prove initialized. */
+    size_t n = 1;
+    for (size_t v = value; v >= 10; v /= 10) {
+        n++;
     }
-    append_bytes(buffer, pos, capacity, out, n);
+    if (*pos < capacity) {
+        size_t room = capacity - *pos;
+        size_t v = value;
+        for (size_t i = 0; i < n; ++i) {
+            size_t idx = n - 1 - i;
+            if (idx < room) {
+                buffer[*pos + idx] = (char)('0' + v % 10);
+            }
+            v /= 10;
+        }
+    }
+    *pos += n;
 }
 
 static void build_response_headers(uvhttp_response_t* response, char* buffer,
