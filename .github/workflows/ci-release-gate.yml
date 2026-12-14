@@ -147,6 +147,10 @@ jobs:
           - name: no-compression
             flags: "-DBUILD_WITH_COMPRESSION=OFF"
             run-tests: true
+          - name: custom-alloc
+            description: "自定义分配器接口（弱符号默认实现）"
+            flags: "-DUVHTTP_ALLOCATOR_TYPE=2 -DBUILD_WITH_MIMALLOC=OFF"
+            run-tests: true
 
     steps:
       - name: Checkout code
