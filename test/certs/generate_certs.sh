@@ -19,6 +19,11 @@ openssl req -new -key server.key -out server.csr -subj "/C=CN/ST=State/L=City/O=
 # 使用CA签名服务器证书
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 365
 
+# 生成第二张服务器证书（SNI 测试用，CN=second.example）
+openssl genrsa -out server2.key 2048
+openssl req -new -key server2.key -out server2.csr -subj "/C=CN/ST=State/L=City/O=Organization/CN=second.example"
+openssl x509 -req -in server2.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server2.crt -days 365
+
 # 生成客户端私钥
 openssl genrsa -out client.key 2048
 
@@ -29,7 +34,7 @@ openssl req -new -key client.key -out client.csr -subj "/C=CN/ST=State/L=City/O=
 openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out client.crt -days 365
 
 # 清理临时文件
-rm server.csr client.csr ca.srl
+rm server.csr server2.csr client.csr ca.srl
 
 echo "Certificates generated successfully!"
 echo "Files created:"

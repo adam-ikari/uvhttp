@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* MBEDTLS_ERR_NET_CONN_RESET lives in mbedtls/net_sockets.h, but including
  * that header declares non-static mbedtls_net_send/recv prototypes that
@@ -20,6 +21,18 @@
 #ifndef MBEDTLS_ERR_NET_CONN_RESET
 #    define MBEDTLS_ERR_NET_CONN_RESET (-0x0050)
 #endif
+
+/* SNI: one certificate per hostname. Exact, case-insensitive match; the
+ * certificate from uvhttp_tls_context_load_cert_chain stays the default. */
+#define UVHTTP_TLS_SNI_MAX 8
+#define UVHTTP_TLS_SNI_HOSTNAME_MAX 256
+
+typedef struct {
+    char hostname[UVHTTP_TLS_SNI_HOSTNAME_MAX];
+    mbedtls_x509_crt cert;
+    mbedtls_pk_context key;
+    int used;
+} uvhttp_tls_sni_entry_t;
 
 struct uvhttp_tls_context {
     mbedtls_ssl_config conf;
@@ -30,6 +43,7 @@ struct uvhttp_tls_context {
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context ctr_drbg;
     mbedtls_ssl_cache_context cache;
+    uvhttp_tls_sni_entry_t sni[UVHTTP_TLS_SNI_MAX];
     int is_server;
     int initialized;
 };
@@ -129,6 +143,25 @@ void uvhttp_tls_cleanup(uvhttp_context_t* context) {
 }
 
 // TLScontextmanage
+/* mbedtls SNI callback: switch to the certificate registered for the
+ * requested hostname, or keep the default one. */
+static int tls_sni_callback(void* data, mbedtls_ssl_context* ssl,
+                            const unsigned char* name, size_t name_len) {
+    uvhttp_tls_context_t* ctx = (uvhttp_tls_context_t*)data;
+    if (!ctx || !ssl || !name || name_len == 0 ||
+        name_len >= UVHTTP_TLS_SNI_HOSTNAME_MAX) {
+        return 0;
+    }
+    for (size_t i = 0; i < UVHTTP_TLS_SNI_MAX; ++i) {
+        uvhttp_tls_sni_entry_t* e = &ctx->sni[i];
+        if (e->used && strlen(e->hostname) == name_len &&
+            strncasecmp(e->hostname, (const char*)name, name_len) == 0) {
+            return mbedtls_ssl_set_hs_own_cert(ssl, &e->cert, &e->key);
+        }
+    }
+    return 0; /* unknown host: default certificate */
+}
+
 uvhttp_error_t uvhttp_tls_context_new(uvhttp_tls_context_t** ctx) {
     if (!ctx) {
         return UVHTTP_ERROR_INVALID_PARAM;
@@ -167,6 +200,9 @@ uvhttp_error_t uvhttp_tls_context_new(uvhttp_tls_context_t** ctx) {
 
     mbedtls_ssl_conf_rng(&c->conf, mbedtls_ctr_drbg_random, &c->ctr_drbg);
 
+    /* Select a per-hostname certificate when the client sends SNI. */
+    mbedtls_ssl_conf_sni(&c->conf, tls_sni_callback, c);
+
     /* TLS session cache: re-enabled (2026-08-21)
      *
      * Thread-safety: uvhttp runs in a single-threaded libuv event loop.
@@ -200,6 +236,12 @@ void uvhttp_tls_context_free(uvhttp_tls_context_t* ctx) {
     mbedtls_x509_crt_free(&ctx->cacert);
     mbedtls_x509_crl_free(&ctx->crl);
     mbedtls_ssl_cache_free(&ctx->cache);
+    for (size_t i = 0; i < UVHTTP_TLS_SNI_MAX; ++i) {
+        if (ctx->sni[i].used) {
+            mbedtls_x509_crt_free(&ctx->sni[i].cert);
+            mbedtls_pk_free(&ctx->sni[i].key);
+        }
+    }
     mbedtls_entropy_free(&ctx->entropy);
     mbedtls_ctr_drbg_free(&ctx->ctr_drbg);
 
@@ -238,6 +280,53 @@ uvhttp_error_t uvhttp_tls_context_load_private_key(uvhttp_tls_context_t* ctx,
         return UVHTTP_ERROR_TLS_KEY;
     }
 
+    return UVHTTP_OK;
+}
+
+uvhttp_error_t uvhttp_tls_context_add_certificate(uvhttp_tls_context_t* ctx,
+                                                  const char* hostname,
+                                                  const char* cert_file,
+                                                  const char* key_file) {
+    if (!ctx || !hostname || !cert_file || !key_file || hostname[0] == '\0' ||
+        strlen(hostname) >= UVHTTP_TLS_SNI_HOSTNAME_MAX) {
+        return UVHTTP_ERROR_TLS_INVALID_PARAM;
+    }
+
+    /* Replace an existing entry for the same hostname, else take a free one. */
+    int slot = -1;
+    for (size_t i = 0; i < UVHTTP_TLS_SNI_MAX; ++i) {
+        uvhttp_tls_sni_entry_t* e = &ctx->sni[i];
+        if (e->used && strcasecmp(e->hostname, hostname) == 0) {
+            mbedtls_x509_crt_free(&e->cert);
+            mbedtls_pk_free(&e->key);
+            e->used = 0;
+            slot = (int)i;
+            break;
+        }
+        if (!e->used && slot < 0) {
+            slot = (int)i;
+        }
+    }
+    if (slot < 0) {
+        return UVHTTP_ERROR_TLS_CONTEXT; /* table full */
+    }
+
+    uvhttp_tls_sni_entry_t* e = &ctx->sni[slot];
+    mbedtls_x509_crt_init(&e->cert);
+    mbedtls_pk_init(&e->key);
+
+    int ret = mbedtls_x509_crt_parse_file(&e->cert, cert_file);
+    if (ret == 0) {
+        ret = mbedtls_pk_parse_keyfile(&e->key, key_file, NULL,
+                                      mbedtls_ctr_drbg_random, &ctx->ctr_drbg);
+    }
+    if (ret != 0) {
+        mbedtls_x509_crt_free(&e->cert);
+        mbedtls_pk_free(&e->key);
+        return UVHTTP_ERROR_TLS_CERT;
+    }
+    snprintf(e->hostname, sizeof(e->hostname), "%s", hostname);
+    e->used = 1;
     return UVHTTP_OK;
 }
 

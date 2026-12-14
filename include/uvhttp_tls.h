@@ -45,6 +45,26 @@ uvhttp_error_t uvhttp_tls_context_load_cert_chain(uvhttp_tls_context_t* ctx,
                                                   const char* cert_file);
 uvhttp_error_t uvhttp_tls_context_load_private_key(uvhttp_tls_context_t* ctx,
                                                    const char* key_file);
+/**
+ * @brief Add a certificate selected by SNI for one hostname.
+ *
+ * The certificate loaded with uvhttp_tls_context_load_cert_chain stays the
+ * default. Hostnames match exactly (case-insensitive); at most 8 entries.
+ * Adding the same hostname again replaces the entry.
+ *
+ * @param ctx      TLS context
+ * @param hostname Server name the client must request (no wildcards)
+ * @param cert_file PEM certificate (chain) file
+ * @param key_file  PEM private key file
+ *
+ * @return UVHTTP_OK, UVHTTP_ERROR_TLS_INVALID_PARAM, UVHTTP_ERROR_TLS_CERT
+ *         on a bad certificate/key, or UVHTTP_ERROR_TLS_CONTEXT when full
+ */
+uvhttp_error_t uvhttp_tls_context_add_certificate(uvhttp_tls_context_t* ctx,
+                                                  const char* hostname,
+                                                  const char* cert_file,
+                                                  const char* key_file);
+
 uvhttp_error_t uvhttp_tls_context_load_ca_file(uvhttp_tls_context_t* ctx,
                                                const char* ca_file);
 
