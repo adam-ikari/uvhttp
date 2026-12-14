@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-11T13:45:35"
+updated: "2026-12-14T10:18:40"
 ---
 
 <!-- compiled_truth -->
@@ -302,4 +302,10 @@ updated: "2026-12-11T13:45:35"
   kind: decision
   summary: "用户选'开始'后做覆盖率地板门禁：阈值 lines 79 / functions 93 / branches 71（基线 80.4/94.8/72.5，留余量防噪声），接入 nightly gcovr 与 make coverage，TESTING_GUIDE 中英说明。变异验证：99 阈值 rc=2 且 lcov 报告仍写出，79/93/71 rc=0。此前评估的覆盖率问题（无门禁）由此关闭"
   source: "gcovr 实测 + Makefile/ci-nightly.yml + TESTING_GUIDE"
+  affects: [production-readiness-push]
+
+- time: 2026-12-14T10:18:40
+  kind: evidence
+  summary: "nightly 复验通过：49195842175 的 test-ubsan 与 test-coverage 均 success（main 7b37792）。根因是两处被配置差异掩盖的测试失败（A4 语义变更后旧测试未更新、B2 测试读未清零缓冲），PR #531 修复。教训：门禁一律以 ctest 退出码判定，不再 grep 计数行"
+  source: "gh run 49195842175 + PR #531 + 四配置退出码验证"
   affects: [production-readiness-push]
