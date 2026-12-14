@@ -187,7 +187,7 @@ uvhttp_error_t uvhttp_connection_transfer_ownership(
      * reading and timers active — otherwise it enters a permanent limbo
      * (no reader, no timeout, no owner). */
     int fd = 0;
-    int result = uv_fileno((uv_handle_t*)&conn->tcp_handle, &fd);
+    int result = uv_fileno((uv_handle_t*)conn->stream, &fd);
     if (result != 0) {
         UVHTTP_LOG_ERROR("Failed to get file descriptor");
         return UVHTTP_ERROR_IO_ERROR;
@@ -200,7 +200,7 @@ uvhttp_error_t uvhttp_connection_transfer_ownership(
     /* --- Point of no return: mutate connection state --- */
 
     /* Stop HTTP reading */
-    uv_read_stop((uv_stream_t*)&conn->tcp_handle);
+    uv_read_stop(conn->stream);
 
     /* Stop timeout timer */
     if (!uv_is_closing((uv_handle_t*)&conn->timeout_timer)) {
@@ -284,7 +284,7 @@ uvhttp_error_t uvhttp_connection_get_fd(uvhttp_connection_t* conn, int* fd) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
-    int result = uv_fileno((uv_handle_t*)&conn->tcp_handle, fd);
+    int result = uv_fileno((uv_handle_t*)conn->stream, fd);
     if (result != 0) {
         UVHTTP_LOG_ERROR("Failed to get file descriptor");
         return UVHTTP_ERROR_IO_ERROR;

@@ -84,7 +84,8 @@ struct uvhttp_connection {
     /* ========== Cache line 4 (192-255 bytes): HTTP parsing state ========== */
     /* Frequently accessed during HTTP parsing */
     size_t current_header_field_len; /* 8 bytes - currentheaderFieldlength */
-    int _padding3[14];               /* 56bytes - paddingto64bytes */
+    uv_stream_t* stream;             /* active libuv stream (tcp or unix) */
+    int _padding3[12];               /* 48bytes - paddingto64bytes */
     /* Cache line 4 total: 64 bytes */
 
     /* ========== Cache line 5 (256-319 bytes): protocol upgrade ========== */
