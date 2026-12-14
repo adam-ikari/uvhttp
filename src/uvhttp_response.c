@@ -634,7 +634,7 @@ static void uvhttp_response_after_write(uvhttp_response_t* response) {
              * apply_backpressure decides from the now-drained queue. */
             uvhttp_connection_apply_backpressure(
                 conn,
-                uv_stream_get_write_queue_size((uv_stream_t*)&conn->tcp_handle));
+                uv_stream_get_write_queue_size(conn->stream));
         } else {
             uvhttp_connection_schedule_restart_read(conn);
         }

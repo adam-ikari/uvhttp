@@ -182,13 +182,13 @@ static int mbedtls_bio_send(void* ctx, const unsigned char* buf, size_t len) {
     }
 
     /* Check if TCP handle is valid */
-    if (uv_is_closing((uv_handle_t*)&conn->tcp_handle)) {
+    if (uv_is_closing((uv_handle_t*)conn->stream)) {
         return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
 
     /* Write encrypted data using libuv write */
     uv_buf_t uv_buf = uv_buf_init((char*)buf, len);
-    int result = uv_try_write((uv_stream_t*)&conn->tcp_handle, &uv_buf, 1);
+    int result = uv_try_write(conn->stream, &uv_buf, 1);
 
     if (result < 0) {
         /* Check for EAGAIN/EWOULDBLOCK using system error codes */
@@ -475,7 +475,7 @@ static void on_read(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf) {
      * completion callback drains the queue. Explicitly passing the queue size
      * keeps the decision testable without a real backlog. */
     uvhttp_connection_apply_backpressure(
-        conn, uv_stream_get_write_queue_size((uv_stream_t*)&conn->tcp_handle));
+        conn, uv_stream_get_write_queue_size(conn->stream));
 
     /* Clear read buffer after parsing */
     conn->read_buffer_used = 0;
@@ -498,14 +498,14 @@ void uvhttp_connection_apply_backpressure(uvhttp_connection_t* conn,
         return;
     }
     if (!conn->read_paused && write_queue_size >= high) {
-        if (uv_read_stop((uv_stream_t*)&conn->tcp_handle) == 0) {
+        if (uv_read_stop(conn->stream) == 0) {
             conn->read_paused = 1;
             ++conn->server->backpressure_pauses;
         }
     } else if (conn->read_paused && write_queue_size < high) {
         /* Resume the SAME parse state: uv_read_start directly, not
          * restart_read, which would reset the half-parsed request. */
-        if (uv_read_start((uv_stream_t*)&conn->tcp_handle,
+        if (uv_read_start(conn->stream,
                           (uv_alloc_cb)on_alloc_buffer,
                           (uv_read_cb)on_read) == 0) {
             conn->read_paused = 0;
@@ -526,7 +526,7 @@ uvhttp_error_t uvhttp_connection_restart_read(uvhttp_connection_t* conn) {
     }
 
     /* optimize: stop current read first (if in progress) */
-    uv_read_stop((uv_stream_t*)&conn->tcp_handle);
+    uv_read_stop(conn->stream);
 
     /* performance optimization: only reset necessary fields, avoid zeroing
      * entire struct (280KB)
@@ -645,7 +645,7 @@ uvhttp_error_t uvhttp_connection_restart_read(uvhttp_connection_t* conn) {
     conn->state = UVHTTP_CONN_STATE_HTTP_READING;
 
     /* restart read to receive new request */
-    int result = uv_read_start((uv_stream_t*)&conn->tcp_handle, on_alloc_buffer,
+    int result = uv_read_start(conn->stream, on_alloc_buffer,
                                on_read);
 
     if (result != 0) {
@@ -750,6 +750,7 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
         uv_close((uv_handle_t*)&c->timeout_timer, connection_new_close_cb);
         return UVHTTP_ERROR_IO_ERROR;
     }
+    c->stream = (uv_stream_t*)&c->tcp_handle;
     c->tcp_handle.data = c;
 
     // TCP options are set uniformly at server level (TCP_NODELAY and
@@ -761,7 +762,7 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
         c->close_pending = 3;
         uv_close((uv_handle_t*)&c->idle_handle, connection_new_close_cb);
         uv_close((uv_handle_t*)&c->timeout_timer, connection_new_close_cb);
-        uv_close((uv_handle_t*)&c->tcp_handle, connection_new_close_cb);
+        uv_close((uv_handle_t*)c->stream, connection_new_close_cb);
         return UVHTTP_ERROR_OUT_OF_MEMORY;
     }
     c->read_buffer_used = 0;
@@ -780,7 +781,7 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
             c->close_pending = 3;
             uv_close((uv_handle_t*)&c->idle_handle, connection_new_close_cb);
             uv_close((uv_handle_t*)&c->timeout_timer, connection_new_close_cb);
-            uv_close((uv_handle_t*)&c->tcp_handle, connection_new_close_cb);
+            uv_close((uv_handle_t*)c->stream, connection_new_close_cb);
             return UVHTTP_ERROR_OUT_OF_MEMORY;
         }
         c->tls_cipher_cap = c->read_buffer_size;
@@ -795,7 +796,7 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
         c->close_pending = 3;
         uv_close((uv_handle_t*)&c->idle_handle, connection_new_close_cb);
         uv_close((uv_handle_t*)&c->timeout_timer, connection_new_close_cb);
-        uv_close((uv_handle_t*)&c->tcp_handle, connection_new_close_cb);
+        uv_close((uv_handle_t*)c->stream, connection_new_close_cb);
         return UVHTTP_ERROR_OUT_OF_MEMORY;
     }
 
@@ -808,7 +809,7 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
         c->close_pending = 3;
         uv_close((uv_handle_t*)&c->idle_handle, connection_new_close_cb);
         uv_close((uv_handle_t*)&c->timeout_timer, connection_new_close_cb);
-        uv_close((uv_handle_t*)&c->tcp_handle, connection_new_close_cb);
+        uv_close((uv_handle_t*)c->stream, connection_new_close_cb);
         return UVHTTP_ERROR_IO_ERROR;
     }
 
@@ -822,7 +823,7 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
         c->close_pending = 3;
         uv_close((uv_handle_t*)&c->idle_handle, connection_new_close_cb);
         uv_close((uv_handle_t*)&c->timeout_timer, connection_new_close_cb);
-        uv_close((uv_handle_t*)&c->tcp_handle, connection_new_close_cb);
+        uv_close((uv_handle_t*)c->stream, connection_new_close_cb);
         return UVHTTP_ERROR_OUT_OF_MEMORY;
     }
 
@@ -837,7 +838,7 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
         c->close_pending = 3;
         uv_close((uv_handle_t*)&c->idle_handle, connection_new_close_cb);
         uv_close((uv_handle_t*)&c->timeout_timer, connection_new_close_cb);
-        uv_close((uv_handle_t*)&c->tcp_handle, connection_new_close_cb);
+        uv_close((uv_handle_t*)c->stream, connection_new_close_cb);
         return UVHTTP_ERROR_IO_ERROR;
     }
 
@@ -1024,7 +1025,7 @@ uvhttp_error_t uvhttp_connection_start(uvhttp_connection_t* conn) {
     }
 
     /* start HTTP read - complete implementation */
-    if (uv_read_start((uv_stream_t*)&conn->tcp_handle,
+    if (uv_read_start(conn->stream,
                       (uv_alloc_cb)on_alloc_buffer, (uv_read_cb)on_read) != 0) {
         UVHTTP_LOG_ERROR("Failed to start reading on connection\n");
         uvhttp_connection_close(conn);
@@ -1133,10 +1134,10 @@ void uvhttp_connection_close(uvhttp_connection_t* conn) {
 #endif
 
     /* close TCP handle */
-    if (!uv_is_closing((uv_handle_t*)&conn->tcp_handle)) {
-        uv_close((uv_handle_t*)&conn->tcp_handle, on_handle_close);
+    if (!uv_is_closing((uv_handle_t*)conn->stream)) {
+        uv_close((uv_handle_t*)conn->stream, on_handle_close);
         conn->close_pending++;
-    } else if (uv_is_closing((uv_handle_t*)&conn->tcp_handle)) {
+    } else if (uv_is_closing((uv_handle_t*)conn->stream)) {
         already_closing++;
     }
 
@@ -1216,12 +1217,12 @@ static void arm_tls_writable_poll(uvhttp_connection_t* conn) {
         return;
     }
     int fd = -1;
-    if (uv_fileno((uv_handle_t*)&conn->tcp_handle, &fd) != 0 || fd < 0) {
+    if (uv_fileno((uv_handle_t*)conn->stream, &fd) != 0 || fd < 0) {
         uvhttp_connection_close(conn);
         return;
     }
     if (!uv_is_active((uv_handle_t*)&conn->tls_write_poll)) {
-        if (uv_poll_init_socket(uv_handle_get_loop((uv_handle_t*)&conn->tcp_handle),
+        if (uv_poll_init_socket(uv_handle_get_loop((uv_handle_t*)conn->stream),
                             &conn->tls_write_poll,
                                 (uv_os_sock_t)fd) != 0) {
             uvhttp_connection_close(conn);
@@ -1666,7 +1667,7 @@ uvhttp_error_t uvhttp_connection_handle_websocket_handshake(
 
     /* get TCP file descriptor */
     int fd = 0;
-    if (uv_fileno((uv_handle_t*)&conn->tcp_handle, &fd) != 0) {
+    if (uv_fileno((uv_handle_t*)conn->stream, &fd) != 0) {
         UVHTTP_LOG_ERROR(
             "Failed to get file descriptor for WebSocket connection\n");
         return UVHTTP_ERROR_IO_ERROR;
@@ -1758,13 +1759,13 @@ void uvhttp_connection_switch_to_websocket(uvhttp_connection_t* conn) {
     }
 
     /* stopHTTPread */
-    uv_read_stop((uv_stream_t*)&conn->tcp_handle);
+    uv_read_stop(conn->stream);
 
     /* updateconnectionstate */
     conn->state = UVHTTP_CONN_STATE_HTTP_PROCESSING;
 
     /* startWebSocketdataread */
-    if (uv_read_start((uv_stream_t*)&conn->tcp_handle, on_alloc_buffer,
+    if (uv_read_start(conn->stream, on_alloc_buffer,
                       on_websocket_read) != 0) {
         UVHTTP_LOG_ERROR("Failed to start WebSocket reading\n");
         uvhttp_connection_close(conn);

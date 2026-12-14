@@ -321,7 +321,7 @@ static int on_headers_complete(llhttp_t* parser) {
     }
     static const char interim[] = "HTTP/1.1 100 Continue\r\n\r\n";
     uvhttp_response_send_raw(interim, sizeof(interim) - 1,
-                             (void*)&conn->tcp_handle, NULL);
+                             (void*)conn->stream, NULL);
     return 0;
 }
 
