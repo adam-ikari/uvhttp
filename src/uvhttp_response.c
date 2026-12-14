@@ -190,27 +190,55 @@ static int contains_control_chars(const char* str) {
     return 0;
 }
 
+/* Append helpers for header building.
+ *
+ * Same contract as the snprintf version they replace: *pos always advances by
+ * the full length, but bytes are copied only while they fit. The caller sees
+ * pos > capacity and reallocates. snprintf was ~36% of the instructions on the
+ * hot path (callgrind), all of it spent parsing constant formats. */
+static void append_bytes(char* buffer, size_t* pos, size_t capacity,
+                         const char* data, size_t n) {
+    if (*pos < capacity) {
+        size_t room = capacity - *pos;
+        memcpy(buffer + *pos, data, n < room ? n : room);
+    }
+    *pos += n;
+}
+
+static void append_str(char* buffer, size_t* pos, size_t capacity,
+                       const char* s) {
+    append_bytes(buffer, pos, capacity, s, strlen(s));
+}
+
+static void append_uint(char* buffer, size_t* pos, size_t capacity,
+                        size_t value) {
+    char digits[20];
+    size_t n = 0;
+    do {
+        digits[n++] = (char)('0' + value % 10);
+        value /= 10;
+    } while (value);
+    char out[20];
+    for (size_t i = 0; i < n; ++i) {
+        out[i] = digits[n - 1 - i];
+    }
+    append_bytes(buffer, pos, capacity, out, n);
+}
+
 static void build_response_headers(uvhttp_response_t* response, char* buffer,
                                    size_t* length) {
     size_t pos = 0;
+    size_t cap = *length;
 
-    /* snprintf returns the number of bytes that *would* be written (even when
-     * truncated), so accumulating its return value into pos lets pos exceed the
-     * buffer capacity. Once that happens, (*length - pos) underflows (size_t is
-     * unsigned) and the next snprintf writes past the buffer. CLAMP the size
-     * argument to 0 once pos reaches the end: snprintf with size 0 writes
-     * nothing but still returns the would-be length, so pos keeps tracking the
-     * total bytes needed (reported back via *length for the caller's realloc).
-     */
-#define UVHTTP_SNAPPEND(fmt, ...)                                  \
-    do {                                                           \
-        size_t _rem = (pos < *length) ? (*length - pos) : 0;       \
-        pos += snprintf(buffer + pos, _rem, (fmt), ##__VA_ARGS__); \
-    } while (0)
+#define UVHTTP_APPEND_STR(s) append_str(buffer, &pos, cap, (s))
+#define UVHTTP_APPEND_UINT(v) append_uint(buffer, &pos, cap, (v))
 
     // status line
-    UVHTTP_SNAPPEND(UVHTTP_VERSION_1_1 " %d %s\r\n", response->status_code,
-                    get_status_text(response->status_code));
+    UVHTTP_APPEND_STR(UVHTTP_VERSION_1_1 " ");
+    UVHTTP_APPEND_UINT((size_t)response->status_code);
+    UVHTTP_APPEND_STR(" ");
+    UVHTTP_APPEND_STR(get_status_text(response->status_code));
+    UVHTTP_APPEND_STR("\r\n");
 
     // defaultheaderscheck
     int has_content_type = 0;
@@ -238,7 +266,10 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
             continue;
         }
 
-        UVHTTP_SNAPPEND("%s: %s\r\n", header->name, header->value);
+        UVHTTP_APPEND_STR(header->name);
+        UVHTTP_APPEND_STR(": ");
+        UVHTTP_APPEND_STR(header->value);
+        UVHTTP_APPEND_STR("\r\n");
         if (strcasecmp(header->name, "Content-Type") == 0) {
             has_content_type = 1;
         }
@@ -252,38 +283,42 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
 
     // adddefaultContent-Type
     if (!has_content_type) {
-        UVHTTP_SNAPPEND("Content-Type: text/plain\r\n");
+        UVHTTP_APPEND_STR("Content-Type: text/plain\r\n");
     }
 
     // HTTP/1.1 requirement: must have Content-Length or use chunked encoding
     // here we always add Content-Length to ensure protocol compliance
     if (!has_content_length) {
+        UVHTTP_APPEND_STR("Content-Length: ");
         if (response->body && response->body_length > 0) {
-            UVHTTP_SNAPPEND("Content-Length: %zu\r\n", response->body_length);
+            UVHTTP_APPEND_UINT(response->body_length);
         } else {
-            // even if there is no body, still set Content-Length: 0
-            UVHTTP_SNAPPEND("Content-Length: 0\r\n");
+            UVHTTP_APPEND_STR("0");
         }
+        UVHTTP_APPEND_STR("\r\n");
     }
 
     // HTTP/1.1 optimization: set Connection header based on keep-alive
     if (!has_connection) {
         if (response->keepalive) {
-            UVHTTP_SNAPPEND(HTTP_HEADER_CONNECTION_KEEPALIVE);
-            UVHTTP_SNAPPEND("Keep-Alive: timeout=%d, max=%d\r\n",
-                            UVHTTP_DEFAULT_KEEP_ALIVE_TIMEOUT,
-                            UVHTTP_DEFAULT_KEEP_ALIVE_MAX);
+            UVHTTP_APPEND_STR(HTTP_HEADER_CONNECTION_KEEPALIVE);
+            UVHTTP_APPEND_STR("Keep-Alive: timeout=");
+            UVHTTP_APPEND_UINT((size_t)UVHTTP_DEFAULT_KEEP_ALIVE_TIMEOUT);
+            UVHTTP_APPEND_STR(", max=");
+            UVHTTP_APPEND_UINT((size_t)UVHTTP_DEFAULT_KEEP_ALIVE_MAX);
+            UVHTTP_APPEND_STR("\r\n");
         } else {
-            UVHTTP_SNAPPEND(HTTP_HEADER_CONNECTION_CLOSE);
+            UVHTTP_APPEND_STR(HTTP_HEADER_CONNECTION_CLOSE);
         }
     }
 
     // endheaders
-    UVHTTP_SNAPPEND("\r\n");
+    UVHTTP_APPEND_STR("\r\n");
 
     *length = pos;
 
-#undef UVHTTP_SNAPPEND
+#undef UVHTTP_APPEND_STR
+#undef UVHTTP_APPEND_UINT
 }
 
 uvhttp_error_t uvhttp_response_init(uvhttp_response_t* response, void* client) {
