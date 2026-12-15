@@ -351,6 +351,32 @@ TEST(UvhttpRouterEnhancedCoverageTest, ParsePathParamsMultipleParams) {
     }
 }
 
+TEST(UvhttpRouterEnhancedCoverageTest, ParsePathParamsTemplate) {
+    uvhttp_param_t params[16];
+    size_t param_count = 0;
+    /* 这个解析器的输入是路由模板，不是请求路径：":name" 段里的冒号把名字
+     * 与值分开（"/users/:id" -> name="id", value 为空；":id:42" -> value
+     * "42"）。之前的用例用请求路径，等于没测到它。 */
+    /* 单独的 ":id" 段（没有第二个冒号）不会被记录：实现只在段内还有
+     * 冒号时才切分名字与值。钉住现状，改行为时这里会红。 */
+    ASSERT_EQ(uvhttp_parse_path_params("/users/:id", params, &param_count),
+              UVHTTP_OK);
+    EXPECT_EQ(param_count, 0u);
+
+    ASSERT_EQ(uvhttp_parse_path_params("/users/:id:42/posts/:post", params,
+                                       &param_count),
+              UVHTTP_OK);
+    /* ":post" 同样没有第二个冒号，所以不被记录；只有 ":id:42" 算一个。 */
+    ASSERT_EQ(param_count, 1u);
+    EXPECT_STREQ(params[0].name, "id");
+    EXPECT_STREQ(params[0].value, "42");
+
+    /* 请求里的普通段不是参数。 */
+    ASSERT_EQ(uvhttp_parse_path_params("/api/users/123", params, &param_count),
+              UVHTTP_OK);
+    EXPECT_EQ(param_count, 0u);
+}
+
 /* ========== 测试复杂场景 ========== */
 
 TEST(UvhttpRouterEnhancedCoverageTest, MultipleRoutesSamePathDifferentMethods) {
