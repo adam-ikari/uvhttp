@@ -31,12 +31,12 @@ connection management.
 
 ### uvhttp_server_stop
 - **Signature**: `uvhttp_error_t uvhttp_server_stop(uvhttp_server_t* server)`
-- **Purpose**: Stop accepting new connections. Existing connections continue.
-- **Preconditions**: `server` must be listening.
-- **Postconditions**: `server->is_listening=0`. The TCP handle is closed.
+- **Purpose**: Stop listening and close accepted connections (stop alone would leave them alive, so `uv_run` never returns). The server object itself is kept.
+- **Preconditions**: `server` must be valid. Calling it on a non-listening server is a no-op for the listen side.
+- **Postconditions**: `server->is_listening=0`. The listening handle is closed, every tracked connection is closed (asynchronously - keep turning the loop), and the WS keepalive timers are disabled.
 - **Error conditions**:
   - `UVHTTP_ERROR_INVALID_PARAM`: `server` is NULL
-  - `UVHTTP_ERROR_NOT_FOUND`: server is not listening
+  - An error from disabling WS connection management, when compiled in
 - **Thread safety**: Not thread-safe.
 
 ### uvhttp_server_free
@@ -148,11 +148,11 @@ builder offered has a primitive equivalent:
 
 3. **Connection limit**: The server enforces `max_connections`. When the limit is reached, new connections receive a 503 response.
 
-4. **Graceful shutdown**: `uvhttp_server_stop` stops accepting new connections. Existing connections are allowed to complete. `uvhttp_server_free` cleans up all resources.
+4. **Shutdown**: `uvhttp_server_stop` stops accepting new connections *and closes the accepted ones* - it is not a graceful drain. To drain, use `uvhttp_server_set_draining` (new requests get 503 + `Connection: close`) and stop once `uvhttp_server_get_stats` reports zero active connections. `uvhttp_server_free` cleans up all resources.
 
 5. **Double-free protection**: The `freed` flag prevents double-free. Calling `uvhttp_server_free` twice is safe.
 
-6. **Rate limiting**: When enabled, the server tracks request count per time window. When the limit is exceeded, new requests receive a 429 response.
+6. **Request filter**: The built-in rate limiter was removed in v3.0.0. `uvhttp_server_set_request_filter` runs one caller-supplied callback before routing; throttling policy (window, key, storage) belongs to the caller.
 
 ## Performance Requirements
 
@@ -168,8 +168,10 @@ builder offered has a primitive equivalent:
 - Multiple server instances on the same loop
 - Connection limit enforcement
 - Double-free protection
-- Rate limiting enable/disable/check
+- Request filter dispatch (and the fallback reply when a filter stops a request without replying)
+- Draining mode (`503` + `Connection: close` for new requests)
+- `uvhttp_server_close_connections` brings the active count to zero
 - TLS enable/disable
 - WebSocket connection management enable/disable
 - Handler dispatch with router and without
-- Server configuration via builder API
+- Server configuration through the context (`uvhttp_server_take_context`)
