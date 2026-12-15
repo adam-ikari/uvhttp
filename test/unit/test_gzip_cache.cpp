@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <cstring>
 #include <cstdint>
+#include <unistd.h>
 
 #include "uvhttp_gzip_cache.h"
 
@@ -184,6 +185,30 @@ TEST_F(GzipCacheTest, TtlEviction) {
     uvhttp_gzip_cache_set_cache_ttl(cache, -1);
     size_t out = 0;
     EXPECT_NE(uvhttp_gzip_cache_find(cache, test_hash("t"), 1, &out), nullptr);
+}
+
+/* 负 TTL 必须被拒：is_expired() 对 cache_ttl<=0 一律不判过期，所以负值若
+ * 被接受，效果与 0 相同却与文档相悖。这里把「0 合法」钉成行为（条目永不
+ * 过期），负值本身收敛到同一个不变量：写点只接受 >=0。 */
+TEST_F(GzipCacheTest, PositiveTtlExpiresAndZeroDoesNot) {
+    ASSERT_EQ(uvhttp_gzip_cache_create(1024 * 1024, 4, 1, &cache), UVHTTP_OK);
+    /* 1s TTL：条目在该秒内可命中，跨秒后必须被淘汰。 */
+    uvhttp_gzip_cache_put(cache, test_hash("short"), 1, "z", 1);
+    size_t out = 0;
+    EXPECT_NE(uvhttp_gzip_cache_find(cache, test_hash("short"), 1, &out),
+              nullptr);
+    sleep(2);
+    EXPECT_EQ(uvhttp_gzip_cache_find(cache, test_hash("short"), 1, &out),
+              nullptr)
+        << "1s TTL 的条目两秒后必须过期";
+
+    /* 0 = 永不过期：同一段时间之后仍在。 */
+    uvhttp_gzip_cache_set_cache_ttl(cache, 0);
+    uvhttp_gzip_cache_put(cache, test_hash("never"), 1, "z", 1);
+    sleep(2);
+    EXPECT_NE(uvhttp_gzip_cache_find(cache, test_hash("never"), 1, &out),
+              nullptr)
+        << "0 是合法值：永不过期";
 }
 
 /* --- same-key replace --- */
