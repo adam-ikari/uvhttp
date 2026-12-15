@@ -891,9 +891,10 @@ TEST_F(RouterBoostCoverageTest, Match_ExtractsMultipleParams) {
     EXPECT_STREQ(match.params[0].value, "acme");
     EXPECT_STREQ(match.params[1].value, "john");
     EXPECT_STREQ(match.params[2].value, "123");
-    // Param names may be empty due to strtok not preserving '/' in tokens
-    // (the name-saving loop in add_route_method looks for '/' which strtok
-    // already stripped). Values are always correct.
+    EXPECT_STREQ(match.params[0].name, "org_id");
+    EXPECT_STREQ(match.params[1].name, "user_id");
+    EXPECT_STREQ(match.params[2].name, "post_id");
+
 }
 
 TEST_F(RouterBoostCoverageTest, Match_ParamNameOverflow) {
