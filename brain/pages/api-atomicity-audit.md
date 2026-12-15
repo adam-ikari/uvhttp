@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T06:45:34"
+updated: "2026-12-16T06:53:25"
 ---
 
 <!-- compiled_truth -->
@@ -141,4 +141,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: 参数路由测试只查值、注释称名字可能为空。实际名字正确（add 路径按 token 长度复制）。已断言三个参数名。149/149"
   source: "2026-12-16 Quadra 任务 / router params"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T06:53:25
+  kind: evidence
+  summary: "2026-12-16: tls-api.md 仍称 verify_depth 为 no-op 且总返回 OK；已改为实际语义（0=OK, >0=NOT_SUPPORTED, <0=INVALID_PARAM）。149/149"
+  source: "2026-12-16 Quadra 任务 / tls docs"
   affects: [api-atomicity-audit]
