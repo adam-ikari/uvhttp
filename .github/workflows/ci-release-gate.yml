@@ -38,7 +38,7 @@ jobs:
     # ci-nightly.yml already covers it. Matches the benchmark workflow's guard
     # (in practice GITHUB_TOKEN-created nightly releases never fire workflows;
     # this covers a user-token publish).
-    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'nightly')
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name || '', 'nightly')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -124,7 +124,7 @@ jobs:
 
   # ========== 各配置矩阵（编译 + 测试） ==========
   build-matrix:
-    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'nightly')
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name || '', 'nightly')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -246,7 +246,7 @@ jobs:
   # 不使用 cache-deps（跨架构复用 64 位产物会污染），deps 产物不进 git，
   # checkout 即干净源码，由 CMake 用 -m32 重建。
   build-32bit:
-    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'nightly')
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name || '', 'nightly')
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -317,7 +317,7 @@ jobs:
     # always() keeps the summary on gate failures; the release guard keeps a
     # nightly release from running any jobs (the run itself still exists, with
     # a 'skipped' conclusion — see ubuntu-build).
-    if: always() && (github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'nightly'))
+    if: always() && (github.event_name != 'release' || !startsWith(github.event.release.tag_name || '', 'nightly'))
 
     steps:
       - name: Generate summary
