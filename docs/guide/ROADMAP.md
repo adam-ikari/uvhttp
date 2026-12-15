@@ -33,11 +33,11 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 - Middleware is compile-time and adds no runtime overhead.
 - 32-bit embedded support.
 - 27 compile-time options trim capabilities.
-- 3.1 API: atomic responses (`uvhttp_respond` family), single config channel, stats/draining/error observer, `Expect: 100-continue`, cookie helpers, conditional-response helpers, streaming request bodies with a multipart parser, SO_REUSEPORT listening.
+- 3.1 API: atomic responses (`uvhttp_respond` family), single config channel, stats/draining/error observer, `Expect: 100-continue`, cookie helpers, conditional-response helpers, streaming request bodies with a multipart parser, SO_REUSEPORT listening, Unix-domain socket listening, TLS SNI with multiple certificates, static byte ranges, WebSocket subprotocol negotiation.
 
 ### Quality Infrastructure
 
-- 145 unit tests in the default configuration (146 with static files, 100 in the minimal cut), all green
+- 147 unit tests in the default configuration (148 with static files, 100 in the minimal cut), all green
 - ASan runs in the pre-release gate; UBSan, stress, and coverage run nightly
 - Coverage floor enforced (79% lines / 93% functions / 71% branches; baseline 80.4 / 94.8 / 72.5)
 - `make verify-release-gate` mirrors the six release-gate configurations locally
@@ -56,11 +56,6 @@ is architectural.
 - [ ] Connection pooling optimization
 - [ ] Memory usage reduction per request
 - [ ] CPU efficiency on the hot path
-
-### Developer Experience
-
-- [ ] Unix domain socket listening (`uv_pipe`)
-- [ ] TLS SNI with multiple certificates
 
 ### Documentation
 
