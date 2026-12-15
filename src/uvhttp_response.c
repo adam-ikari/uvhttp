@@ -278,14 +278,20 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
         UVHTTP_APPEND_STR(": ");
         UVHTTP_APPEND_STR(header->value);
         UVHTTP_APPEND_STR("\r\n");
-        if (strcasecmp(header->name, "Content-Type") == 0) {
-            has_content_type = 1;
-        }
-        if (strcasecmp(header->name, "Content-Length") == 0) {
-            has_content_length = 1;
-        }
-        if (strcasecmp(header->name, "Connection") == 0) {
-            has_connection = 1;
+        /* Length-first dispatch: the three names have distinct lengths, so
+         * at most one case-insensitive compare runs per header. */
+        switch (strlen(header->name)) {
+        case 12:
+            has_content_type |= strcasecmp(header->name, "Content-Type") == 0;
+            break;
+        case 14:
+            has_content_length |= strcasecmp(header->name, "Content-Length") == 0;
+            break;
+        case 10:
+            has_connection |= strcasecmp(header->name, "Connection") == 0;
+            break;
+        default:
+            break;
         }
     }
 
