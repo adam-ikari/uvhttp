@@ -432,6 +432,24 @@ TEST_F(RequestFilter, DenyWithOwnResponseReachesClient) {
         << "同一连接上响应只应出现一次：" << raw;
 }
 
+/* 过滤器返回拒绝但自己没发响应：库兜底发 403，连接必须仍然可用。
+ * 若兜底把连接打死，客户端下一次请求就连不上，而单请求用例看不出来。 */
+TEST_F(RequestFilter, FallbackDenialKeepsConnectionAlive) {
+    LiveServer srv;
+    srv.start();
+    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(),
+                                               DenyWithoutResponse, nullptr),
+              UVHTTP_OK);
+
+    /* 两个 URL 复用同一条 TCP 连接（每段响应各配一个 -o /dev/null） */
+    std::string codes =
+        run_curl("curl -s --connect-timeout 2 --max-time 5 -o /dev/null "
+                 "-o /dev/null -w '%{http_code} ' " +
+                 srv.url("/first") + " " + srv.url("/second") + " 2>/dev/null");
+    EXPECT_EQ(codes, "403 403 ") << "兜底拒绝后连接应可复用";
+    EXPECT_EQ(g_filter_calls, 2);
+}
+
 TEST_F(RequestFilter, FallbackKeepsStatusSetByFilter) {
     LiveServer srv;
     srv.start();
