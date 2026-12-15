@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T07:09:59"
+updated: "2026-12-16T07:21:38"
 ---
 
 <!-- compiled_truth -->
@@ -159,4 +159,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: parse_path_params 的用例用请求路径而非模板，未测到真实行为。新增模板用例：仅段内有第二个冒号才记录。149/149"
   source: "2026-12-16 Quadra 任务 / router params"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T07:21:38
+  kind: evidence
+  summary: "2026-12-16: 新增用例：客户端关闭后 active_connections 必须归零（此前只测了 close_connections 主动关闭）。149/149"
+  source: "2026-12-16 Quadra 任务 / connection"
   affects: [api-atomicity-audit]
