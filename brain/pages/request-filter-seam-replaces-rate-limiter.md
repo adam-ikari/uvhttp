@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, design, v2.10, rate-limit, roadmap-d3]
 created: "2026-10-18T06:30:34"
-updated: "2026-10-18T06:33:13"
+updated: "2026-12-16T07:48:04"
 ---
 
 <!-- compiled_truth -->
@@ -91,4 +91,10 @@ API key、要不要信 X-Forwarded-For）本质是应用层决定。本库定位
   kind: decision
   summary: "写入接缝契约与「库不实现限流」的裁决依据"
   source: "2026-10-18 路线 d3 落地"
+  affects: [request-filter-seam-replaces-rate-limiter]
+
+- time: 2026-12-16T07:48:04
+  kind: evidence
+  summary: "2026-12-16: 新增用例：兜底 403 后同连接第二个请求仍被处理（filter 调用两次）。149/149"
+  source: "2026-12-16 Quadra 任务 / filter keep-alive"
   affects: [request-filter-seam-replaces-rate-limiter]
