@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T07:21:38"
+updated: "2026-12-16T07:31:57"
 ---
 
 <!-- compiled_truth -->
@@ -165,4 +165,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: 新增用例：客户端关闭后 active_connections 必须归零（此前只测了 close_connections 主动关闭）。149/149"
   source: "2026-12-16 Quadra 任务 / connection"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T07:31:57
+  kind: evidence
+  summary: "2026-12-16: 新增 keep-alive 端到端用例：同 socket 两次请求必须得到两条 200。149/149"
+  source: "2026-12-16 Quadra 任务 / keep-alive"
   affects: [api-atomicity-audit]
