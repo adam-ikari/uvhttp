@@ -113,6 +113,28 @@ int uvhttp_parse_http_date(const char* value, time_t* out) {
          i < sizeof(http_date_formats) / sizeof(http_date_formats[0]); ++i) {
         struct tm tm = {0};
         if (strptime(value, http_date_formats[i], &tm)) {
+            /* strptime only fills fields, it does not validate them: a day of
+             * 00 or a second of 61 parses fine and timegm() then normalises
+             * it into some other instant. Reject out-of-range fields so a
+             * malformed date cannot become a valid one (and flip a 200 to a
+             * 304). Same ranges and approach as the Date header parser. */
+            if (tm.tm_mon < 0 || tm.tm_mon > 11 || tm.tm_mday < 1 ||
+                tm.tm_mday > 31 || tm.tm_hour < 0 || tm.tm_hour > 23 ||
+                tm.tm_min < 0 || tm.tm_min > 59 || tm.tm_sec < 0 ||
+                tm.tm_sec > 60) {
+                continue;
+            }
+            /* Range checks alone let 31 Feb through: strptime() already
+             * normalises it to 3 Mar, so the parsed month/day pair has to be
+             * checked against the month it names. */
+            static const int month_days[12] = {31, 28, 31, 30, 31, 30,
+                                              31, 31, 30, 31, 30, 31};
+            int year = tm.tm_year + 1900;
+            int leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            int limit = month_days[tm.tm_mon] + (tm.tm_mon == 1 && leap);
+            if (tm.tm_mday > limit) {
+                continue;
+            }
             *out = timegm(&tm);
             return 1;
         }

@@ -96,6 +96,29 @@ TEST_F(ConditionalDecisionTest, IfModifiedSinceAsctimeFormat) {
     EXPECT_EQ(uvhttp_request_is_not_modified(&request_, nullptr, kMtime), 1);
 }
 
+/* Calendar fields out of range must be rejected: strptime accepts 00 for the
+ * day and month and 25:61:61 for the time, and timegm then normalises them
+ * into some other instant -- so a garbage date silently becomes a valid one
+ * and can turn a 200 into a 304. */
+TEST_F(ConditionalDecisionTest, ParseHttpDateRejectsOutOfRangeFields) {
+    time_t t = 0;
+    EXPECT_EQ(uvhttp_parse_http_date("Thu, 00 Jan 2099 00:00:00 GMT", &t), 0);
+    EXPECT_EQ(uvhttp_parse_http_date("Thu, 31 Feb 2023 00:00:00 GMT", &t), 0);
+    EXPECT_EQ(uvhttp_parse_http_date("Thu, 01 Jan 2099 25:61:61 GMT", &t), 0);
+    EXPECT_EQ(uvhttp_parse_http_date("garbage", &t), 0);
+    EXPECT_EQ(uvhttp_parse_http_date(nullptr, &t), 0);
+}
+
+TEST_F(ConditionalDecisionTest, ParseHttpDateAcceptsValidForms) {
+    time_t t = 0;
+    ASSERT_EQ(uvhttp_parse_http_date("Thu, 01 Jan 2099 00:00:00 GMT", &t), 1);
+    time_t expect = 0;
+    struct tm tm = {0};
+    strptime("Thu, 01 Jan 2099 00:00:00 GMT", "%a, %d %b %Y %H:%M:%S GMT", &tm);
+    expect = timegm(&tm);
+    EXPECT_EQ(t, expect);
+}
+
 TEST_F(ConditionalDecisionTest, NullRequestIsNeverNotModified) {
     EXPECT_EQ(uvhttp_request_is_not_modified(nullptr, kEtag, kMtime), 0);
 }
