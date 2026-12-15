@@ -33,8 +33,7 @@ the two modes is automatic.
 - **Postconditions**: The route is added to the router. If the route count exceeds the array threshold, automatic migration to trie mode occurs.
 - **Error conditions**:
   - `UVHTTP_ERROR_INVALID_PARAM`: `router`, `path`, or `handler` is NULL
-  - `UVHTTP_ERROR_OUT_OF_MEMORY`: allocation failure
-  - `UVHTTP_ERROR_NOT_FOUND`: route count exceeds MAX_ROUTES
+  - `UVHTTP_ERROR_OUT_OF_MEMORY`: allocation failure, or a trie node could not be created (the 12-children-per-node cap is reported the same way)
 - **Thread safety**: Not thread-safe.
 
 ### uvhttp_router_add_route_method
