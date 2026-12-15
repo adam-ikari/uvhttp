@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, lru_cache, eviction, mutation]
 created: "2026-12-15T23:52:40"
-updated: "2026-12-16T01:01:54"
+updated: "2026-12-16T01:18:08"
 ---
 
 <!-- compiled_truth -->
@@ -86,4 +86,10 @@ put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 
   kind: evidence
   summary: "static 运行时 max_file_size 已端到端钉住：默认 200 → 设为 1024 并清缓存后 413 → 设回 0 再 200；让 setter 不写 config 后测试变红。build_static 149/149。提交 8ae3577"
   source: "2026-12-16 Quadra 任务 / test_e2e_automated"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-16T01:18:08
+  kind: evidence
+  summary: "gzip 缓存 TTL 语义已钉住：1s TTL 跨秒即淘汰，0 表示永不过期；把 expiry 判据改成恒真后测试变红。build_static 149/149。提交见 git log"
+  source: "2026-12-16 Quadra 任务 / test_gzip_cache"
   affects: [lru-eviction-early-exit-tests]
