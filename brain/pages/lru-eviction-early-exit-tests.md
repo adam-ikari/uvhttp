@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, lru_cache, eviction, mutation]
 created: "2026-12-15T23:52:40"
-updated: "2026-12-16T04:20:15"
+updated: "2026-12-16T04:26:43"
 ---
 
 <!-- compiled_truth -->
@@ -109,5 +109,11 @@ put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 
 - time: 2026-12-16T04:20:15
   kind: evidence
   summary: "TLS1.3 套件 setter 与 early data setter 曾是静默 no-op（恒返回 OK）。现套件按名字解析并生效、未知名字拒绝，early data 明确返回 NOT_SUPPORTED。149/149"
+  source: "2026-12-16 Quadra 任务 / tls"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-16T04:26:43
+  kind: evidence
+  summary: "verify_depth setter 曾是静默 no-op；mbedTLS 3.6 无此旋钮，现 depth>0 明确返回 NOT_SUPPORTED，0 为 OK，负值 INVALID_PARAM。149/149"
   source: "2026-12-16 Quadra 任务 / tls"
   affects: [lru-eviction-early-exit-tests]
