@@ -258,3 +258,54 @@ TEST(UvhttpConnectionIntegrationTest, ClosedClientReleasesItsConnection) {
     uv_loop_close(loop);
     uvhttp_free(loop);
 }
+
+/* KeepAliveReusesConnection: after a complete response on a persistent
+ * connection, the server must reset the per-request parse state and restart
+ * reading -- otherwise the second request on the same socket is either never
+ * parsed or parsed against the first request's leftover state. The observable
+ * contract: two requests on one socket get two responses, and the connection
+ * is still tracked afterwards. */
+TEST(UvhttpConnectionIntegrationTest, SecondRequestOnSameConnectionIsAnswered) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+
+    uvhttp_server_t* server = nullptr;
+    int port = setup_server(loop, &server);
+    ASSERT_GT(port, 0);
+
+    int fd = connect_to_port(port);
+    ASSERT_GE(fd, 0);
+
+    const char* req = "GET /test HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    ASSERT_EQ(send(fd, req, strlen(req), 0), (ssize_t)strlen(req));
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    /* Same socket, second request. */
+    ASSERT_EQ(send(fd, req, strlen(req), 0), (ssize_t)strlen(req));
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    /* Accumulate every response, then count status lines there: a single
+     * response with a long body cannot pass as two. */
+    std::string got;
+    char buf[4096];
+    for (;;) {
+        ssize_t n = recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
+        if (n <= 0)
+            break;
+        got.append(buf, (size_t)n);
+    }
+    int status_lines = 0;
+    for (size_t at = 0; at < got.size(); at++) {
+        if (got.compare(at, 12, "HTTP/1.1 200") == 0)
+            status_lines++;
+    }
+    EXPECT_EQ(status_lines, 2) << "second request on the same socket must be answered";
+
+    close(fd);
+    uvhttp_server_free(server);
+    uv_run(loop, UV_RUN_NOWAIT);
+    uv_loop_close(loop);
+    uvhttp_free(loop);
+}
