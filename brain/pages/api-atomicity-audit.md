@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T05:40:04"
+updated: "2026-12-16T05:46:10"
 ---
 
 <!-- compiled_truth -->
@@ -123,4 +123,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: API_REFERENCE.md 缺 6 个 v3.0.0 后主力 server 接口，已按头文件语义补齐（含 draining 真实行为：新请求 503+Connection: close）。149/149"
   source: "2026-12-16 Quadra 任务 / docs"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T05:46:10
+  kind: evidence
+  summary: "2026-12-16: docs/spec/server-api.md 与实现不符：stop 被描述为优雅停止（实际关闭所有连接）、不存在的 NOT_FOUND、已删除的限流。已对齐。149/149"
+  source: "2026-12-16 Quadra 任务 / docs spec"
   affects: [api-atomicity-audit]
