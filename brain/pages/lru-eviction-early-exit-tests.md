@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, lru_cache, eviction, mutation]
 created: "2026-12-15T23:52:40"
-updated: "2026-12-16T02:34:41"
+updated: "2026-12-16T04:20:15"
 ---
 
 <!-- compiled_truth -->
@@ -104,4 +104,10 @@ put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 
   kind: evidence
   summary: "01_hello_world 示例端口改为可选参数（默认 8080）；8080 被占时示例以 -101 失败。18086 下 GET / 返回 200。build_static 149/149"
   source: "2026-12-16 Quadra 任务 / examples"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-16T04:20:15
+  kind: evidence
+  summary: "TLS1.3 套件 setter 与 early data setter 曾是静默 no-op（恒返回 OK）。现套件按名字解析并生效、未知名字拒绝，early data 明确返回 NOT_SUPPORTED。149/149"
+  source: "2026-12-16 Quadra 任务 / tls"
   affects: [lru-eviction-early-exit-tests]
