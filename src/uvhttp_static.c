@@ -1160,9 +1160,13 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                 } else {
                     uvhttp_response_set_status(response, 200);
                 }
-                uvhttp_response_set_body(response,
-                                         cache_entry->content + range_off,
-                                         range_len);
+                if (uvhttp_response_set_body(response,
+                                             cache_entry->content + range_off,
+                                             range_len) != UVHTTP_OK) {
+                    uvhttp_send_error_response(response, 500,
+                                               "Internal Server Error", NULL);
+                    return UVHTTP_OK;
+                }
                 apply_custom_headers(response, ctx->config.custom_headers);
             }
         }
@@ -1386,13 +1390,24 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
     } else {
         uvhttp_response_set_status(response, 200);
     }
-    uvhttp_response_set_body(response, file_content + range_off, range_len);
-    apply_custom_headers(response, ctx->config.custom_headers);
-    uvhttp_response_send(response);
+    uvhttp_error_t body_err =
+        uvhttp_response_set_body(response, file_content + range_off, range_len);
 
     /* cache_put and response_set_body both copy the content, so the
      * read_file_content buffer is owned by this function */
     uvhttp_free(file_content);
+
+    if (body_err != UVHTTP_OK) {
+        /* A 200 with no body looks like a truncated answer; the range was
+         * satisfiable but we could not hold it (OOM, or a body limit below
+         * the file size). */
+        uvhttp_send_error_response(response, 500, "Internal Server Error",
+                                   NULL);
+        return UVHTTP_OK;
+    }
+
+    apply_custom_headers(response, ctx->config.custom_headers);
+    uvhttp_response_send(response);
 
     return 0;
 }

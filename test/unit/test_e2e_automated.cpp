@@ -833,6 +833,68 @@ TEST_F(E2EAutomatedTest, StaticSetCacheTtlZeroKeepsEntries) {
     rmdir(dir);
 }
 
+/* A cached file whose bytes exceed UVHTTP_MAX_BODY_SIZE: the range is
+ * satisfiable, but set_body refuses to hold it. Ignoring that return sent a
+ * 200 with no body -- a truncated answer indistinguishable from a success.
+ * The handler must report an error instead. Covers the cold-cache path where
+ * set_body is the one that materialises the body. */
+TEST_F(E2EAutomatedTest, StaticFileOverBodyLimitFailsLoudly) {
+    /* The file has to exceed the body limit AND stay under the sendfile
+     * threshold, or the set_body path is never reached. With the default 1MB
+     * limit the window is empty; configure a smaller UVHTTP_MAX_BODY_SIZE
+     * (the CMake option) to exercise it. */
+    if ((size_t)UVHTTP_MAX_BODY_SIZE + 1024 > UVHTTP_SENDFILE_MIN_FILE_SIZE) {
+        GTEST_SKIP() << "body limit " << UVHTTP_MAX_BODY_SIZE
+                     << " leaves no file size between it and the "
+                     << UVHTTP_SENDFILE_MIN_FILE_SIZE << "-byte sendfile threshold";
+    }
+
+    char dir_template[] = "/tmp/uvhttp_static_bigbody_XXXXXX";
+    char* dir = mkdtemp(dir_template);
+    ASSERT_NE(dir, nullptr);
+
+    std::string filepath = std::string(dir) + "/huge.bin";
+    FILE* f = fopen(filepath.c_str(), "wb");
+    ASSERT_NE(f, nullptr);
+    /* Must stay under UVHTTP_SENDFILE_MIN_FILE_SIZE (64KB): above it the file
+     * is streamed and set_body is never involved. A build with a smaller body
+     * limit (e.g. -DUVHTTP_MAX_BODY_SIZE=1024) is what makes this reachable. */
+    std::string payload((size_t)UVHTTP_MAX_BODY_SIZE + 1024, 'h');
+    ASSERT_EQ(fwrite(payload.data(), 1, payload.size(), f), payload.size());
+    fclose(f);
+
+    uvhttp_static_config_t config;
+    memset(&config, 0, sizeof(config));
+    strncpy(config.root_directory, dir, sizeof(config.root_directory) - 1);
+    config.max_cache_size = 8 * 1024 * 1024;
+    config.max_cache_entries = 10;
+
+    uvhttp_static_context_t* static_ctx = nullptr;
+    ASSERT_EQ(uvhttp_static_create(&config, &static_ctx), UVHTTP_OK);
+    ASSERT_NE(static_ctx, nullptr);
+
+    g_static_ctx_for_http_test = static_ctx;
+    server_->add_route("/huge.bin", static_handler_for_http_test);
+    server_->set_router();
+    ASSERT_GT(server_->start(), 0);
+    /* No wait_for_server here: it polls with curl, and any non-"000" status
+     * (including the 500 this test expects when the body limit is small)
+     * ends the poll -- so the probe itself would consume the one error path
+     * the assertions are about. The route is registered before listen, so
+     * the request below is enough. */
+
+    std::string raw = curl_headers_and_body(server_->url("/huge.bin"));
+    /* The body cannot be copied, so the answer must be an error status with
+     * an error body -- never "200 OK" followed by nothing. */
+    EXPECT_EQ(raw.find("200 OK"), std::string::npos) << raw.substr(0, 200);
+    EXPECT_NE(raw.find("500"), std::string::npos) << raw.substr(0, 200);
+
+    g_static_ctx_for_http_test = nullptr;
+    uvhttp_static_free(static_ctx);
+    unlink(filepath.c_str());
+    rmdir(dir);
+}
+
 /* Error branches that match a request (400/413/414/500) must send their own
  * response. Returning a non-OK result let the outer dispatch overwrite the
  * status with a generic 404. This exercises the 413 file-size branch. */
