@@ -15,6 +15,7 @@
 #include "uvhttp_context.h"
 #include "uvhttp_error.h"
 #include "uvhttp_features.h"
+#include "uvhttp_router.h"
 #include "uvhttp_server.h"
 
 #include <arpa/inet.h>
@@ -245,4 +246,37 @@ TEST_F(ServerOpsTest, DirectConnectionNewDoesNotUndercountActive) {
         uv_run(loop_, UV_RUN_NOWAIT);
     }
     EXPECT_EQ(server_->active_connections, 0u);
+}
+
+/* Ownership transfer is total and cannot be double-applied: handing over a
+ * second router/context used to be accepted, silently leaking the first one
+ * (the server releases only what it holds). Re-passing the same object is
+ * idempotent; a different one is refused. */
+TEST_F(ServerOpsTest, TakeRouterRejectsASecondDifferentRouter) {
+    uvhttp_router_t* first = nullptr;
+    ASSERT_EQ(uvhttp_router_new(&first), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_server_take_router(server_, first), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_take_router(server_, first), UVHTTP_OK)
+        << "re-passing the same router is idempotent";
+
+    uvhttp_router_t* second = nullptr;
+    ASSERT_EQ(uvhttp_router_new(&second), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_take_router(server_, second),
+              UVHTTP_ERROR_INVALID_PARAM)
+        << "a second router would leak the first";
+    /* The server does not own `second`: the caller must free it. */
+    uvhttp_router_free(second);
+}
+
+TEST_F(ServerOpsTest, TakeContextRejectsASecondDifferentContext) {
+    uvhttp_context_t* first = nullptr;
+    ASSERT_EQ(uvhttp_context_create(loop_, &first), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_server_take_context(server_, first), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_take_context(server_, first), UVHTTP_OK);
+
+    uvhttp_context_t* second = nullptr;
+    ASSERT_EQ(uvhttp_context_create(loop_, &second), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_take_context(server_, second),
+              UVHTTP_ERROR_INVALID_PARAM);
+    uvhttp_context_destroy(second);
 }
