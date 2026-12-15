@@ -1,0 +1,65 @@
+---
+id: lru-eviction-early-exit-tests
+title: "LRU 淘汰循环两处早退的回归测试与变异负控"
+category: project
+status: active
+tags: [test, lru_cache, eviction, mutation]
+created: "2026-12-15T23:52:40"
+updated: "2026-12-15T23:52:51"
+---
+
+<!-- compiled_truth -->
+# LRU 淘汰循环两处早退：测试 + 变异负控
+
+`uvhttp_lru_cache_put` 的淘汰循环有两个"所需空间无法通过淘汰获得"的返回
+（`src/uvhttp_lru_cache.c`）：
+
+1. `lru_tail == NULL`：缓存已空仍超预算。
+2. `evicted_this_batch == 0`：整批一条都淘汰不掉（全部条目被 priority 阈值保护）。
+
+两者此前都无测试；第 2 处缺失会让 put 在不可满足条件下**无限循环**。
+
+## 测试（test/unit/test_lru_cache_capacity.cpp）
+
+- `PutOnEmptyCacheStillOverBudgetReturnsOom`：空缓存 + 单条目超 0.9×预算。
+- `PutWhenEveryEntryIsProtectedReturnsOom`：先放一条 64B 条目并设 priority 200、
+  阈值 10、开启 priority 淘汰，再 put 2KB 内容（单独放得进 0.9×预算，合计超），
+  断言返回 OUT_OF_MEMORY、受保护条目仍在。
+
+## 关键坑：测试必须真正进入淘汰循环
+
+put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 OOM。
+最初用 8KB 内容时命中预检，循环根本没跑：删掉第 2 处的早退后测试仍通过。
+改成 2KB（可过预检、与已有条目合计超预算）后才暴露该分支。
+
+## 变异负控
+
+把 `if (evicted_this_batch == 0)` 改为 `if (0)`：受保护场景**挂死**，
+10s timeout 后 exit 124。恢复后通过。
+
+## 验证
+
+- `build_static`（static files ON）全量 ctest 149/149。
+- ASan+UBSan（static files ON，Debug）：test_lru_cache_capacity 16/16。
+- 提交 `3092d64`。
+
+
+## Timeline
+
+- time: 2026-12-15T23:52:40
+  kind: decision
+  summary: "Created this page: LRU 淘汰循环两处早退的回归测试与变异负控"
+  source: "2026-12-15 Quadra 任务 / test_lru_cache_capacity"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-15T23:52:51
+  kind: decision
+  summary: "覆盖 put 淘汰循环两处早退；受保护场景变异后挂死（exit 124）"
+  source: "2026-12-15 Quadra 任务"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-15T23:52:51
+  kind: decision
+  summary: "新增 2 个测试；2KB 而非 8KB 是必须的（8KB 命中循环前预检，变异负控不会变红）；删早退后挂死 exit 124"
+  source: "2026-12-15 build_static ctest 149/149 + ASan 16/16"
+  affects: [lru-eviction-early-exit-tests]
