@@ -235,7 +235,8 @@ TEST(UvhttpTlsApiCoverageTest, SetVerifyDepthValid) {
     if (ctx) {
         uvhttp_error_t result = uvhttp_tls_context_set_verify_depth(ctx, 5);
 
-        /* 不强制检查结果 */
+        /* mbedTLS 3.6 没有链深度旋钮：必须明说，而不是返回 OK 却什么也不做 */
+        EXPECT_EQ(result, UVHTTP_ERROR_NOT_SUPPORTED);
 
         uvhttp_tls_context_free(ctx);
     }
@@ -248,7 +249,8 @@ TEST(UvhttpTlsApiCoverageTest, SetVerifyDepthZero) {
     if (ctx) {
         uvhttp_error_t result = uvhttp_tls_context_set_verify_depth(ctx, 0);
 
-        /* 不强制检查结果 */
+        /* 0 表示保留默认，是真正的 no-op */
+        EXPECT_EQ(result, UVHTTP_OK);
 
         uvhttp_tls_context_free(ctx);
     }
@@ -261,7 +263,7 @@ TEST(UvhttpTlsApiCoverageTest, SetVerifyDepthNegative) {
     if (ctx) {
         uvhttp_error_t result = uvhttp_tls_context_set_verify_depth(ctx, -1);
 
-        /* 负值可能被拒绝或接受 */
+        EXPECT_EQ(result, UVHTTP_ERROR_TLS_INVALID_PARAM);
 
         uvhttp_tls_context_free(ctx);
     }

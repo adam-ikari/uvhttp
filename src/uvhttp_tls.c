@@ -367,14 +367,21 @@ uvhttp_error_t uvhttp_tls_context_enable_client_auth(uvhttp_tls_context_t* ctx,
     return UVHTTP_OK;
 }
 
+/* Not expressible on this mbedTLS: 3.6 has no chain-depth knob --
+ * mbedtls_x509_crt_verify() walks the chain with its own internal budget and
+ * the ssl config only takes the trust anchor (mbedtls_ssl_conf_ca_chain).
+ * Accepting a depth and doing nothing would be the silent no-op this project
+ * removes, so say it plainly. depth == 0 keeps the default and is a real
+ * no-op by definition. */
 uvhttp_error_t uvhttp_tls_context_set_verify_depth(uvhttp_tls_context_t* ctx,
                                                    int depth) {
-    if (!ctx) {
+    if (!ctx || depth < 0) {
         return UVHTTP_ERROR_TLS_INVALID_PARAM;
     }
-
-    (void)depth;
-    return UVHTTP_OK;
+    if (depth == 0) {
+        return UVHTTP_OK;
+    }
+    return UVHTTP_ERROR_NOT_SUPPORTED;
 }
 
 // TLSsafeconfig
