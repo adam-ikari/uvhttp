@@ -1,6 +1,6 @@
 ---
 title: 更新日志
-description: UVHTTP 全部重要变更记录。格式基于 Keep a Changelog，遵循语义化版本规范。涵盖 1.0.0 至 3.1.2 各版本的新增、修复、变更、安全与性能改进，以及生产级内存安全验证。
+description: UVHTTP 全部重要变更记录。格式基于 Keep a Changelog，遵循语义化版本规范。涵盖 1.0.0 至 3.2.0 各版本的新增、修复、变更、安全与性能改进，以及生产级内存安全验证。
 ---
 
 # 更新日志
@@ -9,6 +9,38 @@ description: UVHTTP 全部重要变更记录。格式基于 Keep a Changelog，�
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)，
 本项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)规范。
+
+## [3.2.0] - 2026-12-15
+
+增量 MINOR 版本：新的 HTTP 原语、部署形态与更快的响应路径。除 3.0 窗口外无破坏性变更。
+
+### 新增
+- **Expect: 100-continue**：HTTP/1.1 请求在上传前收到临时响应，客户端不必等自己的超时。
+- **Cookie 助手**：`uvhttp_request_get_cookie` 与 `uvhttp_cookie_t` / `uvhttp_response_add_cookie`（RFC 6265 属性）。
+- **条件请求助手**（`uvhttp_conditional.h`）：动态 handler 用 `uvhttp_request_is_not_modified` 与 `uvhttp_respond_not_modified`；与静态文件服务共享同一实现。
+- **流式请求体**：`uvhttp_server_set_body_consumer` 分块投递，上传不再受 `UVHTTP_MAX_BODY_SIZE` 限制。
+- **multipart 解析器**（`uvhttp_multipart.h`）：流式 multipart/form-data，按 part 回调，任意切分点安全。
+- **静态字节范围**：单范围 206 与 `If-Range`，不可满足时 416，覆盖缓存、缓冲与 sendfile 三条路径。
+- **Unix domain socket 监听**：`uvhttp_server_listen_unix`。
+- **TLS SNI**：`uvhttp_tls_context_add_certificate` 按 hostname 提供不同证书。
+- **SO_REUSEPORT 监听**：`uvhttp_server_set_reuse_port`。
+- **WebSocket 子协议**：`uvhttp_server_set_ws_subprotocol`。
+- CI：`custom-alloc` 构建矩阵项、覆盖率地板（79/93/71）、`make verify-release-gate` 本地镜像发布门禁六配置。
+
+### 变更
+- `uvhttp_request_init` 与 `uvhttp_request_t::client` 改为 `uv_stream_t*`（Unix socket 连接需要；TCP 调用方加一次 cast）。
+- `uvhttp_server_t` / `uvhttp_connection_t` 尾部新增字段并复用 padding 槽；32 位与 64 位下既有字段偏移不变。
+
+### 修复
+- `If-None-Match` 存在时完全抑制 `If-Modified-Since`（RFC 9110 §13.1.2），即使 ETag 不匹配。
+- `UVHTTP_STRINGIFY` 展开宏参数：`Cache-Control: max-age` 与 503 的 `Content-Length` 不再包含宏名。
+- 响应头构建去除 `snprintf`（callgrind 下每请求指令数 -26%）。
+- 复用 padding 槽时保持 32 位结构体偏移。
+- macOS 构建：`timegm` 经 `_DARWIN_C_SOURCE` 声明。
+- 两处被配置掩盖的测试失败（静态条件请求期望、ASan 下的未初始化读）。
+
+### 验证
+- 147 个测试（默认）、148（静态文件）、147（UBSan、ASan）；32 位与 macOS 门禁通过；nightly 绿；覆盖率 80.4% 行 / 94.8% 函数 / 72.5% 分支，地板门禁生效。
 
 ## [3.1.2] - 2026-11-27
 

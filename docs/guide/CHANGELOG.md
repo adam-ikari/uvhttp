@@ -5,6 +5,59 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0] - 2026-12-15
+
+Additive MINOR release: new HTTP primitives, deployment shapes and a faster
+response path. No breaking changes beyond the earlier 3.0 window.
+
+### Added
+- **Expect: 100-continue**: HTTP/1.1 requests get the interim response before
+  uploading, so clients do not wait for their own timeout.
+- **Cookie helpers**: `uvhttp_request_get_cookie` and
+  `uvhttp_cookie_t` / `uvhttp_response_add_cookie` (RFC 6265 attributes).
+- **Conditional helpers** (`uvhttp_conditional.h`): `uvhttp_request_is_not_modified`
+  and `uvhttp_respond_not_modified` for dynamic handlers; the logic is shared
+  with static file serving.
+- **Streaming request bodies**: `uvhttp_server_set_body_consumer` delivers
+  chunks so uploads are no longer capped by `UVHTTP_MAX_BODY_SIZE`.
+- **Multipart parser** (`uvhttp_multipart.h`): streaming multipart/form-data
+  with per-part callbacks, safe for any chunk split.
+- **Static byte ranges**: single-range 206 responses with `If-Range`, and 416
+  for unsatisfiable ranges, on the cache, buffered and sendfile paths.
+- **Unix-domain socket listening**: `uvhttp_server_listen_unix`.
+- **TLS SNI**: `uvhttp_tls_context_add_certificate` serves a different
+  certificate per hostname.
+- **SO_REUSEPORT listening**: `uvhttp_server_set_reuse_port`.
+- **WebSocket subprotocols**: `uvhttp_server_set_ws_subprotocol`.
+- CI: a `custom-alloc` build-matrix configuration, a coverage floor
+  (79/93/71), and `make verify-release-gate` mirroring the six release-gate
+  configurations locally.
+
+### Changed
+- `uvhttp_request_init` and `uvhttp_request_t::client` take a
+  `uv_stream_t*` instead of `uv_tcp_t*` (needed for Unix-domain connections;
+  TCP callers add one cast).
+- `uvhttp_server_t` / `uvhttp_connection_t` gained fields at the end and
+  reused padding slots; existing field offsets are unchanged on 32- and
+  64-bit.
+
+### Fixed
+- `If-None-Match` now fully suppresses `If-Modified-Since` (RFC 9110 §13.1.2)
+  even when the ETag does not match.
+- `UVHTTP_STRINGIFY` expands macro arguments: `Cache-Control: max-age` and the
+  503 `Content-Length` no longer contain macro names.
+- Response header building no longer uses `snprintf` (-26% instructions per
+  request under callgrind).
+- 32-bit struct offsets preserved when padding slots were reused.
+- macOS build: `timegm` is declared via `_DARWIN_C_SOURCE`.
+- Two test failures hidden by configuration (static conditional expectation,
+  uninitialised body read under ASan).
+
+### Verification
+- 147 tests (default), 148 (static files), 147 (UBSan, ASan); 32-bit and
+  macOS gates green; nightly green; coverage 80.4% lines / 94.8% functions /
+  72.5% branches with the floor enforced.
+
 ## [3.1.2] - 2026-11-27
 
 Follow-up to 3.1.1. This patch makes the shipped examples reachable from the

@@ -53,11 +53,11 @@ export default defineConfig({
       name: 'UVHTTP',
       applicationCategory: 'DeveloperApplication',
       operatingSystem: 'Linux',
-      softwareVersion: "3.1.2",
+      softwareVersion: "3.2.0",
       programmingLanguage: 'C (C99)',
       description: 'Lightweight, embeddable HTTP/1.1 and WebSocket server library built on libuv, with ASan/UBSan-verified memory safety and 32-bit embedded support.',
       url: 'https://adam-ikari.github.io/uvhttp',
-      downloadUrl: "https://github.com/adam-ikari/uvhttp/releases/tag/v3.1.2",
+      downloadUrl: "https://github.com/adam-ikari/uvhttp/releases/tag/v3.2.0",
       author: { '@type': 'Organization', name: 'UVHTTP Contributors' },
       license: 'https://github.com/adam-ikari/uvhttp/blob/main/LICENSE',
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
@@ -99,7 +99,7 @@ export default defineConfig({
             text: 'Download',
             items: [
               { text: 'GitHub', link: 'https://github.com/adam-ikari/uvhttp' },
-              { text: 'Release v3.1.2', link: 'https://github.com/adam-ikari/uvhttp/releases/tag/v3.1.2' }
+              { text: 'Release v3.2.0', link: 'https://github.com/adam-ikari/uvhttp/releases/tag/v3.2.0' }
             ]
           }
         ],
@@ -250,7 +250,7 @@ export default defineConfig({
             text: '下载', 
             items: [
               { text: 'GitHub', link: 'https://github.com/adam-ikari/uvhttp' },
-              { text: 'v3.1.2 发布', link: 'https://github.com/adam-ikari/uvhttp/releases/tag/v3.1.2' }
+              { text: 'v3.2.0 发布', link: 'https://github.com/adam-ikari/uvhttp/releases/tag/v3.2.0' }
             ]
           }
         ],
