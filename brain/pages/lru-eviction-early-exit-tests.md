@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, lru_cache, eviction, mutation]
 created: "2026-12-15T23:52:40"
-updated: "2026-12-15T23:52:51"
+updated: "2026-12-15T23:59:35"
 ---
 
 <!-- compiled_truth -->
@@ -62,4 +62,10 @@ put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 
   kind: decision
   summary: "新增 2 个测试；2KB 而非 8KB 是必须的（8KB 命中循环前预检，变异负控不会变红）；删早退后挂死 exit 124"
   source: "2026-12-15 build_static ctest 149/149 + ASan 16/16"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-15T23:59:35
+  kind: decision
+  summary: "同一批工作另补 TTL 写点校验：lru/gzip set_cache_ttl 拒绝负值并告警（0 仍是合法的永不过期）。可观察测试走公开 get_config 读回；变异负控删掉守卫后该测试变红。gzip 侧测试不可观察（无 TTL 读回、时间不可注入），只做同规则实现。"
+  source: "2026-12-15 build_static ctest 149/149 + ASan 17/17"
   affects: [lru-eviction-early-exit-tests]

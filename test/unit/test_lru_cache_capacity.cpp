@@ -216,6 +216,32 @@ TEST_F(LruCacheCapacity, PutWhenEveryEntryIsProtectedReturnsOom) {
     EXPECT_NE(uvhttp_lru_cache_find(cache_, "/keep.bin"), nullptr);
 }
 
+/* TTL 的写点不变量：负值曾被静默接受，且它的含义是「永不过期」的反面
+ * （is_expired 对 cache_ttl <= 0 一律不判过期）—— 同一 API 里 0 是「永不
+ * 过期」，负数却同样永不失效，是两种输入同一种效果且与文档不符。
+ * get_config 是公开读回点，不依赖内部 struct。 */
+TEST_F(LruCacheCapacity, SetCacheTtlRejectsNegativeAndAcceptsZero) {
+    Create(kBudget);
+
+    uvhttp_lru_cache_set_cache_ttl(cache_, 300);
+    int ttl = -1;
+    uvhttp_lru_cache_get_config(cache_, nullptr, nullptr, &ttl, nullptr,
+                                nullptr, nullptr);
+    EXPECT_EQ(ttl, 300);
+
+    uvhttp_lru_cache_set_cache_ttl(cache_, -5);
+    ttl = -1;
+    uvhttp_lru_cache_get_config(cache_, nullptr, nullptr, &ttl, nullptr,
+                                nullptr, nullptr);
+    EXPECT_EQ(ttl, 300) << "负 TTL 必须被拒，不能静默改成永不淘汰";
+
+    uvhttp_lru_cache_set_cache_ttl(cache_, 0);
+    ttl = -1;
+    uvhttp_lru_cache_get_config(cache_, nullptr, nullptr, &ttl, nullptr,
+                                nullptr, nullptr);
+    EXPECT_EQ(ttl, 0) << "0 是合法值：永不过期";
+}
+
 TEST_F(LruCacheCapacity, SetMaxEntriesAcceptsPositiveValue) {
     Create(kBudget);
 

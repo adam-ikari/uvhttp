@@ -10,6 +10,7 @@
 #    include "uvhttp_allocator.h"
 #    include "uvhttp_error.h"
 #    include "uvhttp_features.h"
+#    include "uvhttp_logging.h"
 
 #    include <string.h>
 #    include <time.h>
@@ -300,6 +301,12 @@ void uvhttp_gzip_cache_set_cache_ttl(uvhttp_gzip_cache_t* cache,
                                      int cache_ttl) {
     if (!cache)
         return;
+    if (cache_ttl < 0) {
+        UVHTTP_LOG_WARN(
+            "Ignoring cache_ttl=%d (must be >= 0; 0 means never expire)",
+            cache_ttl);
+        return;
+    }
     cache->cache_ttl = cache_ttl;
 }
 
