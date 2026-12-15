@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, lru_cache, eviction, mutation]
 created: "2026-12-15T23:52:40"
-updated: "2026-12-15T23:59:35"
+updated: "2026-12-16T00:16:21"
 ---
 
 <!-- compiled_truth -->
@@ -68,4 +68,10 @@ put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 
   kind: decision
   summary: "同一批工作另补 TTL 写点校验：lru/gzip set_cache_ttl 拒绝负值并告警（0 仍是合法的永不过期）。可观察测试走公开 get_config 读回；变异负控删掉守卫后该测试变红。gzip 侧测试不可观察（无 TTL 读回、时间不可注入），只做同规则实现。"
   source: "2026-12-15 build_static ctest 149/149 + ASan 17/17"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-16T00:16:21
+  kind: evidence
+  summary: "static cache TTL 0 语义已端到端钉住：1s TTL 填缓存 → 等 2s → set_cache_config(...,0) → 再请求命中数 +1；把 >= 0 改成 > 0 后测试变红。build_static 149/149。提交 54a7ccb"
+  source: "2026-12-16 Quadra 任务 / test_e2e_automated"
   affects: [lru-eviction-early-exit-tests]
