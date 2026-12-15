@@ -40,7 +40,9 @@ TEST(UvhttpRequestTest, Init) {
     EXPECT_EQ(result, 0);
     EXPECT_NE(request.parser, nullptr);
     EXPECT_NE(request.parser_settings, nullptr);
-    EXPECT_NE(request.body, nullptr);
+    /* body is allocated lazily on the first body byte */
+    EXPECT_EQ(request.body, nullptr);
+    EXPECT_EQ(request.body_capacity, (size_t)0);
     EXPECT_EQ(request.method, UVHTTP_GET);
     EXPECT_EQ(request.body_length, 0);
     EXPECT_EQ(request.header_count, 0);

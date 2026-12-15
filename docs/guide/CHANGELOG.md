@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **Lazy request body buffer**: the body buffer is allocated on the first body
+  byte instead of at request init, saving `UVHTTP_INITIAL_BUFFER_SIZE`
+  (8 KiB by default) per in-flight bodyless request. `uvhttp_request_get_body`
+  returns NULL for a request without a body (the documented contract) and
+  `uvhttp_request_get_body_length` is 0.
+
 ## [3.2.0] - 2026-12-15
 
 Additive MINOR release: new HTTP primitives, deployment shapes and a faster
