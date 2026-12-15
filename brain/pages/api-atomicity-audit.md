@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T05:46:10"
+updated: "2026-12-16T06:28:12"
 ---
 
 <!-- compiled_truth -->
@@ -129,4 +129,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: docs/spec/server-api.md 与实现不符：stop 被描述为优雅停止（实际关闭所有连接）、不存在的 NOT_FOUND、已删除的限流。已对齐。149/149"
   source: "2026-12-16 Quadra 任务 / docs spec"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T06:28:12
+  kind: evidence
+  summary: "2026-12-16: router-api.md 承诺 MAX_ROUTES 时返回 NOT_FOUND，实际代码从不返回（子项上限与 OOM 都报 OUT_OF_MEMORY）。已更正。149/149"
+  source: "2026-12-16 Quadra 任务 / router docs"
   affects: [api-atomicity-audit]
