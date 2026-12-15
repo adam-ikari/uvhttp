@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-11-25T17:43:29"
+updated: "2026-12-16T05:12:18"
 ---
 
 <!-- compiled_truth -->
@@ -105,4 +105,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: decision
   summary: "策略 B 从『破坏面过大未执行』改为已执行：内部头 + 全量迁移，130/130 测试通过"
   source: "2026-11-25 用户授权执行策略 B 后的实现与验证"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T05:12:18
+  kind: evidence
+  summary: "2026-12-16: uvhttp_server_close_connections 此前无任何测试。新增集成用例断言 active_connections 由 >0 归零，并含 NULL 参数；删掉关闭调用后用例挂死。build_static 149/149"
+  source: "2026-12-16 Quadra 任务 / close_connections"
   affects: [api-atomicity-audit]
