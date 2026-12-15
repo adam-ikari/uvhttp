@@ -12,6 +12,9 @@ description: UVHTTP 全部重要变更记录。格式基于 Keep a Changelog，�
 
 ## [Unreleased]
 
+### 修复
+- **server 释放生命周期**：`uvhttp_server_free` 不再在有界 drain 后直接释放。内存与所拥有的资源由最后一个 close 回调释放，因此不会有 libuv 回调在内存释放后运行。通过 `uvhttp_connection_new` 直接创建的连接现在也登记到其 server，stop 与 free 能覆盖它们。
+
 ### 变更
 - **请求体缓冲惰性分配**：body 缓冲在第一个 body 字节到达时才分配，而不是在请求初始化时，为每个在途的无 body 请求节省 `UVHTTP_INITIAL_BUFFER_SIZE`（默认 8 KiB）。无 body 请求的 `uvhttp_request_get_body` 返回 NULL（既有契约），`uvhttp_request_get_body_length` 为 0。
 

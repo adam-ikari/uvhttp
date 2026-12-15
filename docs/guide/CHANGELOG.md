@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Server free lifetime**: `uvhttp_server_free` no longer frees the server
+  after a bounded drain. Its memory and owned resources are released by the
+  last close callback, so no libuv callback can run after the memory is gone.
+  Connections created directly with `uvhttp_connection_new` are registered
+  with their server, so stop and free reach them too.
+
 ### Changed
 - **Lazy request body buffer**: the body buffer is allocated on the first body
   byte instead of at request init, saving `UVHTTP_INITIAL_BUFFER_SIZE`

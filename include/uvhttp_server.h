@@ -204,7 +204,12 @@ struct uvhttp_server {
     uvhttp_error_callback_t error_callback; /* 8 bytes - async error observer */
     void* error_callback_user_data;         /* 8 bytes - observer context */
     int reuse_port; /* SO_REUSEPORT for multi-process listening */
-    int _padding5[7]; /* 28 bytes - padding to 64 bytes */
+    /* Deferred-release accounting (server_free). Reuses padding so every
+     * existing field offset is unchanged. */
+    int release_armed;            /* server_free started */
+    int release_pending;          /* live references to this server */
+    int listen_close_outstanding; /* listen handle close callback pending */
+    int _padding5[4]; /* 16 bytes - padding to 64 bytes */
     /* Cache line 5 total: 64 bytes */
 
     /* ========== Cache line 6 (320-383 bytes): protocol upgrade ========== */
