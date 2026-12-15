@@ -750,7 +750,11 @@ const char* uvhttp_request_get_header(uvhttp_request_t* request,
     /* find header (case-insensitive) */
     for (size_t i = 0; i < request->header_count; i++) {
         uvhttp_header_t* header = uvhttp_request_get_header_at(request, i);
-        if (header && strcasecmp(header->name, name) == 0) {
+        /* Cheap pre-filter: most headers differ in the first character, so
+         * the full case-insensitive compare runs rarely. */
+        if (header && header->name[0] != '\0' &&
+            (header->name[0] | 0x20) == (name[0] | 0x20) &&
+            strcasecmp(header->name, name) == 0) {
             /* verify header value */
             if (strlen(header->value) <= UVHTTP_MAX_HEADER_VALUE_LENGTH) {
                 return header->value;
