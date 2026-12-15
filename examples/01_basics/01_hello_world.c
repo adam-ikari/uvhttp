@@ -75,7 +75,9 @@ int hello_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
 /**
  * @brief 主函数
  */
-int main() {
+int main(int argc, char* argv[]) {
+    /* 8080 是常见默认端口，可能已被占用：允许用参数覆盖。 */
+    int port = argc > 1 ? atoi(argv[1]) : 8080;
     printf("========================================\n");
     printf("  UVHTTP Hello World 示例\n");
     printf("========================================\n\n");
@@ -132,7 +134,7 @@ int main() {
     
     // 步骤 6: 启动服务器监听
     printf("步骤 6: 启动服务器监听...\n");
-    result = uvhttp_server_listen(ctx.server, "0.0.0.0", 8080);
+    result = uvhttp_server_listen(ctx.server, "0.0.0.0", port);
     if (result != UVHTTP_OK) {
         fprintf(stderr, "错误: 服务器启动失败 (错误码: %d)\n", result);
         uvhttp_server_free(ctx.server);
@@ -144,9 +146,9 @@ int main() {
     printf("========================================\n");
     printf("  服务器信息\n");
     printf("========================================\n");
-    printf("  地址: http://0.0.0.0:8080\n");
-    printf("  本地: http://localhost:8080\n");
-    printf("  测试: curl http://localhost:8080/\n");
+    printf("  地址: http://0.0.0.0:%d\n", port);
+    printf("  本地: http://localhost:%d\n", port);
+    printf("  测试: curl http://localhost:%d/\n", port);
     printf("========================================\n\n");
     
     printf("服务器正在运行，按 Ctrl+C 停止...\n\n");
