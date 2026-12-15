@@ -982,3 +982,45 @@ int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
+/* ========== lifecycle on_close fires exactly once ========== */
+
+static int lifecycle_calls;
+static void *lifecycle_seen_user_data;
+
+static void counting_on_close(void* user_data) {
+    lifecycle_calls++;
+    lifecycle_seen_user_data = user_data;
+}
+
+/* The API promises on_close when the connection closes. A connection can be
+ * closed from several places (error path, timeout, server teardown), and each
+ * one funnels into free_resources -- which is idempotent. The contract that
+ * matters to an embedder is the count: exactly one call, with the user_data it
+ * registered, or its protocol state is either never released or released
+ * twice. */
+TEST(ConnectionBoostCoverage, LifecycleOnCloseFiresExactlyOnce) {
+    uv_loop_t* loop = nullptr;
+    uvhttp_server_t* server = nullptr;
+    create_server_and_loop(&loop, &server);
+
+    uvhttp_connection_t* conn = nullptr;
+    ASSERT_EQ(uvhttp_connection_new(server, &conn), UVHTTP_OK);
+
+    int marker = 0;
+    uvhttp_connection_lifecycle_t life = {&marker, counting_on_close};
+    ASSERT_EQ(uvhttp_connection_set_lifecycle(conn, &life), UVHTTP_OK);
+
+    lifecycle_calls = 0;
+    lifecycle_seen_user_data = nullptr;
+
+    /* Close twice: the second call must not queue a second set of callbacks
+     * or free the connection again. */
+    uvhttp_connection_close(conn);
+    uvhttp_connection_close(conn);
+    uv_run(loop, UV_RUN_DEFAULT);
+
+    EXPECT_EQ(lifecycle_calls, 1);
+    EXPECT_EQ(lifecycle_seen_user_data, &marker);
+
+    destroy_server_and_loop(server, loop);
+}
