@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, lru_cache, eviction, mutation]
 created: "2026-12-15T23:52:40"
-updated: "2026-12-16T01:18:08"
+updated: "2026-12-16T02:07:39"
 ---
 
 <!-- compiled_truth -->
@@ -92,4 +92,10 @@ put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 
   kind: evidence
   summary: "gzip 缓存 TTL 语义已钉住：1s TTL 跨秒即淘汰，0 表示永不过期；把 expiry 判据改成恒真后测试变红。build_static 149/149。提交见 git log"
   source: "2026-12-16 Quadra 任务 / test_gzip_cache"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-16T02:07:39
+  kind: evidence
+  summary: "simple_server 示例曾打印 banner 即退出：listen 不跑 loop，唯一的 uv_run 被注释。恢复后三个路由 200，并把端口做成可选参数。build_static 149/149"
+  source: "2026-12-16 Quadra 任务 / examples"
   affects: [lru-eviction-early-exit-tests]
