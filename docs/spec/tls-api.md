@@ -84,11 +84,12 @@ The TLS module provides Transport Layer Security (TLS) for HTTP connections, imp
 
 ### uvhttp_tls_context_set_verify_depth
 - **Signature**: `uvhttp_error_t uvhttp_tls_context_set_verify_depth(uvhttp_tls_context_t* ctx, int depth)`
-- **Purpose**: Set the certificate chain verification depth (currently a no-op placeholder)
+- **Purpose**: Set the certificate chain verification depth. mbedTLS 3.x has no such knob (chain verification uses an internal budget; the SSL config only takes trust anchors), so a non-zero depth cannot be honoured.
 - **Preconditions**: `ctx` must be valid.
-- **Postconditions**: Currently returns UVHTTP_OK without modification (reserved for future use).
+- **Postconditions**: `depth == 0` keeps the default and returns `UVHTTP_OK`; `depth > 0` returns `UVHTTP_ERROR_NOT_SUPPORTED` and changes nothing -- it used to return `UVHTTP_OK` while doing nothing.
 - **Error conditions**:
-  - `UVHTTP_ERROR_TLS_INVALID_PARAM`: `ctx` is NULL
+  - `UVHTTP_ERROR_TLS_INVALID_PARAM`: `ctx` is NULL or `depth` is negative
+  - `UVHTTP_ERROR_NOT_SUPPORTED`: `depth > 0`
 - **Thread safety**: Not thread-safe.
 
 ### uvhttp_tls_context_enable_session_tickets
