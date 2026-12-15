@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T05:22:25"
+updated: "2026-12-16T05:40:04"
 ---
 
 <!-- compiled_truth -->
@@ -117,4 +117,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: take_router/take_context 的二次不同对象守卫此前无测试。新增用例：同对象幂等、不同对象 INVALID_PARAM；去掉守卫后 double free。149/149"
   source: "2026-12-16 Quadra 任务 / ownership"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T05:40:04
+  kind: evidence
+  summary: "2026-12-16: API_REFERENCE.md 缺 6 个 v3.0.0 后主力 server 接口，已按头文件语义补齐（含 draining 真实行为：新请求 503+Connection: close）。149/149"
+  source: "2026-12-16 Quadra 任务 / docs"
   affects: [api-atomicity-audit]
