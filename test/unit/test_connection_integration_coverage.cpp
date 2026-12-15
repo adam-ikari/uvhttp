@@ -217,3 +217,44 @@ TEST(UvhttpConnectionIntegrationTest, CloseConnectionsClosesTrackedConnections) 
     uv_loop_close(loop);
     uvhttp_free(loop);
 }
+
+/* ServerRefCycle: a connection holds a reference to its server, and the server
+ * holds references for every handle it owns. If the connection's reference is
+ * not given back when it closes, the server is never released -- a leak that
+ * only shows under a sanitizer or in a long-running process. The observable
+ * contract: after the client goes away and the loop drains, no connection is
+ * left tracked, and server_free still returns cleanly. */
+TEST(UvhttpConnectionIntegrationTest, ClosedClientReleasesItsConnection) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+
+    uvhttp_server_t* server = nullptr;
+    int port = setup_server(loop, &server);
+    ASSERT_GT(port, 0);
+
+    int fd = connect_to_port(port);
+    ASSERT_GE(fd, 0);
+
+    const char* req = "GET /test HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    send(fd, req, strlen(req), 0);
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    uvhttp_server_stats_t stats = {0};
+    ASSERT_EQ(uvhttp_server_get_stats(server, &stats), UVHTTP_OK);
+    ASSERT_GT(stats.active_connections, 0u);
+
+    /* Client side closes: the server must notice and drop the connection. */
+    close(fd);
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    ASSERT_EQ(uvhttp_server_get_stats(server, &stats), UVHTTP_OK);
+    EXPECT_EQ(stats.active_connections, 0u)
+        << "a closed client must release its tracked connection";
+
+    EXPECT_EQ(uvhttp_server_free(server), UVHTTP_OK);
+    uv_run(loop, UV_RUN_NOWAIT);
+    uv_loop_close(loop);
+    uvhttp_free(loop);
+}
