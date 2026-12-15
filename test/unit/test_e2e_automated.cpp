@@ -895,6 +895,62 @@ TEST_F(E2EAutomatedTest, StaticFileOverBodyLimitFailsLoudly) {
     rmdir(dir);
 }
 
+/* A max_file_size lowered at runtime must take effect on the next request:
+ * the setter only writes ctx->config, but the check reads it before every
+ * read, so a cached file is still re-judged (the cache lookup happens first,
+ * so drop the cache to exercise the disk path honestly). */
+TEST_F(E2EAutomatedTest, StaticMaxFileSizeRuntimeChangeApplies) {
+    char dir_template[] = "/tmp/uvhttp_static_maxfs_XXXXXX";
+    char* dir = mkdtemp(dir_template);
+    ASSERT_NE(dir, nullptr);
+
+    std::string filepath = std::string(dir) + "/medium.bin";
+    FILE* f = fopen(filepath.c_str(), "wb");
+    ASSERT_NE(f, nullptr);
+    std::string payload(4096, 'm');
+    ASSERT_EQ(fwrite(payload.data(), 1, payload.size(), f), payload.size());
+    fclose(f);
+
+    uvhttp_static_config_t config;
+    memset(&config, 0, sizeof(config));
+    strncpy(config.root_directory, dir, sizeof(config.root_directory) - 1);
+    config.max_cache_size = 1024 * 1024;
+
+    uvhttp_static_context_t* static_ctx = nullptr;
+    ASSERT_EQ(uvhttp_static_create(&config, &static_ctx), UVHTTP_OK);
+    ASSERT_NE(static_ctx, nullptr);
+
+    g_static_ctx_for_http_test = static_ctx;
+    server_->add_route("/medium.bin", static_handler_for_http_test);
+    server_->set_router();
+    ASSERT_GT(server_->start(), 0);
+    ASSERT_TRUE(wait_for_server(server_->url("/medium.bin")));
+
+    /* Served normally under the built-in default limit. */
+    EXPECT_NE(curl_headers_and_body(server_->url("/medium.bin"))
+                  .find("200 OK"),
+              std::string::npos);
+
+    /* Lower the limit below the file size and drop the cache entry so the
+     * request has to go through the size check again. */
+    ASSERT_EQ(uvhttp_static_set_max_file_size(static_ctx, 1024), UVHTTP_OK);
+    uvhttp_static_clear_cache(static_ctx);
+
+    std::string raw = curl_headers_and_body(server_->url("/medium.bin"));
+    EXPECT_NE(raw.find("413"), std::string::npos) << raw.substr(0, 200);
+
+    /* Restoring 0 means the built-in default, which accepts it again. */
+    ASSERT_EQ(uvhttp_static_set_max_file_size(static_ctx, 0), UVHTTP_OK);
+    uvhttp_static_clear_cache(static_ctx);
+    raw = curl_headers_and_body(server_->url("/medium.bin"));
+    EXPECT_NE(raw.find("200 OK"), std::string::npos) << raw.substr(0, 200);
+
+    g_static_ctx_for_http_test = nullptr;
+    uvhttp_static_free(static_ctx);
+    unlink(filepath.c_str());
+    rmdir(dir);
+}
+
 /* Error branches that match a request (400/413/414/500) must send their own
  * response. Returning a non-OK result let the outer dispatch overwrite the
  * status with a generic 404. This exercises the 413 file-size branch. */
