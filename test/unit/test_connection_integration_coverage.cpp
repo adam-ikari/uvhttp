@@ -170,3 +170,50 @@ TEST(UvhttpConnectionIntegrationTest, MultipleConnections) {
     uv_loop_close(loop);
     uvhttp_free(loop);
 }
+/* ========== uvhttp_server_close_connections ========== */
+
+/* Stop only closes the listening handle; accepted connections keep the loop
+ * alive unless they are closed too. The function is public for exactly that
+ * ("so uv_run(UV_RUN_DEFAULT) can actually return after a stop") but nothing
+ * exercised it: a regression that forgot to close a connection would leave
+ * the loop non-zero forever and no test would notice. */
+TEST(UvhttpConnectionIntegrationTest, CloseConnectionsClosesTrackedConnections) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+
+    uvhttp_server_t* server = nullptr;
+    int port = setup_server(loop, &server);
+    ASSERT_GT(port, 0);
+
+    int fd = connect_to_port(port);
+    ASSERT_GE(fd, 0);
+
+    /* Send a request and let the server accept and answer it, so the
+     * connection is fully tracked rather than half-accepted. */
+    const char* req = "GET /test HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    send(fd, req, strlen(req), 0);
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    uvhttp_server_stats_t stats = {0};
+    ASSERT_EQ(uvhttp_server_get_stats(server, &stats), UVHTTP_OK);
+    ASSERT_GT(stats.active_connections, 0u)
+        << "the connection must be tracked before close_connections";
+
+    EXPECT_EQ(uvhttp_server_close_connections(server), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_close_connections(nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    /* Draining the close callbacks must bring the active count to zero:
+     * that is what lets uv_run return. */
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+    ASSERT_EQ(uvhttp_server_get_stats(server, &stats), UVHTTP_OK);
+    EXPECT_EQ(stats.active_connections, 0u);
+
+    close(fd);
+    uvhttp_server_free(server);
+    uv_run(loop, UV_RUN_NOWAIT);
+    uv_loop_close(loop);
+    uvhttp_free(loop);
+}
