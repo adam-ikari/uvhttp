@@ -50,7 +50,7 @@ jobs:
     # this trigger every day. Nightly already benchmarks itself in
     # ci-nightly.yml, and a nightly build is not a release candidate, so
     # gating on it only spends ~29 min of runner and can go red on main drift.
-    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'nightly')
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name || '', 'nightly')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # Nothing in this job writes to the repository, so the read-only default
