@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-14T10:18:40"
+updated: "2026-12-15T14:28:11"
 ---
 
 <!-- compiled_truth -->
@@ -308,4 +308,10 @@ updated: "2026-12-14T10:18:40"
   kind: evidence
   summary: "nightly 复验通过：49195842175 的 test-ubsan 与 test-coverage 均 success（main 7b37792）。根因是两处被配置差异掩盖的测试失败（A4 语义变更后旧测试未更新、B2 测试读未清零缓冲），PR #531 修复。教训：门禁一律以 ctest 退出码判定，不再 grep 计数行"
   source: "gh run 49195842175 + PR #531 + 四配置退出码验证"
+  affects: [production-readiness-push]
+
+- time: 2026-12-15T14:28:11
+  kind: decision
+  summary: "生产级可用性下一项（内存/请求）：body 缓冲改为惰性分配。无 body 请求不再预分配 8KiB；on_body 首字节时从 INITIAL_BUFFER_SIZE 起步。get_body 对无 body 返回 NULL（既有契约）。四配置全绿 147/148/147/147，52/52 示例，CHANGELOG Unreleased 中英 40/40"
+  source: "src/uvhttp_request.c + test_request_*_coverage.cpp + CHANGELOG"
   affects: [production-readiness-push]
