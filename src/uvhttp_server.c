@@ -88,12 +88,35 @@ static void write_503_response_cb(uv_write_t* req, int status) {
  * @param status connection state
  */
 /* Close whichever listen handle this server uses (TCP or Unix). */
-static void close_listen_handle(uvhttp_server_t* server) {
+void uvhttp_server_release_ref(uvhttp_server_t* server);
+void uvhttp_server_release_handle_cb(uv_handle_t* handle);
+
+static void on_listen_close(uv_handle_t* handle) {
+    uvhttp_server_t* server = (uvhttp_server_t*)handle->data;
+    if (!server) {
+        return;
+    }
+    server->listen_close_outstanding = 0;
+    uvhttp_server_release_ref(server);
+}
+
+/* Close the listen handle exactly once.
+ * Returns 1 when its close callback is (now or already) outstanding, 0 when
+ * the handle is fully closed - the deferred-release accounting in
+ * uvhttp_server_free needs to know which. */
+static int close_listen_handle(uvhttp_server_t* server) {
     uv_handle_t* h = server->is_unix ? (uv_handle_t*)&server->unix_handle
                                     : (uv_handle_t*)&server->tcp_handle;
-    if (!uv_is_closing(h)) {
-        uv_close(h, NULL);
+    if (server->listen_close_outstanding) {
+        return 1;
     }
+    if (uv_is_closing(h)) {
+        /* Closed earlier with this same callback: the callback already ran. */
+        return 0;
+    }
+    server->listen_close_outstanding = 1;
+    uv_close(h, on_listen_close);
+    return 1;
 }
 
 static void on_connection(uv_stream_t* server_handle, int status) {
@@ -110,6 +133,11 @@ static void on_connection(uv_stream_t* server_handle, int status) {
     }
 
     uvhttp_server_t* server = (uvhttp_server_t*)server_handle->data;
+    /* uvhttp_server_free is in progress: the accepted socket is dropped when
+     * the listen handle closes; do not create a connection nobody counts. */
+    if (server->freed) {
+        return;
+    }
 #if UVHTTP_FEATURE_TLS
     UVHTTP_LOG_DEBUG("Server TLS enabled: %d\n", server->tls_enabled);
 #else
@@ -272,10 +300,6 @@ static void on_connection(uv_stream_t* server_handle, int status) {
         uvhttp_connection_close(conn);
         return;
     }
-    /* Track live connections so stop can close them. Registration happens
-     * only after a successful start; failure paths already close the handle. */
-    conn->registry_next = server->connections;
-    server->connections = conn;
 }
 
 /* Create single-threaded event-driven HTTP server
@@ -418,12 +442,8 @@ uvhttp_error_t uvhttp_server_free(uvhttp_server_t* server) {
         return UVHTTP_OK;
     }
 
-    /* Best-effort double-free guard. This only protects against a second call
-     * that reuses the SAME (still-valid) pointer before the caller NULLs it;
-     * it relies on the block not having been reclaimed or poisoned. A truly
-     * sound double-free guarantee is impossible with a single-pointer free API
-     * (the flag lives in the very memory that gets freed), so callers that need
-     * idempotency must NULL their pointer after freeing. */
+    /* Best-effort double-free guard (see the note in the header): it only
+     * protects a second call that reuses the same still-valid pointer. */
     if (server->freed) {
         return UVHTTP_OK;
     }
@@ -431,42 +451,52 @@ uvhttp_error_t uvhttp_server_free(uvhttp_server_t* server) {
     /* Set freed flag before releasing any resources. */
     server->freed = 1;
 
-    /* Close live connections BEFORE releasing the server. Each connection
-     * holds conn->server; leaving them alive let their callbacks (timeout,
-     * parse, keep-alive) dereference this object after it is freed, and left
-     * UV_EBUSY handles at uv_loop_close. The drain below then fires their
-     * close callbacks while server (and its owned resources) are still valid. */
+    /* Deferred release: the server memory and everything it owns is freed by
+     * the LAST reference. Every handle and connection that may call back into
+     * the server holds one, so no callback can run after the memory is gone.
+     * (Before this, the teardown ran after a bounded drain: if any close
+     * callback had not fired yet, it dereferenced freed memory.) */
+    server->release_armed = 1;
+    server->release_pending = 1; /* sentinel, dropped at the end of this call */
+
+    /* One reference per live connection: on_handle_close releases it once the
+     * connection's own resources are gone. */
+    for (uvhttp_connection_t* c = server->connections; c;
+         c = c->registry_next) {
+        server->release_pending++;
+    }
     (void)uvhttp_server_close_connections(server);
 
-    /* close the listen handle */
-    close_listen_handle(server);
+    if (close_listen_handle(server)) {
+        server->release_pending++;
+    }
 
-    /* Close the embedded async wakeup handle; no allocation to release. */
 #if UVHTTP_FEATURE_ASYNC_STOP
     if (!uv_is_closing((uv_handle_t*)&server->async_stop_handle)) {
-        uv_close((uv_handle_t*)&server->async_stop_handle, NULL);
+        server->release_pending++;
+        uv_close((uv_handle_t*)&server->async_stop_handle,
+                 uvhttp_server_release_handle_cb);
     }
 #endif
 
-    /* Run loop multiple times to process close callback
-     * Fix: Regardless of whether owning loop, need to run loop to process close
-     * callback Use UV_RUN_ONCE instead of UV_RUN_NOWAIT to ensure callback is
-     * executed */
-    /* Drain the loop (bounded) so every still-active connection's handles
-     * are closed and their on_handle_close callbacks fire NOW, while the
-     * server and the resources it owns (router, gzip cache, TLS context)
-     * are still alive. Without this, open connections leak EBUSY handles at
-     * uv_loop_close time, or fire callbacks into already-freed resources. */
+    /* Bounded non-blocking drain so the common case releases resources
+     * promptly. Correctness no longer depends on it: whatever is still
+     * pending holds a reference. UV_RUN_NOWAIT never blocks. */
     if (server->loop) {
-        /* Fixed-count non-blocking drain: UV_RUN_ONCE can BLOCK waiting on
-         * a live connection's timer, and uv_loop_alive() can short-circuit
-         * while close callbacks are still pending. UV_RUN_NOWAIT pumps
-         * ready callbacks without ever blocking. */
         for (int index = 0; index < UVHTTP_SERVER_CLEANUP_LOOP_ITERATIONS;
              index++) {
             uv_run(server->loop, UV_RUN_NOWAIT);
         }
     }
+
+    /* Drop the sentinel: frees now when nothing is pending, else later. */
+    uvhttp_server_release_ref(server);
+    return UVHTTP_OK;
+}
+
+/* Releases everything the server owns, then its memory. Runs exactly once,
+ * when the last reference is dropped. */
+static void server_destroy(uvhttp_server_t* server) {
     /* Clean connection pool */
     if (server->router) {
         uvhttp_router_free(server->router);
@@ -545,7 +575,19 @@ uvhttp_error_t uvhttp_server_free(uvhttp_server_t* server) {
     }
 
     uvhttp_free(server);
-    return UVHTTP_OK;
+}
+
+void uvhttp_server_release_ref(uvhttp_server_t* server) {
+    if (!server || !server->release_armed || server->release_pending <= 0) {
+        return;
+    }
+    if (--server->release_pending == 0) {
+        server_destroy(server);
+    }
+}
+
+void uvhttp_server_release_handle_cb(uv_handle_t* handle) {
+    uvhttp_server_release_ref((uvhttp_server_t*)handle->data);
 }
 
 /* create Server with internal event loop */

@@ -10,6 +10,7 @@
 #include "uvhttp_request.h"
 #include "uvhttp_response.h"
 #include "uvhttp_response_internal.h"
+#include "uvhttp_server_internal.h"
 #include "uvhttp_router.h"
 #include "uvhttp_server.h"
 #include "uvhttp_tls.h"
@@ -868,6 +869,13 @@ uvhttp_error_t uvhttp_connection_new(struct uvhttp_server* server,
         parser->data = c;
     }
 
+    /* Register in the server's connection list: stop and free must reach
+     * every live connection, including ones created directly through this
+     * public API rather than accepted from a socket. Unlinked in
+     * uvhttp_connection_free_resources. */
+    c->registry_next = server->connections;
+    server->connections = c;
+
     *conn = c;
     return UVHTTP_OK;
 }
@@ -1090,7 +1098,12 @@ static void on_handle_close(uv_handle_t* handle) {
         }
         /* release connection resources - safe to execute in event loop thread
          */
+        uvhttp_server_t* server = conn->server;
         uvhttp_connection_free_resources(conn);
+        /* Last statement: this may release the server memory itself. */
+        if (server) {
+            uvhttp_server_release_ref(server);
+        }
     }
 }
 

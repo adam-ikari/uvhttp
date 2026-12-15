@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-15T14:28:11"
+updated: "2026-12-15T15:33:00"
 ---
 
 <!-- compiled_truth -->
@@ -314,4 +314,10 @@ updated: "2026-12-15T14:28:11"
   kind: decision
   summary: "生产级可用性下一项（内存/请求）：body 缓冲改为惰性分配。无 body 请求不再预分配 8KiB；on_body 首字节时从 INITIAL_BUFFER_SIZE 起步。get_body 对无 body 返回 NULL（既有契约）。四配置全绿 147/148/147/147，52/52 示例，CHANGELOG Unreleased 中英 40/40"
   source: "src/uvhttp_request.c + test_request_*_coverage.cpp + CHANGELOG"
+  affects: [production-readiness-push]
+
+- time: 2026-12-15T15:33:00
+  kind: decision
+  summary: "server_free 生命周期根因修复：引用计数延迟释放（复用 _padding5 三槽）。每个存活连接/listen/async handle 持一引用，最后一个（含哨兵）才执行 server_destroy（原 free 尾部提取）。close_listen_handle 恰好一次并报告回调在途；connection_new 登记进 server->connections（此前只有 accept 登记）；on_connection 在 free 中拒绝新连接。新增 test_server_free_lifetime 2 项断言 uv_loop_close==0；四配置退出码 0（148/149/148/148），ASan 清零"
+  source: "src/uvhttp_server.c + src/uvhttp_connection.c + test_server_free_lifetime.cpp"
   affects: [production-readiness-push]
