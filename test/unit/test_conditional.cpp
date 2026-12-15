@@ -127,6 +127,32 @@ TEST_F(ConditionalDecisionTest, NoValidatorsIsNotModified) {
     EXPECT_EQ(uvhttp_request_is_not_modified(&request_, kEtag, kMtime), 0);
 }
 
+/* uvhttp_request_has_header_token: token-list headers (Connection, Upgrade)
+ * legally repeat, so every occurrence must be scanned, and the match is a
+ * whole token - a prefix or a different case of the value must not match. */
+TEST_F(ConditionalDecisionTest, HasHeaderTokenScansEveryOccurrence) {
+    AddHeader("Connection", "keep-alive");
+    AddHeader("Connection", "Upgrade");
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "Upgrade"), 1)
+        << "the second occurrence must be scanned, not just the first";
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "keep-alive"), 1);
+}
+
+TEST_F(ConditionalDecisionTest, HasHeaderTokenMatchesWholeTokensOnly) {
+    AddHeader("Connection", "keep-alive, close");
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "close"), 1);
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "clos"), 0)
+        << "a prefix of a token is not a token";
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "keep"), 0);
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "CLOSE"), 1)
+        << "tokens compare case-insensitively";
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Upgrade", "close"), 0)
+        << "another header of the same value must not match";
+    EXPECT_EQ(uvhttp_request_has_header_token(nullptr, "Connection", "close"), 0);
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, nullptr, "close"), 0);
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", ""), 0);
+}
+
 /* ---- Wire test for uvhttp_respond_not_modified ---- */
 
 namespace {
