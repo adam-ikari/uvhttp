@@ -105,14 +105,11 @@ uvhttp_error_t uvhttp_request_init(uvhttp_request_t* request,
     // Connection: close
     llhttp_set_lenient_keep_alive(request->parser, 1);
 
-    // initializebodybuffer
-    request->body_capacity = UVHTTP_INITIAL_BUFFER_SIZE;
-    request->body = uvhttp_alloc(request->body_capacity);
-    if (!request->body) {
-        uvhttp_free(request->parser);
-        uvhttp_free(request->parser_settings);
-        return UVHTTP_ERROR_OUT_OF_MEMORY;
-    }
+    /* Body buffer is allocated on the first body byte (on_body): a GET with
+     * no body used to reserve UVHTTP_INITIAL_BUFFER_SIZE (8 KiB by default)
+     * per in-flight request for nothing. */
+    request->body = NULL;
+    request->body_capacity = 0;
     request->body_length = 0;
 
     return UVHTTP_OK;
@@ -349,7 +346,9 @@ static int on_body(llhttp_t* parser, const char* at, size_t length) {
     if (conn->request->body_length + length > conn->request->body_capacity) {
         // calculate new capacity (at least double previous size or meet
         // required size)
-        size_t new_capacity = conn->request->body_capacity * 2;
+        size_t new_capacity = conn->request->body_capacity
+                                  ? conn->request->body_capacity * 2
+                                  : UVHTTP_INITIAL_BUFFER_SIZE;
         if (new_capacity < conn->request->body_length + length) {
             new_capacity = conn->request->body_length + length;
         }

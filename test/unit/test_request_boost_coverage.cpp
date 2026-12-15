@@ -534,7 +534,9 @@ TEST_F(RequestBoostTest, RequestInit_Valid) {
     memset(&fake_client, 0, sizeof(fake_client));
     EXPECT_EQ(uvhttp_request_init(req, (uv_stream_t*)&fake_client), UVHTTP_OK);
     EXPECT_EQ(req->method, UVHTTP_GET);
-    EXPECT_NE(req->body, nullptr);
+    /* body is allocated lazily on the first body byte */
+    EXPECT_EQ(req->body, nullptr);
+    EXPECT_EQ(req->body_capacity, (size_t)0);
     EXPECT_NE(req->parser, nullptr);
     EXPECT_NE(req->parser_settings, nullptr);
     EXPECT_EQ(req->client, (uv_stream_t*)&fake_client);

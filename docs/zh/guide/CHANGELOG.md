@@ -10,6 +10,11 @@ description: UVHTTP 全部重要变更记录。格式基于 Keep a Changelog，�
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)，
 本项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)规范。
 
+## [Unreleased]
+
+### 变更
+- **请求体缓冲惰性分配**：body 缓冲在第一个 body 字节到达时才分配，而不是在请求初始化时，为每个在途的无 body 请求节省 `UVHTTP_INITIAL_BUFFER_SIZE`（默认 8 KiB）。无 body 请求的 `uvhttp_request_get_body` 返回 NULL（既有契约），`uvhttp_request_get_body_length` 为 0。
+
 ## [3.2.0] - 2026-12-15
 
 增量 MINOR 版本：新的 HTTP 原语、部署形态与更快的响应路径。除 3.0 窗口外无破坏性变更。
