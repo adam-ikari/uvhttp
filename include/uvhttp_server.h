@@ -187,7 +187,8 @@ struct uvhttp_server {
     ws_connection_manager_t*
         ws_connection_manager; /* 8 bytes - WebSocket connectionmanage */
     const char* ws_subprotocol; /* 8 bytes - selected subprotocol, or NULL */
-    int _padding4[10];          /* 40bytes - paddingto64bytes */
+    /* Pads to the original 48-byte slot on every pointer size. */
+    int _padding4[12 - (int)(sizeof(const char*) / sizeof(int))];
 #else
     int _padding4[16]; /* 64bytes - paddingto64bytes */
 #endif
