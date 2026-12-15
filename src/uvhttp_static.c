@@ -1965,6 +1965,8 @@ uvhttp_error_t uvhttp_static_set_cache_config(uvhttp_static_context_t* ctx,
         ctx->config.max_cache_entries = max_entries;
         uvhttp_lru_cache_set_max_entries(ctx->cache, max_entries);
     }
+    /* cache_ttl < 0 means no change; 0 is a real value (never expire) and
+     * must reach the cache, not be swallowed by the no-change sentinel. */
     if (cache_ttl >= 0) {
         ctx->config.cache_ttl = cache_ttl;
         uvhttp_lru_cache_set_cache_ttl(ctx->cache, cache_ttl);

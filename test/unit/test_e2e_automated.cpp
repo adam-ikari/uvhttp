@@ -772,6 +772,67 @@ TEST_F(E2EAutomatedTest, StaticConditionalRequestReturns304OverHttp) {
     rmdir(dir);
 }
 
+/* A TTL of 0 passed through uvhttp_static_set_cache_config is "never expire",
+ * not "no change": the setter uses >= 0 with 0 documented as no-change on the
+ * other knobs, so the two meanings collide on this one. Observable proof:
+ * start with a 1s TTL, age an entry past it, set TTL 0, request again -- a hit
+ * means the TTL really became 0; if the sentinel swallowed it, the entry is
+ * still expired and the request misses. */
+TEST_F(E2EAutomatedTest, StaticSetCacheTtlZeroKeepsEntries) {
+    char dir_template[] = "/tmp/uvhttp_static_ttl0_XXXXXX";
+    char* dir = mkdtemp(dir_template);
+    ASSERT_NE(dir, nullptr);
+
+    std::string filepath = std::string(dir) + "/keep.txt";
+    FILE* f = fopen(filepath.c_str(), "wb");
+    ASSERT_NE(f, nullptr);
+    fputs("keep me", f);
+    fclose(f);
+
+    uvhttp_static_config_t config;
+    memset(&config, 0, sizeof(config));
+    strncpy(config.root_directory, dir, sizeof(config.root_directory) - 1);
+    config.max_cache_size = 1024 * 1024;
+    config.cache_ttl = 1;
+
+    uvhttp_static_context_t* static_ctx = nullptr;
+    ASSERT_EQ(uvhttp_static_create(&config, &static_ctx), UVHTTP_OK);
+    ASSERT_NE(static_ctx, nullptr);
+
+    g_static_ctx_for_http_test = static_ctx;
+    server_->add_route("/keep.txt", static_handler_for_http_test);
+    server_->set_router();
+    ASSERT_GT(server_->start(), 0);
+    ASSERT_TRUE(wait_for_server(server_->url("/keep.txt")));
+
+    /* Fill the cache, then let the 1s TTL lapse. */
+    EXPECT_NE(curl_headers_and_body(server_->url("/keep.txt"))
+                  .find("keep me"),
+              std::string::npos);
+    sleep(2);
+
+    ASSERT_EQ(uvhttp_static_set_cache_config(static_ctx, 0, 0, 0), UVHTTP_OK);
+
+    int hits_before = -1;
+    uvhttp_static_get_cache_stats(static_ctx, nullptr, nullptr, &hits_before,
+                                  nullptr, nullptr);
+
+    EXPECT_NE(curl_headers_and_body(server_->url("/keep.txt"))
+                  .find("keep me"),
+              std::string::npos);
+
+    int hits_after = -1;
+    uvhttp_static_get_cache_stats(static_ctx, nullptr, nullptr, &hits_after,
+                                  nullptr, nullptr);
+    EXPECT_EQ(hits_after, hits_before + 1)
+        << "TTL 0 must mean never expire: the aged entry is served from cache";
+
+    g_static_ctx_for_http_test = nullptr;
+    uvhttp_static_free(static_ctx);
+    unlink(filepath.c_str());
+    rmdir(dir);
+}
+
 /* Error branches that match a request (400/413/414/500) must send their own
  * response. Returning a non-OK result let the outer dispatch overwrite the
  * status with a generic 404. This exercises the 413 file-size branch. */
