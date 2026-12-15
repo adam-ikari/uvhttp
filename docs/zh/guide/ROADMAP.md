@@ -33,11 +33,11 @@ C 写的 HTTP/1.1 服务器库，直接架在 libuv 上，中间没有隐藏的�
 - **中间件** —— 编译期实现，零运行时开销
 - **32 位嵌入式**支持
 - **27 个编译期选项**用于能力裁剪
-- **3.1 API**：原子响应（`uvhttp_respond` 系列）、配置单通道、统计/排水/错误观测器、`Expect: 100-continue`、Cookie 助手、条件响应助手、流式请求体与 multipart 解析、SO_REUSEPORT 监听
+- **3.1 API**：原子响应（`uvhttp_respond` 系列）、配置单通道、统计/排水/错误观测器、`Expect: 100-continue`、Cookie 助手、条件响应助手、流式请求体与 multipart 解析、SO_REUSEPORT 监听、Unix domain socket 监听、多证书 TLS SNI、静态字节范围、WebSocket 子协议协商
 
 ### 质量基础设施
 
-- 默认配置 145 个单元测试（静态文件 146、最小裁剪 100），全绿
+- 默认配置 147 个单元测试（静态文件 148、最小裁剪 100），全绿
 - ASan 在预发布门禁中运行；UBSan、压力测试与覆盖率夜间跑
 - 覆盖率地板门禁（79% 行 / 93% 函数 / 71% 分支；基线 80.4 / 94.8 / 72.5）
 - `make verify-release-gate` 本地镜像发布门禁的六个配置
@@ -55,11 +55,6 @@ C 写的 HTTP/1.1 服务器库，直接架在 libuv 上，中间没有隐藏的�
 - [ ] 连接池优化
 - [ ] 每请求内存占用降低
 - [ ] 热路径 CPU 效率
-
-### 开发者体验
-
-- [ ] Unix domain socket 监听（`uv_pipe`）
-- [ ] 多证书 TLS SNI
 
 ### 文档
 
