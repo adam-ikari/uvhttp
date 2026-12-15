@@ -46,6 +46,9 @@ struct uvhttp_tls_context {
     uvhttp_tls_sni_entry_t sni[UVHTTP_TLS_SNI_MAX];
     int is_server;
     int initialized;
+    /* IANA ids for the TLS 1.3 suites the caller selected; mbedTLS keeps the
+     * pointer, so this has to outlive the config. */
+    int* tls13_cipher_suites;
 };
 
 /* Custom network callback — handles EINTR (retry) and maps ECONNRESET/EPIPE
@@ -244,6 +247,8 @@ void uvhttp_tls_context_free(uvhttp_tls_context_t* ctx) {
     }
     mbedtls_entropy_free(&ctx->entropy);
     mbedtls_ctr_drbg_free(&ctx->ctr_drbg);
+    /* The ssl config points at these ids; free them with the config. */
+    uvhttp_free(ctx->tls13_cipher_suites);
 
     uvhttp_free(ctx);
 }
@@ -686,10 +691,54 @@ uvhttp_error_t uvhttp_tls_context_enable_tls13(uvhttp_tls_context_t* ctx,
     return UVHTTP_OK;
 }
 
+/* Takes mbedTLS ciphersuite names (`MBEDTLS_TLS1_3_...`), comma separated.
+ * mbedTLS wants IANA numeric ids in a 0-terminated array it does not copy, so
+ * the ids live in the context for as long as the ssl config does. */
 uvhttp_error_t uvhttp_tls_context_set_tls13_cipher_suites(
     uvhttp_tls_context_t* ctx, const char* cipher_suites) {
-    (void)ctx;
-    (void)cipher_suites;
+    if (!ctx || !cipher_suites) {
+        return UVHTTP_ERROR_TLS_INVALID_PARAM;
+    }
+
+    const int* known = mbedtls_ssl_list_ciphersuites();
+    int count = 0;
+    for (const int* c = known; *c != 0; c++) {
+        count++;
+    }
+    int* ids = uvhttp_calloc((size_t)count + 1, sizeof(int));
+    if (!ids) {
+        return UVHTTP_ERROR_OUT_OF_MEMORY;
+    }
+
+    int n = 0;
+    const char* p = cipher_suites;
+    while (*p && n < count) {
+        const char* comma = strchr(p, ',');
+        size_t len = comma ? (size_t)(comma - p) : strlen(p);
+        while (len > 0 && (*p == ' ' || *p == '\t')) { p++; len--; }
+        while (len > 0 && (p[len - 1] == ' ' || p[len - 1] == '\t')) { len--; }
+        if (len > 0) {
+            int found = 0;
+            for (const int* c = known; *c != 0; c++) {
+                const char* name = mbedtls_ssl_get_ciphersuite_name(*c);
+                if (name && strlen(name) == len && strncmp(name, p, len) == 0) {
+                    ids[n++] = *c;
+                    found = 1;
+                    break;
+                }
+            }
+            if (!found) {
+                uvhttp_free(ids);
+                return UVHTTP_ERROR_TLS_INVALID_PARAM;
+            }
+        }
+        if (!comma) break;
+        p = comma + 1;
+    }
+
+    uvhttp_free(ctx->tls13_cipher_suites);
+    ctx->tls13_cipher_suites = ids;
+    mbedtls_ssl_conf_ciphersuites(&ctx->conf, ids);
     return UVHTTP_OK;
 }
 
@@ -701,10 +750,13 @@ uvhttp_error_t uvhttp_tls_context_enable_early_data(uvhttp_tls_context_t* ctx,
 
     // early data (0-RTT) support in mbedTLS 3.x
     // note: early data may bring replay attack risk
-    // current version disables early data to ensure safety
+    // The mbedTLS build we ship is compiled without MBEDTLS_SSL_EARLY_DATA,
+    // so the API does not exist and 0-RTT cannot be offered either way.
+    // Reporting OK for a setting that is never applied is the silent-no-op
+    // this project removes: say it is not supported instead.
     (void)enable;
 
-    return UVHTTP_OK;
+    return UVHTTP_ERROR_NOT_SUPPORTED;
 }
 
 // session ticket optimization
