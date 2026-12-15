@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, lru_cache, eviction, mutation]
 created: "2026-12-15T23:52:40"
-updated: "2026-12-16T00:16:21"
+updated: "2026-12-16T00:42:43"
 ---
 
 <!-- compiled_truth -->
@@ -73,5 +73,11 @@ put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 
 - time: 2026-12-16T00:16:21
   kind: evidence
   summary: "static cache TTL 0 语义已端到端钉住：1s TTL 填缓存 → 等 2s → set_cache_config(...,0) → 再请求命中数 +1；把 >= 0 改成 > 0 后测试变红。build_static 149/149。提交 54a7ccb"
+  source: "2026-12-16 Quadra 任务 / test_e2e_automated"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-16T00:42:43
+  kind: decision
+  summary: "静态文件缓存命中路径忽略 set_body 返回值：body 超限/OOM 时仍发 200 无 body。已改为 500；冷路径同处理。测试在默认 1MB 上限下窗口为空（须低于 64KB sendfile 阈值），故显式 SKIP，并验证 -DUVHTTP_MAX_BODY_SIZE=1024 构建下测试通过、回退修复后变红。149/149。提交 3fa8a3b"
   source: "2026-12-16 Quadra 任务 / test_e2e_automated"
   affects: [lru-eviction-early-exit-tests]
