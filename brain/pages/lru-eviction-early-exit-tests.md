@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, lru_cache, eviction, mutation]
 created: "2026-12-15T23:52:40"
-updated: "2026-12-16T04:26:43"
+updated: "2026-12-16T04:44:55"
 ---
 
 <!-- compiled_truth -->
@@ -116,4 +116,10 @@ put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 
   kind: evidence
   summary: "verify_depth setter 曾是静默 no-op；mbedTLS 3.6 无此旋钮，现 depth>0 明确返回 NOT_SUPPORTED，0 为 OK，负值 INVALID_PARAM。149/149"
   source: "2026-12-16 Quadra 任务 / tls"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-16T04:44:55
+  kind: evidence
+  summary: "uvhttp_parse_http_date 曾接受 00 日/31 Feb/25:61:61（strptime 不校验，timegm 归一化）。现校验范围并按月份含闰年检查日数，测试覆盖越界与合法形式。149/149"
+  source: "2026-12-16 Quadra 任务 / conditional"
   affects: [lru-eviction-early-exit-tests]
