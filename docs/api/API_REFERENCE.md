@@ -239,6 +239,87 @@ uvhttp_error_t uvhttp_server_enable_health_check(uvhttp_server_t* server,
 Registers a `{"status":"ok"}` handler at `path` on the server's router,
 creating a router first if the server has none.
 
+### uvhttp_server_take_router
+
+```c
+uvhttp_error_t uvhttp_server_take_router(uvhttp_server_t* server,
+                                         uvhttp_router_t* router);
+```
+
+Hands a router to the server (**ownership transfers** - the server releases it
+in `uvhttp_server_free`; freeing it yourself is a double free). One router per
+server, no detach: re-passing the same router is idempotent, a different one is
+refused with `UVHTTP_ERROR_INVALID_PARAM` rather than leaking the first.
+
+### uvhttp_server_stop / uvhttp_server_async_stop
+
+```c
+uvhttp_error_t uvhttp_server_stop(uvhttp_server_t* server);
+uvhttp_error_t uvhttp_server_async_stop(uvhttp_server_t* server); /* if compiled in */
+```
+
+Stops listening and closes accepted connections; the server object itself is
+kept (`uvhttp_server_free` releases it). `async_stop` posts the stop to the
+loop, so it may be called from another thread (when `UVHTTP_FEATURE_ASYNC_STOP`
+is compiled in).
+
+### uvhttp_server_set_draining
+
+```c
+uvhttp_error_t uvhttp_server_set_draining(uvhttp_server_t* server, int enabled);
+```
+
+Marks the server as draining for rolling deploys: each newly parsed request
+gets `503` + `Connection: close` before the request filter and routing run,
+in-flight requests are unaffected.
+Call it on the loop thread, let the health probe fail, then stop once
+`uvhttp_server_get_stats` reports zero active connections.
+
+### uvhttp_server_close_connections
+
+```c
+uvhttp_error_t uvhttp_server_close_connections(uvhttp_server_t* server);
+```
+
+Closes every accepted connection the server still tracks - stop only closes the
+listening handle - so `uv_run(UV_RUN_DEFAULT)` can actually return. Closing is
+asynchronous: keep turning the loop for the close callbacks to run.
+
+### uvhttp_server_get_stats
+
+```c
+typedef struct uvhttp_server_stats {
+    size_t active_connections;  /* authoritative value used by the limit */
+    uint64_t total_connections;
+    uint64_t total_requests;
+    size_t backpressure_pauses; /* reads paused due to write queue */
+} uvhttp_server_stats_t;
+
+uvhttp_error_t uvhttp_server_get_stats(uvhttp_server_t* server,
+                                       uvhttp_server_stats_t* out);
+```
+
+Copies the live counters into `out`: no allocation, no mutation. The read side
+an embedder exposes through its own metrics sink.
+
+### uvhttp_server_set_request_filter
+
+```c
+typedef uvhttp_error_t (*uvhttp_request_filter_t)(
+    uvhttp_request_t* request, uvhttp_response_t* response, void* user_data);
+
+uvhttp_error_t uvhttp_server_set_request_filter(uvhttp_server_t* server,
+                                                uvhttp_request_filter_t filter,
+                                                void* user_data);
+```
+
+Runs before routing, on the loop thread. One slot, not a chain - compose inside
+your own callback. A filter that stops a request is expected to reply itself;
+if it returns without sending, the library replies (the status it wrote, 403
+when it wrote none, body "Forbidden"). This is the seam that replaced the
+built-in rate limiter in v3.0.0: policy (window, key, storage) belongs to the
+caller.
+
 ## Removed in v3.0.0: the builder layer
 
 The builder type (`uvhttp_server_builder_t`) and its family -
