@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, lru_cache, eviction, mutation]
 created: "2026-12-15T23:52:40"
-updated: "2026-12-16T02:07:39"
+updated: "2026-12-16T02:34:41"
 ---
 
 <!-- compiled_truth -->
@@ -97,5 +97,11 @@ put 在循环之前有预检 `memory_usage > 0.9*max_memory_usage` 直接返回 
 - time: 2026-12-16T02:07:39
   kind: evidence
   summary: "simple_server 示例曾打印 banner 即退出：listen 不跑 loop，唯一的 uv_run 被注释。恢复后三个路由 200，并把端口做成可选参数。build_static 149/149"
+  source: "2026-12-16 Quadra 任务 / examples"
+  affects: [lru-eviction-early-exit-tests]
+
+- time: 2026-12-16T02:34:41
+  kind: evidence
+  summary: "01_hello_world 示例端口改为可选参数（默认 8080）；8080 被占时示例以 -101 失败。18086 下 GET / 返回 200。build_static 149/149"
   source: "2026-12-16 Quadra 任务 / examples"
   affects: [lru-eviction-early-exit-tests]
