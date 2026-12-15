@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T05:12:18"
+updated: "2026-12-16T05:22:25"
 ---
 
 <!-- compiled_truth -->
@@ -111,4 +111,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: uvhttp_server_close_connections 此前无任何测试。新增集成用例断言 active_connections 由 >0 归零，并含 NULL 参数；删掉关闭调用后用例挂死。build_static 149/149"
   source: "2026-12-16 Quadra 任务 / close_connections"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T05:22:25
+  kind: evidence
+  summary: "2026-12-16: take_router/take_context 的二次不同对象守卫此前无测试。新增用例：同对象幂等、不同对象 INVALID_PARAM；去掉守卫后 double free。149/149"
+  source: "2026-12-16 Quadra 任务 / ownership"
   affects: [api-atomicity-audit]
