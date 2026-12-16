@@ -534,3 +534,54 @@ TEST(UvhttpStaticApiTest, CleanupExpiredCacheValidContext) {
 }
 
 #endif /* UVHTTP_FEATURE_STATIC_FILES */
+/* ========== 目录列表超出响应体上限 ========== */
+
+/* 2000 个 ~235 字节的文件名让列表超过 UVHTTP_MAX_BODY_SIZE（1MB）。
+ * uvhttp_response_set_body 会拒绝它；以前错误被忽略，响应是
+ * 200 + 空 body（响应头已声明 text/html，客户端只看到一个空页面）。
+ * 现在必须像文件路径那样改成 500 错误响应。 */
+TEST(UvhttpStaticApiTest, DirectoryListingOverBodyLimitReportsError) {
+    char dir_template[] = "/tmp/uvhttp_static_big_listing_XXXXXX";
+    ASSERT_NE(mkdtemp(dir_template), nullptr);
+
+    for (int f = 0; f < 2000; f++) {
+        char name[300];
+        snprintf(name, sizeof(name), "%d_%0*d", f, 230, 0);
+        for (char* p = name; *p; p++)
+            if (*p == ' ') *p = 'a';
+        char path[PATH_MAX];
+        snprintf(path, sizeof(path), "%s/%s", dir_template, name);
+        FILE* fh = fopen(path, "w");
+        ASSERT_NE(fh, nullptr);
+        fputs("x", fh);
+        fclose(fh);
+    }
+
+    uvhttp_static_config_t config;
+    memset(&config, 0, sizeof(config));
+    config.max_cache_size = 1024 * 1024;
+    config.cache_ttl = 3600;
+    config.enable_directory_listing = 1;
+    strncpy(config.root_directory, dir_template,
+            sizeof(config.root_directory) - 1);
+
+    uvhttp_static_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_static_create(&config, &ctx), UVHTTP_OK);
+
+    uvhttp_request_t request;
+    memset(&request, 0, sizeof(request));
+    strncpy(request.url, "/", sizeof(request.url) - 1);
+    uvhttp_response_t response;
+    memset(&response, 0, sizeof(response));
+    uvhttp_response_init(&response, nullptr);
+
+    uvhttp_static_handle_request(ctx, &request, &response);
+    EXPECT_EQ(response.status_code, 500)
+        << "超出上限的列表不能以 200 + 空 body 发出";
+
+    uvhttp_response_cleanup(&response);
+    uvhttp_static_free(ctx);
+    char cmd[PATH_MAX + 16];
+    snprintf(cmd, sizeof(cmd), "rm -rf %s", dir_template);
+    ASSERT_EQ(system(cmd), 0);
+}

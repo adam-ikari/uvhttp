@@ -559,7 +559,12 @@ static char* generate_directory_listing(const char* dir_path,
         uvhttp_free(entries);
         return NULL;
     }
-    /* startgenerateHTML */
+    /* startgenerateHTML. The request path is attacker-controlled and appears
+     * in the title and the heading, so it gets the same HTML escaping as the
+     * entry names below: raw, it is reflected XSS ("/<script>/"). */
+    char escaped_path[UVHTTP_MAX_PATH_SIZE * 6];
+    html_escape(escaped_path, request_path, sizeof(escaped_path));
+
     size_t offset = 0;
     offset +=
         snprintf(html + offset, buffer_size - offset,
@@ -585,7 +590,7 @@ static char* generate_directory_listing(const char* dir_path,
                  "<h1>Directory listing for %s</h1>\n"
                  "<table>\n"
                  "<tr><th>Name</th><th>Size</th><th>Modified</th></tr>\n",
-                 request_path, request_path);
+                 escaped_path, escaped_path);
 
     /* add parent directory link */
     if (strcmp(request_path, "/") != 0) {
@@ -1191,10 +1196,19 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                     uvhttp_response_set_status(response, 200);
                     uvhttp_response_set_header(response, "Content-Type",
                                                "text/html");
-                    uvhttp_response_set_body(response, dir_html,
-                                             strlen(dir_html));
-                    apply_custom_headers(response, ctx->config.custom_headers);
+                    /* A listing larger than UVHTTP_MAX_BODY_SIZE is refused by
+                     * set_body, and the ignored error used to go out as a 200
+                     * with no body at all. Report a 500 instead, like the file
+                     * path does. */
+                    uvhttp_error_t body_err = uvhttp_response_set_body(
+                        response, dir_html, strlen(dir_html));
                     uvhttp_free(dir_html);
+                    if (body_err != UVHTTP_OK) {
+                        uvhttp_send_error_response(
+                            response, 500, "Internal Server Error", NULL);
+                        return UVHTTP_OK;
+                    }
+                    apply_custom_headers(response, ctx->config.custom_headers);
                     /* Same contract as the cache and read paths: the handler
                      * owns the send; callers only translate the result. */
                     uvhttp_response_send(response);
