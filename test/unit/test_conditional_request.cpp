@@ -196,3 +196,32 @@ TEST_F(ConditionalRequest, BothHeadersFailMeansFullContent) {
     EXPECT_EQ(uvhttp_request_is_not_modified(&req_, kEtag, kRef), 0);
 }
 
+
+/* ========== 逗号在引号内属于 ETag,不切分列表 ========== */
+
+TEST_F(ConditionalRequest,
+       IfNoneMatchQuotedCommaIsOneTagAndDoesNotMatchATruncatedPrefix) {
+    /* 引号内的逗号是 entity-tag 的一部分。若按逗号盲切,列表会变成
+     * `"a` 和 `b"` 两段,而 `"a` 与资源 ETag `"a,b"` 不相等;更糟的是
+     * 若实现只比较截断前缀,`"a` 会误判为匹配。 */
+    WithHeader("If-None-Match", "\"a,b\"");
+    EXPECT_EQ(uvhttp_request_is_not_modified(&req_, "\"a,b\"", 0), 1);
+    EXPECT_EQ(uvhttp_request_is_not_modified(&req_, "\"a\"", 0), 0);
+    EXPECT_EQ(uvhttp_request_is_not_modified(&req_, "\"b\"", 0), 0);
+}
+
+TEST_F(ConditionalRequest, IfNoneMatchSecondEntryMatchesAfterQuotedComma) {
+    WithHeader("If-None-Match", "\"a,b\", \"c\"");
+    EXPECT_EQ(uvhttp_request_is_not_modified(&req_, "\"c\"", 0), 1);
+    EXPECT_EQ(uvhttp_request_is_not_modified(&req_, "\"d\"", 0), 0);
+}
+
+/* ========== 通配符只认精确的 "*" ========== */
+
+TEST_F(ConditionalRequest, IfNoneMatchStarWithListIsNotWildcard) {
+    /* "*" 只有单独出现才是通配符;"*, \"x\"" 不是合法通配形式,
+     * 按列表逐项比较,不应匹配任意 ETag。 */
+    WithHeader("If-None-Match", "* , \"x\"");
+    EXPECT_EQ(uvhttp_request_is_not_modified(&req_, kEtag, 0), 0);
+    EXPECT_EQ(uvhttp_request_is_not_modified(&req_, "\"x\"", 0), 1);
+}
