@@ -377,4 +377,73 @@ TEST(RangeParserTest, RejectsOrFlagsBadRanges) {
               UVHTTP_RANGE_UNSATISFIABLE);
 }
 
+/* Numeric edges of the parser: a size that overflows size_t is rejected as
+ * NONE (not wrapped into a bogus offset), whitespace after "bytes=" and
+ * around the spec is tolerated, and a suffix longer than the file is the
+ * whole file. */
+TEST(RangeParserTest, NumericEdgesAndWhitespace) {
+    size_t off = 0, len = 0;
+    EXPECT_EQ(uvhttp_static_parse_range("bytes= 0-9", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_SATISFIABLE);
+    EXPECT_EQ(off, 0u);
+    EXPECT_EQ(len, 10u);
+
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=10-19 ", nullptr, nullptr, 0,
+                                        100, &off, &len),
+              UVHTTP_RANGE_SATISFIABLE);
+    EXPECT_EQ(off, 10u);
+
+    /* suffix longer than the file: the whole file */
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=-500", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_SATISFIABLE);
+    EXPECT_EQ(off, 0u);
+    EXPECT_EQ(len, 100u);
+
+    /* overflow in start or end: rejected, never wrapped */
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=99999999999999999999999-",
+                                        nullptr, nullptr, 0, 100, &off, &len),
+              UVHTTP_RANGE_NONE);
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=0-99999999999999999999999",
+                                        nullptr, nullptr, 0, 100, &off, &len),
+              UVHTTP_RANGE_NONE);
+
+    /* a "-" with neither side is not a range at all */
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=-", nullptr, nullptr, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_NONE);
+
+    /* multi-range is ignored (RFC allows serving the full representation) */
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=0-1,5-6", nullptr, nullptr, 0,
+                                        100, &off, &len),
+              UVHTTP_RANGE_NONE);
+}
+
+/* If-Range: a weak ETag never satisfies it, even when it equals the resource
+ * ETag; a date matches only the exact Last-Modified second. */
+TEST(RangeParserTest, IfRangeRequiresStrongEtagOrExactDate) {
+    size_t off = 0, len = 0;
+    const char* etag = "\"abc\"";
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=0-9", "\"abc\"", etag, 0, 100,
+                                        &off, &len),
+              UVHTTP_RANGE_SATISFIABLE);
+
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=0-9", "W/\"abc\"", "\"abc\"",
+                                        0, 100, &off, &len),
+              UVHTTP_RANGE_NONE);
+    /* a weak resource etag never satisfies If-Range either */
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=0-9", "\"abc\"", "W/\"abc\"",
+                                        0, 100, &off, &len),
+              UVHTTP_RANGE_NONE);
+
+    time_t lm = 1768479600; /* 2026-01-15 12:20:00 GMT */
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=0-9", "Thu, 15 Jan 2026 12:20:00 GMT",
+                                        etag, lm, 100, &off, &len),
+              UVHTTP_RANGE_SATISFIABLE);
+    EXPECT_EQ(uvhttp_static_parse_range("bytes=0-9", "Thu, 15 Jan 2026 12:20:01 GMT",
+                                        etag, lm, 100, &off, &len),
+              UVHTTP_RANGE_NONE);
+}
+
 #endif /* UVHTTP_FEATURE_STATIC_FILES */
