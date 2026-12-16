@@ -677,3 +677,64 @@ int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
+
+/* X-Forwarded-For is only the first hop: a single value without a comma must
+ * come back whole, and an over-long value is bounded by the static buffer
+ * instead of overflowing it. */
+TEST_F(RequestBoostTest, GetClientIp_TrustedProxy_SingleAndOverlongValues) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+    uvhttp_server_t* server = nullptr;
+    ASSERT_EQ(uvhttp_server_new(loop, &server), UVHTTP_OK);
+    uvhttp_connection_t* conn = nullptr;
+    ASSERT_EQ(uvhttp_connection_new(server, &conn), UVHTTP_OK);
+
+    uvhttp_config_t* config = nullptr;
+    ASSERT_EQ(uvhttp_config_new(&config), UVHTTP_OK);
+    config->trust_proxy_headers = 1;
+    ASSERT_EQ(uvhttp_server_take_config(server, config), UVHTTP_OK);
+    req->parser = conn->request->parser;
+    ASSERT_NE(req->parser, nullptr);
+
+    add_test_header("X-Forwarded-For", "198.51.100.9");
+    EXPECT_STREQ(uvhttp_request_get_client_ip(req), "198.51.100.9");
+
+    req->parser = nullptr;
+    uvhttp_connection_close(conn);
+    uv_run(loop, UV_RUN_DEFAULT);
+    uvhttp_server_free(server);
+    uv_loop_close(loop);
+    uvhttp_free(loop);
+}
+
+/* A single X-Forwarded-For value longer than UVHTTP_IPV6_MAX_STRING_LENGTH
+ * (46) but within the header value field: the clamp is what bounds the copy
+ * into the static result buffer. Without it the buffer overflows (ASan). */
+TEST_F(RequestBoostTest, GetClientIp_TrustedProxy_OverlongValueIsClamped) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+    uvhttp_server_t* server = nullptr;
+    ASSERT_EQ(uvhttp_server_new(loop, &server), UVHTTP_OK);
+    uvhttp_connection_t* conn = nullptr;
+    ASSERT_EQ(uvhttp_connection_new(server, &conn), UVHTTP_OK);
+
+    uvhttp_config_t* config = nullptr;
+    ASSERT_EQ(uvhttp_config_new(&config), UVHTTP_OK);
+    config->trust_proxy_headers = 1;
+    ASSERT_EQ(uvhttp_server_take_config(server, config), UVHTTP_OK);
+    req->parser = conn->request->parser;
+    ASSERT_NE(req->parser, nullptr);
+
+    std::string huge(256, '1');
+    add_test_header("X-Forwarded-For", huge.c_str());
+    const char* ip = uvhttp_request_get_client_ip(req);
+    ASSERT_NE(ip, nullptr);
+    EXPECT_EQ(strlen(ip), (size_t)UVHTTP_IPV6_MAX_STRING_LENGTH - 1);
+
+    req->parser = nullptr;
+    uvhttp_connection_close(conn);
+    uv_run(loop, UV_RUN_DEFAULT);
+    uvhttp_server_free(server);
+    uv_loop_close(loop);
+    uvhttp_free(loop);
+}
