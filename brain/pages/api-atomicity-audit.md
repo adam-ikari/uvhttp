@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T08:15:00"
+updated: "2026-12-16T08:30:24"
 ---
 
 <!-- compiled_truth -->
@@ -189,4 +189,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: 新增 HEAD + HTTP/1.0 组合用例（声明长度、无 body、Connection: close）。149/149"
   source: "2026-12-16 Quadra 任务 / HEAD 1.0"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T08:30:24
+  kind: evidence
+  summary: "2026-12-16: 新增用例：Expect:100-continue 时 100 先于 200 且仅一次。149/149"
+  source: "2026-12-16 Quadra 任务 / expect ordering"
   affects: [api-atomicity-audit]
