@@ -636,20 +636,29 @@ uvhttp_error_t uvhttp_router_add_route_method(
     }
 
     /* a route with more param segments than MAX_PARAMS could never report
-     * them all in uvhttp_route_match_t::params - reject it up front; same for
-     * a param name that cannot fit uvhttp_param_t::name */
+     * them all in uvhttp_route_match_t::params - reject it up front. Same for
+     * a param name or a static segment longer than the trie node stores. */
     size_t param_segments = 0;
-    for (const char* p = path; *p; p++) {
-        if (*p == ':' && (p == path || p[-1] == '/')) {
+    const char* segment = path;
+    while (*segment) {
+        while (*segment == '/') {
+            segment++;
+        }
+        if (!*segment) {
+            break;
+        }
+        const char* segment_end = segment;
+        while (*segment_end && *segment_end != '/') {
+            segment_end++;
+        }
+        size_t segment_len = (size_t)(segment_end - segment);
+        if (*segment == ':') {
             param_segments++;
-            const char* name_end = p + 1;
-            while (*name_end && *name_end != '/') {
-                name_end++;
-            }
-            if ((size_t)(name_end - (p + 1)) > MAX_ROUTE_PARAM_NAME_LEN) {
+            if (segment_len - 1 > MAX_ROUTE_PARAM_NAME_LEN) {
                 return UVHTTP_ERROR_INVALID_PARAM;
             }
         }
+        segment = segment_end;
     }
     if (param_segments > MAX_PARAMS) {
         return UVHTTP_ERROR_INVALID_PARAM;

@@ -985,6 +985,50 @@ TEST_F(RouterBoostCoverageTest, TooLongParamNameRejected) {
     EXPECT_STREQ(match.params[0].value, "v");
 }
 
+TEST_F(RouterBoostCoverageTest, TrieMode_LongStaticSegmentMatches) {
+    // The inline segment field is 32 bytes; longer static segments are stored
+    // out of line so they still match in trie mode (the hash-table
+    // implementation always matched them).
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/x/:id", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_OK);  // force trie mode
+    std::string long_segment(51, 's');
+    std::string route = "/" + long_segment + "/:id";
+    ASSERT_EQ(uvhttp_router_add_route_method(router, route.c_str(), UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    std::string path = "/" + long_segment + "/42";
+    EXPECT_EQ(uvhttp_router_find_handler(router, path.c_str(), "GET"),
+              dummy_handler);
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path.c_str(), "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].value, "42");
+}
+
+TEST_F(RouterBoostCoverageTest, TrieMode_MaxLengthPathMatches) {
+    // A 253-char segment exceeds the inline field and is the longest path
+    // MAX_ROUTE_PATH_LEN allows.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/p/:id", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_OK);  // force trie mode
+    char path[255];
+    memset(path, 'a', 254);
+    path[0] = '/';
+    path[254] = '\0';
+
+    ASSERT_EQ(uvhttp_router_add_route_method(router, path, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_find_handler(router, path, "GET"), dummy_handler);
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path, "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+}
+
 TEST_F(RouterBoostCoverageTest, EmptySegmentsDoNotMatch) {
     // The trie splits on '/', so strtok used to collapse empty segments
     // ("/ts/7/" == "/ts/7", "/ts//7" == "/ts/7"). Array and hash-table matching
@@ -1236,21 +1280,25 @@ TEST_F(RouterBoostCoverageTest, AddRoute_TooLongPath) {
 // 11. Segment length cap (segment_len max is 31)
 // ============================================================================
 
-TEST_F(RouterBoostCoverageTest, TrieMode_LongSegmentName_CappedAt31) {
-    // Segment longer than 31 chars should be truncated to 31 in the trie node.
-    // This tests the truncation path in find_or_create_child (line 160).
-    uvhttp_router_add_route_method(
-        router, "/very_long_segment_name_that_exceeds_thirty_one_chars/:id",
-        UVHTTP_GET, dummy_handler);
+TEST_F(RouterBoostCoverageTest, TrieMode_LongSegmentNameMatches) {
+    // A segment longer than the 32-byte inline field is stored out of line
+    // (segment_len 0 marks the pointer), so it still matches in trie mode.
+    ASSERT_EQ(uvhttp_router_add_route_method(
+                  router,
+                  "/very_long_segment_name_that_exceeds_thirty_one_chars/:id",
+                  UVHTTP_GET, dummy_handler),
+              UVHTTP_OK);
 
-    // The segment is truncated, so exact-length comparison won't match.
-    // This verifies the code doesn't crash with long segments.
-    uvhttp_request_handler_t h = uvhttp_router_find_handler(
-        router, "/very_long_segment_name_that_exceeds_thirty_one_chars/42",
-        "GET");
-    // Whether it matches or not depends on the truncation behavior.
-    // The important thing is no crash.
-    (void)h;
+    const char* path =
+        "/very_long_segment_name_that_exceeds_thirty_one_chars/42";
+    EXPECT_EQ(uvhttp_router_find_handler(router, path, "GET"), dummy_handler);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path, "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].name, "id");
+    EXPECT_STREQ(match.params[0].value, "42");
 }
 
 // ============================================================================

@@ -148,6 +148,15 @@ static void set_param_name(uvhttp_route_node_t* node, const char* name) {
 // leaf serves a different method we create a sibling instead of reusing it:
 // otherwise the later registration would silently overwrite the earlier one
 // (the hash-table implementation keys entries by path+method and keeps both).
+//
+// A static segment longer than the 32-byte inline field is stored out of
+// line: segment_len is 0 and segment_data holds a pointer to a heap copy.
+static const char* long_segment_text(const uvhttp_route_node_t* node) {
+    const char* stored = NULL;
+    memcpy(&stored, node->segment_data, sizeof(stored));
+    return stored;
+}
+
 static uint32_t find_or_create_child(uvhttp_router_t* router,
                                      uint32_t parent_index, const char* segment,
                                      int is_param, int is_final,
@@ -169,8 +178,14 @@ static uint32_t find_or_create_child(uvhttp_router_t* router,
             child->method == method) {
             return child_index;
         }
-        if (strncmp(child->segment_data, segment, child->segment_len) != 0 ||
-            strlen(segment) != child->segment_len) {
+        if (!child->is_param && child->segment_len == 0) {
+            const char* stored = long_segment_text(child);
+            if (!stored || strcmp(stored, segment) != 0) {
+                continue;
+            }
+        } else if (strncmp(child->segment_data, segment, child->segment_len) !=
+                       0 ||
+                   strlen(segment) != child->segment_len) {
             continue;
         }
         // Reuse a non-leaf node, or a leaf already serving this method (the
@@ -199,8 +214,18 @@ static uint32_t find_or_create_child(uvhttp_router_t* router,
 
     uvhttp_route_node_t* child = &router->node_pool[child_index];
     size_t seg_len = strlen(segment);
-    child->segment_len = (uint8_t)(seg_len < 32 ? seg_len : 31);
-    memcpy(child->segment_data, segment, child->segment_len);
+    if (seg_len <= sizeof(child->segment_data) - 1) {
+        memcpy(child->segment_data, segment, seg_len);
+        child->segment_len = (uint8_t)seg_len;
+    } else {
+        char* copy = (char*)uvhttp_alloc(seg_len + 1);
+        if (!copy) {
+            return UINT32_MAX;
+        }
+        memcpy(copy, segment, seg_len + 1);
+        memcpy(child->segment_data, &copy, sizeof(copy));
+        child->segment_len = 0;
+    }
     child->is_param = is_param;
 
     parent->child_indices[parent->child_count++] = child_index;
@@ -297,6 +322,16 @@ uvhttp_error_t uvhttp_router_new(uvhttp_router_t** router) {
 void uvhttp_router_free(uvhttp_router_t* router) {
     if (router) {
         if (router->node_pool) {
+            /* static segments that did not fit the inline field are heap
+             * copies, marked by segment_len == 0 */
+            for (uint32_t i = 0; i < router->node_pool_used; i++) {
+                uvhttp_route_node_t* node = &router->node_pool[i];
+                if (!node->is_param && node->segment_len == 0) {
+                    char* stored = NULL;
+                    memcpy(&stored, node->segment_data, sizeof(stored));
+                    uvhttp_free(stored);
+                }
+            }
             uvhttp_free(router->node_pool);
             router->node_pool = NULL;
         }
@@ -465,20 +500,29 @@ uvhttp_error_t uvhttp_router_add_route_method(
     }
 
     // a route with more param segments than MAX_PARAMS could never report
-    // them all in uvhttp_route_match_t::params - reject it up front; same for
-    // a param name that cannot fit uvhttp_param_t::name
+    // them all in uvhttp_route_match_t::params - reject it up front. Same for
+    // a param name or a static segment longer than the trie node stores.
     size_t param_segments = 0;
-    for (const char* p = path; *p; p++) {
-        if (*p == ':' && (p == path || p[-1] == '/')) {
+    const char* segment = path;
+    while (*segment) {
+        while (*segment == '/') {
+            segment++;
+        }
+        if (!*segment) {
+            break;
+        }
+        const char* segment_end = segment;
+        while (*segment_end && *segment_end != '/') {
+            segment_end++;
+        }
+        size_t segment_len = (size_t)(segment_end - segment);
+        if (*segment == ':') {
             param_segments++;
-            const char* name_end = p + 1;
-            while (*name_end && *name_end != '/') {
-                name_end++;
-            }
-            if ((size_t)(name_end - (p + 1)) > MAX_ROUTE_PARAM_NAME_LEN) {
+            if (segment_len - 1 > MAX_ROUTE_PARAM_NAME_LEN) {
                 return UVHTTP_ERROR_INVALID_PARAM;
             }
         }
+        segment = segment_end;
     }
     if (param_segments > MAX_PARAMS) {
         return UVHTTP_ERROR_INVALID_PARAM;
@@ -627,10 +671,18 @@ static int match_route_node(const uvhttp_router_t* router, uint32_t node_index,
                 }
                 match->param_count--;  // backtrack
             } else {
-                // exact match - use segment_len for faster comparison
-                size_t seg_len = strlen(segment);
-                if (seg_len == child->segment_len &&
-                    strncmp(child->segment_data, segment, seg_len) == 0) {
+                // exact match - long segments are stored out of line
+                int segment_matches;
+                if (child->segment_len == 0) {
+                    const char* stored = long_segment_text(child);
+                    segment_matches = stored && strcmp(stored, segment) == 0;
+                } else {
+                    size_t seg_len = strlen(segment);
+                    segment_matches =
+                        seg_len == child->segment_len &&
+                        strncmp(child->segment_data, segment, seg_len) == 0;
+                }
+                if (segment_matches) {
                     int result = match_route_node(
                         router, child_index, segments, segment_count,
                         segment_index + 1, method, match);
