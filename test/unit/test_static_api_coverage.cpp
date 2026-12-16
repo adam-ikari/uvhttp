@@ -199,6 +199,61 @@ TEST(UvhttpStaticApiTest, GetMimeTypeExactValuesAndCase) {
     EXPECT_STREQ(mime_type, "application/octet-stream");
 }
 
+/* The directory listing is generated HTML from file names that the server
+ * does not control: a name with markup or a quote must be escaped in the
+ * visible text and percent-encoded in the href, never copied raw. */
+TEST(UvhttpStaticApiTest, DirectoryListingEscapesNames) {
+    char dir_template[] = "/tmp/uvhttp_listing_XXXXXX";
+    ASSERT_NE(mkdtemp(dir_template), nullptr);
+    const char* evil = "a<b>&\"c d.txt";
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/%s", dir_template, evil);
+    FILE* fh = fopen(path, "w");
+    ASSERT_NE(fh, nullptr);
+    fputs("x", fh);
+    fclose(fh);
+
+    uvhttp_static_config_t config;
+    memset(&config, 0, sizeof(config));
+    config.max_cache_size = 1024 * 1024;
+    config.cache_ttl = 3600;
+    config.enable_directory_listing = 1;
+    strncpy(config.root_directory, dir_template,
+            sizeof(config.root_directory) - 1);
+
+    uvhttp_static_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_static_create(&config, &ctx), UVHTTP_OK);
+
+    uvhttp_request_t request;
+    memset(&request, 0, sizeof(request));
+    strncpy(request.url, "/", sizeof(request.url) - 1);
+    uvhttp_response_t response;
+    memset(&response, 0, sizeof(response));
+    uvhttp_response_init(&response, nullptr);
+
+    uvhttp_result_t rc = uvhttp_static_handle_request(ctx, &request, &response);
+    EXPECT_EQ(rc, UVHTTP_OK);
+    ASSERT_EQ(response.status_code, 200);
+    ASSERT_NE(response.body, nullptr);
+    std::string html(response.body, response.body_length);
+
+    /* file name: raw markup absent from the visible text */
+    EXPECT_EQ(html.find("a<b>"), std::string::npos);
+    EXPECT_NE(html.find("a&lt;b&gt;"), std::string::npos);
+    EXPECT_NE(html.find("&amp;"), std::string::npos);
+    EXPECT_NE(html.find("&quot;"), std::string::npos);
+
+    /* href is percent-encoded: '<' is %3C, space is %20 */
+    EXPECT_NE(html.find("href=\"a%3Cb%3E%26%22c%20d.txt\""),
+              std::string::npos)
+        << html;
+
+    uvhttp_response_cleanup(&response);
+    uvhttp_static_free(ctx);
+    unlink(path);
+    rmdir(dir_template);
+}
+
 TEST(UvhttpStaticApiTest, GetMimeTypeHtmlFile) {
     char mime_type[256];
     uvhttp_result_t result =
