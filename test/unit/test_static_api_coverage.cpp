@@ -711,3 +711,36 @@ TEST(UvhttpStaticApiTest, DirectoryListingOverBodyLimitReportsError) {
     ASSERT_EQ(system(cmd), 0);
 }
 #endif /* UVHTTP_FEATURE_STATIC_FILES */
+
+/* The ETag is the cache validator: it must be quoted (RFC 9110 entity-tag
+ * syntax) and change when either size or mtime changes -- an ETag that only
+ * tracked one of them would serve stale 304s after an in-place edit.
+ * A too-small buffer must not overflow it. */
+TEST(UvhttpStaticApiTest, GenerateEtagIsQuotedAndTracksSizeAndMtime) {
+    char a[256], b[256], c[256];
+    ASSERT_EQ(uvhttp_static_generate_etag("f", 100, 10, a, sizeof(a)),
+              UVHTTP_OK);
+    EXPECT_EQ(a[0], '"');
+    EXPECT_EQ(a[strlen(a) - 1], '"');
+
+    /* same inputs -> same tag (deterministic) */
+    ASSERT_EQ(uvhttp_static_generate_etag("f", 100, 10, b, sizeof(b)),
+              UVHTTP_OK);
+    EXPECT_STREQ(a, b);
+
+    /* size change -> different tag */
+    ASSERT_EQ(uvhttp_static_generate_etag("f", 100, 11, b, sizeof(b)),
+              UVHTTP_OK);
+    EXPECT_STRNE(a, b);
+
+    /* mtime change -> different tag */
+    ASSERT_EQ(uvhttp_static_generate_etag("f", 101, 10, c, sizeof(c)),
+              UVHTTP_OK);
+    EXPECT_STRNE(a, c);
+
+    /* tiny buffer: truncated but terminated, no overflow (ASan checks) */
+    char small[4];
+    memset(small, 'x', sizeof(small));
+    uvhttp_static_generate_etag("f", 100, 10, small, sizeof(small));
+    EXPECT_LE(strlen(small), sizeof(small) - 1);
+}
