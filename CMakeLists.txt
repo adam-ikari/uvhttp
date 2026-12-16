@@ -793,6 +793,18 @@ foreach(test_file ${GTEST_TEST_FILES})
         endif()
     endif()
 
+    # Several static-module test files are wrapped whole in
+    # #if UVHTTP_FEATURE_STATIC_FILES, and the LRU cache ships only with static
+    # files (see the UVHTTP_FEATURE_LRU_CACHE block above). With the feature off
+    # they compile to a binary with no cases that gtest still exits 0 on, so
+    # CTest counts them as passed. Register them only when the code they test
+    # can exist.
+    if(NOT BUILD_WITH_STATIC_FILES)
+        if(${test_name} MATCHES ".*static.*" OR ${test_name} MATCHES ".*lru_cache.*")
+            continue()
+        endif()
+    endif()
+
     list(APPEND UVHTTP_ENABLED_TEST_TARGETS ${test_name})
 
     # All test files are C++ files
