@@ -1198,15 +1198,16 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                                                "text/html");
                     /* A listing larger than UVHTTP_MAX_BODY_SIZE is refused by
                      * set_body, and the ignored error used to go out as a 200
-                     * with no body at all. Report a 500 instead, like the file
-                     * path does. */
+                     * with no body at all. It is not a server failure: the
+                     * directory simply holds more than this server can list, so
+                     * answer 404 like every other unservable path here (a 500
+                     * would promise that retrying could work). */
                     uvhttp_error_t body_err = uvhttp_response_set_body(
                         response, dir_html, strlen(dir_html));
                     uvhttp_free(dir_html);
                     if (body_err != UVHTTP_OK) {
-                        uvhttp_send_error_response(
-                            response, 500, "Internal Server Error", NULL);
-                        return UVHTTP_OK;
+                        uvhttp_response_set_status(response, 404);
+                        return UVHTTP_ERROR_NOT_FOUND;
                     }
                     apply_custom_headers(response, ctx->config.custom_headers);
                     /* Same contract as the cache and read paths: the handler

@@ -569,7 +569,8 @@ TEST(UvhttpStaticApiTest, CleanupExpiredCacheValidContext) {
 /* 2000 个 ~235 字节的文件名让列表超过 UVHTTP_MAX_BODY_SIZE（1MB）。
  * uvhttp_response_set_body 会拒绝它；以前错误被忽略，响应是
  * 200 + 空 body（响应头已声明 text/html，客户端只看到一个空页面）。
- * 现在必须像文件路径那样改成 500 错误响应。 */
+ * 这不是服务端故障：目录就是比这个服务器能列出的更大，所以按本文件
+ * 其他不可服务路径的惯例回 404，而不是会误导人重试的 500。 */
 TEST(UvhttpStaticApiTest, DirectoryListingOverBodyLimitReportsError) {
     char dir_template[] = "/tmp/uvhttp_static_big_listing_XXXXXX";
     ASSERT_NE(mkdtemp(dir_template), nullptr);
@@ -605,9 +606,10 @@ TEST(UvhttpStaticApiTest, DirectoryListingOverBodyLimitReportsError) {
     memset(&response, 0, sizeof(response));
     uvhttp_response_init(&response, nullptr);
 
-    uvhttp_static_handle_request(ctx, &request, &response);
-    EXPECT_EQ(response.status_code, 500)
+    uvhttp_result_t rc = uvhttp_static_handle_request(ctx, &request, &response);
+    EXPECT_EQ(response.status_code, 404)
         << "超出上限的列表不能以 200 + 空 body 发出";
+    EXPECT_EQ(rc, UVHTTP_ERROR_NOT_FOUND);
 
     uvhttp_response_cleanup(&response);
     uvhttp_static_free(ctx);
