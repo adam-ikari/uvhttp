@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T08:57:35"
+updated: "2026-12-16T09:06:37"
 ---
 
 <!-- compiled_truth -->
@@ -213,4 +213,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: cookie 用例补齐 SameSite 大小写保留、Max-Age=0 与 >INT_MAX。149/149"
   source: "2026-12-16 Quadra 任务 / cookie"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T09:06:37
+  kind: evidence
+  summary: "2026-12-16: gzip cache 负 TTL 用例注释更正（负值被拒，非禁用过期）。149/149"
+  source: "2026-12-16 Quadra 任务 / gzip ttl"
   affects: [api-atomicity-audit]
