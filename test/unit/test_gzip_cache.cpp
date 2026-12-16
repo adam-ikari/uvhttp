@@ -181,7 +181,7 @@ TEST_F(GzipCacheTest, EntryLargerThanBudgetNotCached) {
 TEST_F(GzipCacheTest, TtlEviction) {
     ASSERT_EQ(uvhttp_gzip_cache_create(1024 * 1024, 4, 1, &cache), UVHTTP_OK);
     uvhttp_gzip_cache_put(cache, test_hash("t"), 1, "z", 1);
-    /* negative TTL disables expiry -> entry survives */
+    /* 负 TTL 被写点拒绝（保持 create 时的 1s），条目在同一秒内仍可命中。 */
     uvhttp_gzip_cache_set_cache_ttl(cache, -1);
     size_t out = 0;
     EXPECT_NE(uvhttp_gzip_cache_find(cache, test_hash("t"), 1, &out), nullptr);
