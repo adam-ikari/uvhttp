@@ -23,6 +23,7 @@ extern "C" {
 
 #include <string.h>
 #include <stdio.h>
+#include <string>
 #include <uv.h>
 
 // ============================================================================
@@ -1030,6 +1031,49 @@ TEST_F(RouterBoostCoverageTest, DuplicateShapeDifferentParamNameRejected) {
     EXPECT_EQ(match.handler, dummy_handler2);
     ASSERT_EQ(match.param_count, 1u);
     EXPECT_STREQ(match.params[0].name, "name");
+}
+
+TEST_F(RouterBoostCoverageTest, LongPathParamValueIsNotTruncated) {
+    // The trie used to copy the request path into a 256-byte buffer, so a
+    // longer path was silently truncated before parameter extraction.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/pp/:x", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    std::string value(MAX_PARAM_VALUE_LEN - 1, 'a');
+    std::string path = "/pp/" + value;
+    ASSERT_GT(path.size(), 256u);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path.c_str(), "GET", &match),
+              UVHTTP_OK);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_EQ(match.params[0].value, value);
+}
+
+TEST_F(RouterBoostCoverageTest, OverlongParamValueDoesNotMatch) {
+    // A param value that does not fit uvhttp_param_t::value must fail the
+    // match: the trie used to truncate it and the hash table dropped the
+    // param while still returning the handler.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/v/:x", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    std::string value(MAX_PARAM_VALUE_LEN, 'a');
+    std::string path = "/v/" + value;
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(router, path.c_str(), "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(uvhttp_router_find_handler(router, path.c_str(), "GET"), nullptr);
+
+    // one character shorter still fits
+    value.pop_back();
+    path = "/v/" + value;
+    ASSERT_EQ(uvhttp_router_match(router, path.c_str(), "GET", &match),
+              UVHTTP_OK);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_EQ(match.params[0].value, value);
 }
 
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {

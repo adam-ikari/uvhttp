@@ -386,8 +386,15 @@ static uvhttp_request_handler_t find_in_hash_table_ex(
             if (is_param_marker(entry->path, rp)) {
                 while (*rp && *rp != '/')
                     rp++;
+                const char* value_start = pp;
                 while (*pp && *pp != '/')
                     pp++;
+                /* the value cannot be reported in full: this entry does not
+                 * match (mirrors the trie implementation) */
+                if ((size_t)(pp - value_start) >= MAX_PARAM_VALUE_LEN) {
+                    matched = 0;
+                    break;
+                }
             } else if (*rp == *pp) {
                 rp++;
                 pp++;

@@ -606,13 +606,16 @@ static int match_route_node(const uvhttp_router_t* router, uint32_t node_index,
                 match->params[match->param_count].name[name_copy_len] = '\0';
 
                 size_t value_len = strlen(segment);
-                size_t value_copy_len =
-                    value_len < sizeof(match->params[match->param_count].value) - 1
-                        ? value_len
-                        : sizeof(match->params[match->param_count].value) - 1;
+                if (value_len >=
+                    sizeof(match->params[match->param_count].value)) {
+                    /* cannot report the value in full: fail instead of
+                     * silently truncating it (the hash-table implementation
+                     * rejects the same entry) */
+                    return -1;
+                }
                 memcpy(match->params[match->param_count].value, segment,
-                       value_copy_len);
-                match->params[match->param_count].value[value_copy_len] = '\0';
+                       value_len);
+                match->params[match->param_count].value[value_len] = '\0';
 
                 match->param_count++;
 
@@ -706,6 +709,31 @@ static int path_has_empty_segment(const char* path) {
     return (len > 1 && path[len - 1] == '/') || strstr(path, "//") != NULL;
 }
 
+/* Split a request path into segments. Unlike strtok on a fixed-size copy this
+ * refuses paths longer than the HTTP layer accepts and paths with too many
+ * segments, rather than silently truncating either. Returns 0 on success. */
+static int split_path_segments(const char* path, char* path_copy,
+                               size_t path_copy_size, const char** segments,
+                               size_t max_segments, size_t* segment_count) {
+    size_t len = strlen(path);
+    if (len >= path_copy_size) {
+        return -1;
+    }
+    memcpy(path_copy, path, len + 1);
+
+    size_t count = 0;
+    char* token = strtok(path_copy, "/");
+    while (token) {
+        if (count >= max_segments) {
+            return -1;
+        }
+        segments[count++] = token;
+        token = strtok(NULL, "/");
+    }
+    *segment_count = count;
+    return 0;
+}
+
 uvhttp_request_handler_t uvhttp_router_find_handler(
     const uvhttp_router_t* router, const char* path, const char* method) {
     if (UVHTTP_UNLIKELY(!router || !path || !method)) {
@@ -720,27 +748,23 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
         uvhttp_route_match_t match;
         memset(&match, 0, sizeof(match));
 
-        // parse path segments
-        char path_copy[MAX_ROUTE_PATH_LEN];
-        strncpy(path_copy, path, sizeof(path_copy) - 1);
-        path_copy[sizeof(path_copy) - 1] = '\0';
-
-        const char* segments[MAX_ROUTE_PATH_LEN];
-        int segment_count = 0;
-
-        char* token = strtok(path_copy, "/");
-        while (token && segment_count < MAX_ROUTE_PATH_LEN) {
-            segments[segment_count++] = token;
-            token = strtok(NULL, "/");
-        }
-
-        // first check static router
+        // first check static router (before parsing: long paths under the
+        // static prefix are still served)
         if (UVHTTP_LIKELY(router->static_prefix && router->static_context)) {
             size_t prefix_len = strlen(router->static_prefix);
             if (strncmp(path, router->static_prefix, prefix_len) == 0) {
                 // match static router, return static file handler
                 return static_file_handler_wrapper;
             }
+        }
+
+        // parse path segments
+        char path_copy[UVHTTP_MAX_PATH_SIZE];
+        const char* segments[MAX_ROUTE_PATH_LEN];
+        size_t segment_count = 0;
+        if (split_path_segments(path, path_copy, sizeof(path_copy), segments,
+                                MAX_ROUTE_PATH_LEN, &segment_count) != 0) {
+            return NULL;
         }
 
         // matchrouter - use root index
@@ -815,18 +839,14 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
     if (path_has_empty_segment(path)) {
         return UVHTTP_ERROR_NOT_FOUND;
     }
+
     /* parse path segments */
-    char path_copy[MAX_ROUTE_PATH_LEN];
-    strncpy(path_copy, path, sizeof(path_copy) - 1);
-    path_copy[sizeof(path_copy) - 1] = '\0';
-
+    char path_copy[UVHTTP_MAX_PATH_SIZE];
     const char* segments[MAX_ROUTE_PATH_LEN];
-    int segment_count = 0;
-
-    char* token = strtok(path_copy, "/");
-    while (token && segment_count < MAX_ROUTE_PATH_LEN) {
-        segments[segment_count++] = token;
-        token = strtok(NULL, "/");
+    size_t segment_count = 0;
+    if (split_path_segments(path, path_copy, sizeof(path_copy), segments,
+                            MAX_ROUTE_PATH_LEN, &segment_count) != 0) {
+        return UVHTTP_ERROR_NOT_FOUND;
     }
 
     return match_route_node(router, router->root_index, segments, segment_count,
