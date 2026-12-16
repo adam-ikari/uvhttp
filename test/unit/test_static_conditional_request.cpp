@@ -46,9 +46,11 @@ class ConditionalRequest : public ::testing::Test {
         uvhttp_request_cleanup(&req_);
     }
 
-    /* 构造带单个条件头的请求 */
+    /* Build a request with a single conditional header */
     void WithHeader(const char* name, const char* value) {
-        EXPECT_EQ(uvhttp_request_add_header(&req_, name, value), UVHTTP_OK);
+        /* ASSERT, not EXPECT: a header that failed to install leaves the
+         * test asserting a different request than the one it names. */
+        ASSERT_EQ(uvhttp_request_add_header(&req_, name, value), UVHTTP_OK);
     }
 
     /* 断言返回 1（应回 304） */
