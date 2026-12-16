@@ -28,10 +28,10 @@ protected:
 
     void TearDown() override {
         if (req) {
-            /* cleanup 释放 body、parser、parser_settings 和 headers_extra，
-             * 并将各指针置 NULL，因此幂等：即便测试已自行调用过 cleanup
-             * （留下的是 NULL 指针而非悬垂指针），这里再次调用也安全。
-             * 最后释放 req 结构体本身（由 uvhttp_calloc 分配）。*/
+            /* cleanup frees body, parser, parser_settings and headers_extra and sets each
+             * pointer to NULL, so it is idempotent: even if the test already called it
+             * (leaving NULL instead of dangling pointers), calling it again is safe.
+             * Finally it frees the req struct itself (allocated by uvhttp_calloc). */
             uvhttp_request_cleanup(req);
             uvhttp_free(req);
             req = nullptr;
@@ -615,6 +615,41 @@ TEST_F(RequestBoostTest, GetQueryParam_LongValue) {
     const char* val = uvhttp_request_get_query_param(req, "key");
     ASSERT_NE(val, nullptr);
     EXPECT_EQ(strlen(val), fill_len);
+}
+
+/* ========== X-Forwarded-For is only read when the proxy is trusted ========== */
+
+/* These wire the request to a real connection so that
+ * uvhttp_request_get_client_ip sees trust_proxy_headers from the server's
+ * configuration; the untrusted cases above never reach the parsing code. */
+TEST_F(RequestBoostTest, GetClientIp_TrustedProxy_TrimsListWhitespace) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+    uvhttp_server_t* server = nullptr;
+    ASSERT_EQ(uvhttp_server_new(loop, &server), UVHTTP_OK);
+    uvhttp_connection_t* conn = nullptr;
+    ASSERT_EQ(uvhttp_connection_new(server, &conn), UVHTTP_OK);
+
+    uvhttp_config_t* config = nullptr;
+    ASSERT_EQ(uvhttp_config_new(&config), UVHTTP_OK);
+    config->trust_proxy_headers = 1;
+    ASSERT_EQ(uvhttp_server_take_config(server, config), UVHTTP_OK);
+
+    /* The parser back-pointer is how the function finds the server. */
+    req->parser = conn->request->parser;
+    ASSERT_NE(req->parser, nullptr);
+
+    add_test_header("X-Forwarded-For", "  203.0.113.7 , 10.0.0.1");
+    const char* ip = uvhttp_request_get_client_ip(req);
+    ASSERT_NE(ip, nullptr);
+    EXPECT_STREQ(ip, "203.0.113.7");
+
+    req->parser = nullptr;
+    uvhttp_connection_close(conn);
+    uv_run(loop, UV_RUN_DEFAULT);
+    uvhttp_server_free(server);
+    uv_loop_close(loop);
+    uvhttp_free(loop);
 }
 
 int main(int argc, char** argv) {

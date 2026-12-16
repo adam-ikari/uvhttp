@@ -951,6 +951,20 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
                 ip_len = strlen(forwarded_for);
             }
 
+            /* The list is OWS-delimited around its commas, so trim both
+             * ends before the length check: untrimmed, a padded address
+             * keeps its spaces in the returned IP, and spaces count
+             * against the buffer limit. */
+            while (ip_len > 0 &&
+                   (forwarded_for[0] == ' ' || forwarded_for[0] == '\t')) {
+                forwarded_for++;
+                ip_len--;
+            }
+            while (ip_len > 0 && (forwarded_for[ip_len - 1] == ' ' ||
+                                  forwarded_for[ip_len - 1] == '\t')) {
+                ip_len--;
+            }
+
             if (ip_len >= sizeof(client_ip)) {
                 ip_len = sizeof(client_ip) - 1;
             }
