@@ -195,6 +195,19 @@ static int handler_delete(uvhttp_request_t* request,
     return 0;
 }
 
+/* Echoes the parsed method number so a test can assert the llhttp ->
+ * uvhttp_method_t mapping for methods no route helper covers. */
+static int handler_echo_method(uvhttp_request_t* request,
+                               uvhttp_response_t* response) {
+    char body[16];
+    snprintf(body, sizeof(body), "%d", (int)request->method);
+    uvhttp_response_set_status(response, 200);
+    uvhttp_response_set_header(response, "Content-Type", "text/plain");
+    uvhttp_response_set_body(response, body, strlen(body));
+    uvhttp_response_send(response);
+    return 0;
+}
+
 static int handler_head(uvhttp_request_t* request,
                         uvhttp_response_t* response) {
     (void)request;
@@ -552,6 +565,37 @@ TEST_F(E2EAutomatedTest, OptionsRequest) {
                           "OPTIONS", server_->url("/options-test"), code);
     EXPECT_EQ(code, "200");
     (void)body;
+}
+
+/* PATCH is the one method whose llhttp code (28) and uvhttp code (7) both
+ * exist but differ: a direct cast would have produced some other method, so
+ * the switch mapping is what makes routing by method work. */
+TEST_F(E2EAutomatedTest, PatchRequestMapsToUvhttpPatch) {
+    server_->add_route("/patch-test", handler_echo_method);
+    server_->set_router();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+    ASSERT_TRUE(wait_for_server(server_->url("/patch-test")));
+
+    std::string code,
+        body = curl_body_and_code("PATCH", server_->url("/patch-test"), code);
+    EXPECT_EQ(code, "200");
+    EXPECT_EQ(body, std::to_string((int)UVHTTP_PATCH));
+}
+
+/* A method with no uvhttp slot (TRACE) maps to UVHTTP_ANY, which still
+ * reaches a route registered without a method. */
+TEST_F(E2EAutomatedTest, TraceMethodMapsToAny) {
+    server_->add_route("/trace-test", handler_echo_method);
+    server_->set_router();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+    ASSERT_TRUE(wait_for_server(server_->url("/trace-test")));
+
+    std::string code,
+        body = curl_body_and_code("TRACE", server_->url("/trace-test"), code);
+    EXPECT_EQ(code, "200");
+    EXPECT_EQ(body, std::to_string((int)UVHTTP_ANY));
 }
 
 /* ===================================================================
