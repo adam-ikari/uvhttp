@@ -325,7 +325,20 @@ TEST_F(RouterBoostCoverageTest, AddStaticRoute_ReplacesExistingPrefix) {
     // Replace with new prefix - covers the uvhttp_free(router->static_prefix) path
     EXPECT_EQ(uvhttp_router_add_static_route(router, "/new/", &ctx2), UVHTTP_OK);
     EXPECT_STREQ(router->static_prefix, "/new/");
-    EXPECT_EQ(router->static_context, &ctx2);
+
+    /* Replacing the prefix frees the old one and the new one is still served:
+     * the lookup compares against whatever is stored now. */
+    int ctx3 = 3;
+    ASSERT_EQ(uvhttp_router_add_static_route(router, "/newer/", &ctx3),
+              UVHTTP_OK);
+    EXPECT_STREQ(router->static_prefix, "/newer/");
+    uvhttp_request_handler_t newer =
+        uvhttp_router_find_handler(router, "/newer/file.txt", "GET");
+    EXPECT_NE(newer, nullptr) << "new prefix no longer matches";
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/new/file.txt", "GET"),
+              nullptr)
+        << "old prefix still matches after being replaced";
+    EXPECT_EQ(router->static_context, &ctx3);
 }
 
 TEST_F(RouterBoostCoverageTest, AddFallbackRoute_NullRouter) {
