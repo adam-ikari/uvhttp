@@ -1006,6 +1006,32 @@ TEST_F(RouterBoostCoverageTest, EmptySegmentsDoNotMatch) {
     EXPECT_STREQ(match.params[0].value, "7");
 }
 
+TEST_F(RouterBoostCoverageTest, DuplicateShapeDifferentParamNameRejected) {
+    // "/u/:id" and "/u/:name" match exactly the same requests. Accepting both
+    // made the selected handler depend on hash/registration order.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/u/:id", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_add_route_method(router, "/u/:name", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_ERROR_ALREADY_EXISTS);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/u/7", "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].name, "id");
+
+    // a different method stays allowed and keeps its own parameter name
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/u/:name", UVHTTP_POST,
+                                             dummy_handler2),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_match(router, "/u/7", "POST", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler2);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].name, "name");
+}
+
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {
     uvhttp_router_add_route_method(router, "/", UVHTTP_GET, dummy_handler);
 

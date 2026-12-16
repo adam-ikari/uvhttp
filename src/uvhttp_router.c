@@ -161,6 +161,14 @@ static uint32_t find_or_create_child(uvhttp_router_t* router,
         if (child->is_param != is_param) {
             continue;
         }
+        // Same shape (param vs param) with the same method is the same route:
+        // report the existing node so the caller returns ALREADY_EXISTS
+        // instead of registering an ambiguous twin whose winner depends on
+        // traversal order.
+        if (is_param && is_final && child->handler &&
+            child->method == method) {
+            return child_index;
+        }
         if (strncmp(child->segment_data, segment, child->segment_len) != 0 ||
             strlen(segment) != child->segment_len) {
             continue;
@@ -496,6 +504,7 @@ uvhttp_error_t uvhttp_router_add_route_method(
         path_copy[sizeof(path_copy) - 1] = '\0';
 
         char* token = strtok(path_copy, "/");
+        const char* final_param_name = NULL;
         while (token) {
             char* next_token = strtok(NULL, "/");
             int is_param = (token[0] == ':');
@@ -510,7 +519,14 @@ uvhttp_error_t uvhttp_router_add_route_method(
                 return UVHTTP_ERROR_OUT_OF_MEMORY;
             }
             if (is_param) {
-                set_param_name(&router->node_pool[child_index], token);
+                // the final node may be an existing route (ALREADY_EXISTS):
+                // set its param name only after that check, or the rejected
+                // registration would rename the live route's parameter
+                if (next_token == NULL) {
+                    final_param_name = token;
+                } else {
+                    set_param_name(&router->node_pool[child_index], token);
+                }
             }
             current_index = child_index;
 
@@ -521,6 +537,9 @@ uvhttp_error_t uvhttp_router_add_route_method(
         uvhttp_route_node_t* current = &router->node_pool[current_index];
         if (current->handler && current->method == method) {
             return UVHTTP_ERROR_ALREADY_EXISTS;
+        }
+        if (final_param_name) {
+            set_param_name(current, final_param_name);
         }
         current->method = method;
         current->handler = handler;

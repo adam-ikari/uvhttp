@@ -227,6 +227,39 @@ static uint32_t find_slot(hash_table_t* table, const char* path,
     }
 }
 
+/* Same matching set: every segment is identical, or both are parameters at
+ * the same position (parameter names may differ). "/u/:id" and "/u/:name"
+ * match exactly the same requests. */
+static int same_route_shape(const char* a, const char* b) {
+    while (1) {
+        const char* a_end = strchr(a, '/');
+        if (!a_end) {
+            a_end = a + strlen(a);
+        }
+        const char* b_end = strchr(b, '/');
+        if (!b_end) {
+            b_end = b + strlen(b);
+        }
+
+        size_t a_len = (size_t)(a_end - a);
+        size_t b_len = (size_t)(b_end - b);
+        int a_param = (a_len > 0 && a[0] == ':');
+        int b_param = (b_len > 0 && b[0] == ':');
+        if (a_param != b_param) {
+            return 0;
+        }
+        if (!a_param && (a_len != b_len || strncmp(a, b, a_len) != 0)) {
+            return 0;
+        }
+
+        if (*a_end == '\0' || *b_end == '\0') {
+            return *a_end == '\0' && *b_end == '\0';
+        }
+        a = a_end + 1;
+        b = b_end + 1;
+    }
+}
+
 /* Add to hash table */
 static uvhttp_error_t add_to_hash_table(cache_optimized_router_t* cr,
                                         const char* path,
@@ -253,6 +286,18 @@ static uvhttp_error_t add_to_hash_table(cache_optimized_router_t* cr,
             if (err != UVHTTP_OK) {
                 return err;
             }
+        }
+    }
+
+    /* Reject a second route with the same shape and method: the winner would
+     * otherwise depend on hash-table order ("/u/:id" vs "/u/:name"). */
+    for (uint32_t i = 0; i < table->size; i++) {
+        hash_entry_t* existing = &table->entries[i];
+        if (existing->path[0] == '\0' || existing->method != method) {
+            continue;
+        }
+        if (same_route_shape(existing->path, path)) {
+            return UVHTTP_ERROR_ALREADY_EXISTS;
         }
     }
 
