@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T07:43:48"
+updated: "2026-12-16T08:03:50"
 ---
 
 <!-- compiled_truth -->
@@ -177,4 +177,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: 新增用例：lifecycle on_close 在重复 close 后恰好触发一次，user_data 一致。149/149"
   source: "2026-12-16 Quadra 任务 / lifecycle"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T08:03:50
+  kind: evidence
+  summary: "2026-12-16: 钉住重复路由注册返回 ALREADY_EXISTS（非静默覆盖）。149/149"
+  source: "2026-12-16 Quadra 任务 / router dup"
   affects: [api-atomicity-audit]
