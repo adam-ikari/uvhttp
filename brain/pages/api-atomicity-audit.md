@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T08:42:23"
+updated: "2026-12-16T08:50:59"
 ---
 
 <!-- compiled_truth -->
@@ -201,4 +201,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: 413 用例增加断言：Connection: close 且 socket 最终 EOF。149/149"
   source: "2026-12-16 Quadra 任务 / 413 close"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T08:50:59
+  kind: evidence
+  summary: "2026-12-16: 静态前缀替换后旧前缀不再命中，新前缀生效（test_router_boost_coverage）。149/149"
+  source: "2026-12-16 Quadra 任务 / static prefix"
   affects: [api-atomicity-audit]
