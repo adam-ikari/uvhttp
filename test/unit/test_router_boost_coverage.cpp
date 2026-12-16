@@ -883,6 +883,32 @@ TEST_F(RouterBoostCoverageTest, TrieMode_StaticSegmentBeatsParamRegardlessOfOrde
     EXPECT_STREQ(match.params[0].value, "bar");
 }
 
+TEST_F(RouterBoostCoverageTest, MatchFailureDoesNotLeakPreviousResult) {
+    // uvhttp_router_match writes through an output struct. A failed match must
+    // not leave the previous call's handler/params visible: a caller that
+    // inspects match.handler instead of the error code would dispatch to the
+    // wrong route (e.g. a POST to a GET handler).
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/ok/:id", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/ok/7", "GET", &match), UVHTTP_OK);
+    ASSERT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+
+    EXPECT_EQ(uvhttp_router_match(router, "/missing", "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(match.handler, nullptr);
+    EXPECT_EQ(match.param_count, 0u);
+
+    ASSERT_EQ(uvhttp_router_match(router, "/ok/7", "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_match(router, "/ok/7", "POST", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(match.handler, nullptr);
+    EXPECT_EQ(match.param_count, 0u);
+}
+
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {
     uvhttp_router_add_route_method(router, "/", UVHTTP_GET, dummy_handler);
 

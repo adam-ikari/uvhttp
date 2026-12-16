@@ -643,6 +643,10 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* output struct is write-only: clear it so a failed match cannot leak a
+     * previous call's handler/params (mirrors the trie implementation) */
+    memset(match, 0, sizeof(*match));
+
     cache_optimized_router_t* cr = (cache_optimized_router_t*)router;
     uvhttp_method_t method_enum = fast_method_parse(method);
 
