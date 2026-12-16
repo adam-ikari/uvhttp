@@ -165,6 +165,40 @@ TEST(UvhttpStaticApiTest, GetMimeTypeZeroBufferSize) {
     EXPECT_NE(result, UVHTTP_OK);
 }
 
+/* The extension lookup is case-insensitive and the mapping is exact, not a
+ * prefix: ".HTML" is html, ".tar.gz" is gzip (last dot wins), and an unknown
+ * extension falls back to application/octet-stream. */
+TEST(UvhttpStaticApiTest, GetMimeTypeExactValuesAndCase) {
+    char mime_type[256];
+
+    ASSERT_EQ(uvhttp_static_get_mime_type("INDEX.HTML", mime_type,
+                                          sizeof(mime_type)),
+              UVHTTP_OK);
+    EXPECT_STREQ(mime_type, "text/html");
+
+    ASSERT_EQ(uvhttp_static_get_mime_type("archive.tar.gz", mime_type,
+                                          sizeof(mime_type)),
+              UVHTTP_OK);
+    EXPECT_STREQ(mime_type, "application/gzip");
+
+    ASSERT_EQ(uvhttp_static_get_mime_type("a.json", mime_type,
+                                          sizeof(mime_type)),
+              UVHTTP_OK);
+    EXPECT_STREQ(mime_type, "application/json");
+
+    /* .jsonx is not .json */
+    ASSERT_EQ(uvhttp_static_get_mime_type("a.jsonx", mime_type,
+                                          sizeof(mime_type)),
+              UVHTTP_OK);
+    EXPECT_STREQ(mime_type, "application/octet-stream");
+
+    /* no extension at all */
+    ASSERT_EQ(uvhttp_static_get_mime_type("Makefile", mime_type,
+                                          sizeof(mime_type)),
+              UVHTTP_OK);
+    EXPECT_STREQ(mime_type, "application/octet-stream");
+}
+
 TEST(UvhttpStaticApiTest, GetMimeTypeHtmlFile) {
     char mime_type[256];
     uvhttp_result_t result =
