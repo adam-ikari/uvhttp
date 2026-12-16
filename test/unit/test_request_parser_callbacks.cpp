@@ -1024,3 +1024,19 @@ TEST_F(ParserCallbackTest, PipelinedSecondRequestPausesAndDisablesKeepAlive) {
     EXPECT_EQ(conn->response->keepalive, 0);
 }
 
+
+// ============================================================================
+// Header value split across parser feeds: continuation must append to the
+// same header, not create a second one (parsing_header_field == 2).
+// ============================================================================
+TEST_F(ParserCallbackTest, HeaderValueSplitAcrossFeedsAppends) {
+    const char *first = "GET / HTTP/1.1\r\nHost: exam";
+    const char *second = "ple.com\r\n\r\n";
+    EXPECT_EQ(ExecuteN(first, strlen(first)), 0);
+    EXPECT_EQ(ExecuteN(second, strlen(second)), 0);
+
+    EXPECT_EQ(conn->request->header_count, (size_t)1)
+        << "a split value must not become two headers";
+    EXPECT_STREQ(uvhttp_request_get_header(conn->request, "Host"),
+                 "example.com");
+}
