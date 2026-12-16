@@ -617,6 +617,27 @@ TEST_F(RequestBoostTest, GetQueryParam_LongValue) {
     EXPECT_EQ(strlen(val), fill_len);
 }
 
+/* ========== Header count limit: add_header stops at MAX_HEADERS ========== */
+
+/* The capacity doubles from the inline array up to MAX_HEADERS
+ * (uvhttp_request.c), so the last header that fits is MAX_HEADERS - 1 and
+ * the next one must be refused with BUFFER_TOO_SMALL, not silently dropped
+ * or written past the end. */
+TEST_F(RequestBoostTest, AddHeaderRefusesBeyondMaxHeaders) {
+    char name[32];
+    for (size_t i = 0; i < MAX_HEADERS; i++) {
+        snprintf(name, sizeof(name), "X-Limit-%zu", i);
+        ASSERT_EQ(uvhttp_request_add_header(req, name, "v"), UVHTTP_OK)
+            << "header " << i;
+    }
+    EXPECT_EQ(req->header_count, MAX_HEADERS);
+    EXPECT_EQ(uvhttp_request_add_header(req, "X-Overflow", "v"),
+              UVHTTP_ERROR_BUFFER_TOO_SMALL);
+    EXPECT_EQ(req->header_count, MAX_HEADERS);
+    /* Existing headers are intact after the refusal. */
+    EXPECT_STREQ(uvhttp_request_get_header(req, "X-Limit-0"), "v");
+}
+
 /* ========== X-Forwarded-For is only read when the proxy is trusted ========== */
 
 /* These wire the request to a real connection so that
