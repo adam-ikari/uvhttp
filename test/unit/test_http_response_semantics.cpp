@@ -295,6 +295,23 @@ TEST_F(HttpResponseSemanticsTest, Http10KeepAliveTokenStaysOpen) {
     EXPECT_FALSE(resp.closed);
 }
 
+/* HEAD 在 1.0 上：默认关闭且不发送 body。两条规则各自都有用例，但重叠处
+ * 没有：body 抑制走 head_request，Connection 走版本判定，若其中一条在
+ * HEAD 上被跳过，只有组合请求能看出来。 */
+TEST_F(HttpResponseSemanticsTest, HeadOnHttp10DeclaresLengthSendsNoBodyAndClosesConnection) {
+    RawResponse resp;
+    ASSERT_TRUE(Exchange(loop_, port_,
+                         "HEAD /echo HTTP/1.0\r\nHost: localhost\r\n\r\n",
+                         /*expect_body=*/false, &resp));
+    EXPECT_EQ(resp.declared_length, strlen(kBody));
+    EXPECT_TRUE(resp.body.empty())
+        << "HEAD response leaked " << resp.body.size() << " body bytes";
+    EXPECT_NE(resp.headers.find("Connection: close"), std::string::npos);
+    /* Not asserting resp.closed: the HEAD branch of Exchange() does not track
+     * EOF (it only reads body bytes), so it cannot tell a closed socket from
+     * an idle one. The header above is what the server promises. */
+}
+
 TEST_F(HttpResponseSemanticsTest, AtomicRespondSendsStatusTypeAndBody) {
     RawResponse resp;
     ASSERT_TRUE(Exchange(loop_, port_,
