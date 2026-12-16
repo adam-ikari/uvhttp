@@ -383,6 +383,37 @@ TEST(UvhttpStaticApiTest, ResolveSafePathPathTraversalAttack) {
     EXPECT_EQ(result, 0);
 }
 
+/* 前缀比较的边界：根目录 /tmp/rootdir 的兄弟目录 /tmp/rootdir-evil 共享
+ * 同一字符串前缀。只做 strncmp 会把它的文件当成根目录内的文件放行；
+ * 必须有「下一字符是 / 或结束」的检查。 */
+TEST(UvhttpStaticApiTest, ResolveSafePathRejectsSiblingSharingRootPrefix) {
+    char root[] = "/tmp/uvhttp_prefix_root_XXXXXX";
+    ASSERT_NE(mkdtemp(root), nullptr);
+    char sibling[PATH_MAX];
+    snprintf(sibling, sizeof(sibling), "%s-evil", root);
+    ASSERT_EQ(mkdir(sibling, 0700), 0);
+    char inside[PATH_MAX];
+    snprintf(inside, sizeof(inside), "%s/secret.txt", sibling);
+    FILE* fh = fopen(inside, "w");
+    ASSERT_NE(fh, nullptr);
+    fputs("x", fh);
+    fclose(fh);
+
+    /* file_path 相对根目录走一层再进入兄弟目录 */
+    const char* root_base = strrchr(root, '/') + 1;
+    char file_path[PATH_MAX];
+    snprintf(file_path, sizeof(file_path), "/../%s-evil/secret.txt", root_base);
+
+    char resolved_path[PATH_MAX];
+    int result = uvhttp_static_resolve_safe_path(root, file_path, resolved_path,
+                                                 sizeof(resolved_path));
+
+    unlink(inside);
+    rmdir(sibling);
+    rmdir(root);
+    EXPECT_EQ(result, 0) << "sibling directory accepted: " << resolved_path;
+}
+
 TEST(UvhttpStaticApiTest, ResolveSafePathValidPath) {
     char resolved_path[512];
     int result = uvhttp_static_resolve_safe_path(".", "test.txt", resolved_path,
@@ -533,7 +564,6 @@ TEST(UvhttpStaticApiTest, CleanupExpiredCacheValidContext) {
     uvhttp_static_free(ctx);
 }
 
-#endif /* UVHTTP_FEATURE_STATIC_FILES */
 /* ========== 目录列表超出响应体上限 ========== */
 
 /* 2000 个 ~235 字节的文件名让列表超过 UVHTTP_MAX_BODY_SIZE（1MB）。
@@ -585,3 +615,4 @@ TEST(UvhttpStaticApiTest, DirectoryListingOverBodyLimitReportsError) {
     snprintf(cmd, sizeof(cmd), "rm -rf %s", dir_template);
     ASSERT_EQ(system(cmd), 0);
 }
+#endif /* UVHTTP_FEATURE_STATIC_FILES */
