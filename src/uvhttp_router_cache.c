@@ -583,6 +583,18 @@ uvhttp_error_t uvhttp_router_add_route_method(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* a route with more param segments than MAX_PARAMS could never report
+     * them all in uvhttp_route_match_t::params - reject it up front */
+    size_t param_segments = 0;
+    for (const char* p = path; *p; p++) {
+        if (*p == ':' && (p == path || p[-1] == '/')) {
+            param_segments++;
+        }
+    }
+    if (param_segments > MAX_PARAMS) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
     cache_optimized_router_t* cr = (cache_optimized_router_t*)router;
 
     /* Add to hash table */

@@ -927,6 +927,36 @@ TEST_F(RouterBoostCoverageTest, ColonInsideSegmentIsLiteral) {
     EXPECT_EQ(match.param_count, 0u);
 }
 
+TEST_F(RouterBoostCoverageTest, TooManyParamsRejected) {
+    // MAX_PARAMS is the fixed size of uvhttp_route_match_t::params. A route
+    // with more param segments could never report them all, so registration
+    // must fail instead of silently truncating (hash table) or never matching
+    // (trie).
+    char over[512] = "";
+    for (int i = 0; i <= MAX_PARAMS; i++) {
+        snprintf(over + strlen(over), sizeof(over) - strlen(over), "/:p%d", i);
+    }
+    EXPECT_EQ(uvhttp_router_add_route_method(router, over, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    // exactly MAX_PARAMS is still accepted and fully extractable
+    char max[512] = "";
+    char path[512] = "";
+    for (int i = 0; i < MAX_PARAMS; i++) {
+        snprintf(max + strlen(max), sizeof(max) - strlen(max), "/:p%d", i);
+        snprintf(path + strlen(path), sizeof(path) - strlen(path), "/v%d", i);
+    }
+    ASSERT_EQ(uvhttp_router_add_route_method(router, max, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path, "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    EXPECT_EQ(match.param_count, (size_t)MAX_PARAMS);
+}
+
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {
     uvhttp_router_add_route_method(router, "/", UVHTTP_GET, dummy_handler);
 
