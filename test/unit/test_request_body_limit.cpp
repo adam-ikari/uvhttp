@@ -130,9 +130,31 @@ TEST_F(RequestBodyLimitTest, OversizedBodyGets413) {
         }
         raw.append(buf, (size_t)n);
     }
-    close(fd);
 
     EXPECT_NE(raw.find("413"), std::string::npos)
         << "no 413 status in response: [" << raw.substr(0, 80) << "]";
     EXPECT_EQ(HandlerCalls, 0) << "handler ran for a rejected body";
+
+    /* A rejected oversized body ends the connection: the response says so and
+     * the server closes the socket after it. Continuing to read a body it
+     * refused would spend the work twice and leave the parser mid-body. */
+    EXPECT_NE(raw.find("Connection: close"), std::string::npos) << raw;
+
+    char drain[256];
+    bool closed = false;
+    for (int i = 0; i < 100 && !closed; ++i) {
+        Pump();
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        if (poll(&pfd, 1, 10) <= 0) {
+            continue;
+        }
+        ssize_t n = recv(fd, drain, sizeof(drain), 0);
+        if (n == 0) {
+            closed = true;
+        }
+    }
+    EXPECT_TRUE(closed) << "server kept the socket open after a rejected body";
+    close(fd);
 }
