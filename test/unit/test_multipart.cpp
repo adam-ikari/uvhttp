@@ -236,3 +236,80 @@ TEST(MultipartTest, CallbackAbortStopsParsing) {
     EXPECT_FALSE(g_error.empty());
     uvhttp_multipart_cleanup(&parser);
 }
+
+/* Boundary validation at init: empty, over-long, and control characters are
+ * rejected before any byte is parsed (the delimiter is built from it). */
+TEST(MultipartTest, RejectsInvalidBoundaries) {
+    uvhttp_multipart_parser_t parser;
+    EXPECT_EQ(uvhttp_multipart_init(
+                  &parser, "multipart/form-data; boundary=", &kCallbacks, nullptr),
+              UVHTTP_ERROR_INVALID_PARAM)
+        << "empty boundary";
+    EXPECT_EQ(uvhttp_multipart_init(
+                  &parser, "multipart/form-data; boundary=\"\"", &kCallbacks,
+                  nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    std::string too_long = "multipart/form-data; boundary=";
+    too_long.append(UVHTTP_MULTIPART_BOUNDARY_MAX + 1, 'a');
+    EXPECT_EQ(uvhttp_multipart_init(&parser, too_long.c_str(), &kCallbacks,
+                                    nullptr),
+              UVHTTP_ERROR_INVALID_PARAM)
+        << "boundary longer than UVHTTP_MULTIPART_BOUNDARY_MAX";
+
+    std::string max_ok = "multipart/form-data; boundary=";
+    max_ok.append(UVHTTP_MULTIPART_BOUNDARY_MAX, 'a');
+    EXPECT_EQ(uvhttp_multipart_init(&parser, max_ok.c_str(), &kCallbacks,
+                                    nullptr),
+              UVHTTP_OK)
+        << "exactly the maximum length is legal";
+    uvhttp_multipart_cleanup(&parser);
+
+    EXPECT_EQ(uvhttp_multipart_init(
+                  &parser, "multipart/form-data; boundary=ab\tc", &kCallbacks,
+                  nullptr),
+              UVHTTP_ERROR_INVALID_PARAM)
+        << "control character in boundary";
+}
+
+/* A boundary that is a prefix of a data line is not a delimiter: the parser
+ * must require the full delimiter, not just its first bytes. Per RFC 2046 the
+ * line after a delimiter is either a part header block or "--" (close), so
+ * the prefix line is malformed and the parse fails instead of silently
+ * splitting the part. */
+TEST(MultipartTest, BoundaryPrefixInDataIsNotADelimiter) {
+    std::string prefix(kBoundary);
+    prefix += "EXTRA";
+    std::string body;
+    body += "--";
+    body += kBoundary;
+    body += "\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\n";
+    body += "line\r\n--";
+    body += prefix;
+    body += "\r\ntail";
+    body += "\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    int rc = 0;
+    for (size_t off = 0; off < body.size() && rc == 0; off += 7) {
+        size_t n = body.size() - off < 7 ? body.size() - off : 7;
+        rc = uvhttp_multipart_feed(&parser, body.data() + off, n);
+    }
+    EXPECT_NE(rc, 0) << "a boundary prefix followed by a header line is not a "
+                       "valid delimiter line";
+    EXPECT_EQ(g_error, std::string("malformed boundary line"));
+    /* Whatever the part data captured, it must not have been split into a
+     * second part by the prefix. */
+    EXPECT_LE(g_parts.size(), 1u);
+    if (!g_parts.empty()) {
+        EXPECT_EQ(g_parts[0].data.find(prefix), std::string::npos)
+            << "prefix must not have been consumed as the delimiter";
+    }
+    uvhttp_multipart_cleanup(&parser);
+}
