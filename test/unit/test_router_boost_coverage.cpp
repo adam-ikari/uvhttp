@@ -909,6 +909,24 @@ TEST_F(RouterBoostCoverageTest, MatchFailureDoesNotLeakPreviousResult) {
     EXPECT_EQ(match.param_count, 0u);
 }
 
+TEST_F(RouterBoostCoverageTest, ColonInsideSegmentIsLiteral) {
+    // Only a segment-leading ':' starts a parameter. "/api/v1:batch" is a
+    // literal path, so "/api/v1XYZ" must not match it and the literal colon
+    // must not be reported as a parameter.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/api/v1:batch",
+                                             UVHTTP_GET, dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(router, "/api/v1XYZ", "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+
+    ASSERT_EQ(uvhttp_router_match(router, "/api/v1:batch", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    EXPECT_EQ(match.param_count, 0u);
+}
+
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {
     uvhttp_router_add_route_method(router, "/", UVHTTP_GET, dummy_handler);
 

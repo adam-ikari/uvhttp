@@ -286,6 +286,14 @@ static uvhttp_error_t add_to_hash_table(cache_optimized_router_t* cr,
 }
 
 /* Find in hash table */
+/* A ':' starts a parameter only at the beginning of a path segment; a colon
+ * inside a segment ("/api/v1:batch") is literal text. The trie implementation
+ * splits on '/' and only treats a segment-leading ':' as a parameter, so the
+ * template matcher must agree or it produces false-positive matches. */
+static int is_param_marker(const char* template_path, const char* p) {
+    return *p == ':' && (p == template_path || p[-1] == '/');
+}
+
 /* Find handler and optionally return matched route path.
  * route_path_out (may be NULL): if non-NULL and a param route matched,
  *   set to the entry's path (e.g. "/items/:item_id").
@@ -330,7 +338,7 @@ static uvhttp_request_handler_t find_in_hash_table_ex(
         const char* pp = path;
         int matched = 1;
         while (*rp && *pp) {
-            if (*rp == ':') {
+            if (is_param_marker(entry->path, rp)) {
                 while (*rp && *rp != '/')
                     rp++;
                 while (*pp && *pp != '/')
@@ -682,7 +690,7 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
         const char* rp = route_path;
         const char* pp = path;
         while (*rp && *pp && match->param_count < MAX_PARAMS) {
-            if (*rp == ':') {
+            if (is_param_marker(route_path, rp)) {
                 /* Extract param name from route template */
                 const char* name_start = rp + 1;
                 const char* name_end = name_start;
