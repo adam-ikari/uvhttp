@@ -279,10 +279,10 @@ TEST_F(RouterExtraTest, ParsePathParams_BasicPath) {
     uvhttp_param_t params[4];
     size_t count = 4;
     uvhttp_error_t err = uvhttp_parse_path_params("/users/42", params, &count);
-    // Path /users/42 has segments [users, 42] - no params unless format has ':'
-    // parse_path_params extracts :param segments from the path template
-    // For a path without ':', it should return 0 params or handle gracefully
-    (void)err;
+    // Path /users/42 has segments [users, 42]; params come from ":name:value"
+    // template segments, so there are none and count is reset to 0.
+    ASSERT_EQ(err, UVHTTP_OK);
+    EXPECT_EQ(count, 0u);
 }
 
 /* ========== trie with multiple paths ========== */

@@ -1,4 +1,4 @@
-/* UVHTTP 路由器模块完整覆盖率测试 */
+/* Full coverage tests for the UVHTTP router module */
 
 #include <gtest/gtest.h>
 #include <string.h>
@@ -122,19 +122,29 @@ TEST(UvhttpRouterFullCoverageTest, RouterMatch) {
 }
 
 TEST(UvhttpRouterFullCoverageTest, RouterNullParams) {
-    uvhttp_router_find_handler(NULL, "/api", "GET");
-    uvhttp_router_find_handler(NULL, NULL, "GET");
-    uvhttp_router_find_handler(NULL, "/api", NULL);
-    
-    uvhttp_router_add_route(NULL, "/api", NULL);
-    uvhttp_router_add_route(NULL, NULL, NULL);
-    
-    uvhttp_router_add_route_method(NULL, "/api", UVHTTP_GET, NULL);
-    uvhttp_router_add_route_method(NULL, NULL, UVHTTP_GET, NULL);
-    
-    uvhttp_router_match(NULL, "/api", "GET", NULL);
-    uvhttp_router_match(NULL, NULL, "GET", NULL);
-    uvhttp_router_match(NULL, "/api", NULL, NULL);
+    EXPECT_EQ(uvhttp_router_find_handler(NULL, "/api", "GET"), nullptr);
+    EXPECT_EQ(uvhttp_router_find_handler(NULL, NULL, "GET"), nullptr);
+    EXPECT_EQ(uvhttp_router_find_handler(NULL, "/api", NULL), nullptr);
+
+    EXPECT_EQ(uvhttp_router_add_route(NULL, "/api", NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_add_route(NULL, NULL, NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    EXPECT_EQ(uvhttp_router_add_route_method(NULL, "/api", UVHTTP_GET, NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_add_route_method(NULL, NULL, UVHTTP_GET, NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(NULL, "/api", "GET", &match),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_match(NULL, NULL, "GET", &match),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_match(NULL, "/api", NULL, &match),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_match(NULL, "/api", "GET", NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
 }
 
 TEST(UvhttpRouterFullCoverageTest, RouterMultipleCycles) {

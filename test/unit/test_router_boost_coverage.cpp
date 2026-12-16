@@ -2114,13 +2114,15 @@ TEST_F(RouterBoostCoverageTest, AddRouteMethod_TooLongPath) {
 
 TEST_F(RouterBoostCoverageTest, FreeWithStaticPrefixAndFallback) {
     int ctx = 42;
-    uvhttp_router_add_static_route(router, "/static/", &ctx);
-    uvhttp_router_add_fallback_route(router, &ctx);
-    uvhttp_router_add_route(router, "/api/test", dummy_handler);
+    ASSERT_EQ(uvhttp_router_add_static_route(router, "/static/", &ctx),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_fallback_route(router, &ctx), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(router, "/api/test", dummy_handler),
+              UVHTTP_OK);
 
     // TearDown will call uvhttp_router_free which should clean up
     // static_prefix, array_routes, node_pool, and fallback_context
-    // without crashing
+    // without crashing (ASan verifies the frees).
     SUCCEED();
 }
 

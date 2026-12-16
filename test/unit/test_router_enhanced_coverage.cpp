@@ -16,7 +16,7 @@ TEST(UvhttpRouterEnhancedCoverageTest, RouterNewNull) {
 }
 
 TEST(UvhttpRouterEnhancedCoverageTest, RouterFreeNull) {
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_router_free(NULL);
 }
 
@@ -35,13 +35,13 @@ TEST(UvhttpRouterEnhancedCoverageTest, MethodFromStringCaseInsensitive) {
 }
 
 TEST(UvhttpRouterEnhancedCoverageTest, MethodFromStringSpecialCases) {
-    /* 测试 NULL */
+    /* Test NULL */
     EXPECT_EQ(uvhttp_method_from_string(NULL), UVHTTP_ANY);
 
     /* 测试空字符串 */
     EXPECT_EQ(uvhttp_method_from_string(""), UVHTTP_ANY);
 
-    /* 测试无效方法 */
+    /* Test an invalid method */
     EXPECT_EQ(uvhttp_method_from_string("INVALID"), UVHTTP_ANY);
     EXPECT_EQ(uvhttp_method_from_string("NOTAREALMETHOD"), UVHTTP_ANY);
 
@@ -110,7 +110,7 @@ TEST(UvhttpRouterEnhancedCoverageTest, AddRouteSpecialCharacters) {
     ASSERT_EQ(result, UVHTTP_OK);
     ASSERT_NE(router, nullptr);
 
-    /* 测试特殊字符路径 */
+    /* Test a path with special characters */
     uvhttp_router_add_route(router, "/api/v1/users", NULL);
     uvhttp_router_add_route(router, "/api/v1/posts", NULL);
     uvhttp_router_add_route(router, "/api/v2/users", NULL);
@@ -145,7 +145,7 @@ TEST(UvhttpRouterEnhancedCoverageTest, AddRouteMethodAllMethods) {
     ASSERT_EQ(result, UVHTTP_OK);
     ASSERT_NE(router, nullptr);
 
-    /* 测试所有 HTTP 方法 */
+    /* Test every HTTP method */
     uvhttp_router_add_route_method(router, "/api", UVHTTP_GET, NULL);
     uvhttp_router_add_route_method(router, "/api", UVHTTP_POST, NULL);
     uvhttp_router_add_route_method(router, "/api", UVHTTP_PUT, NULL);
@@ -337,7 +337,9 @@ TEST(UvhttpRouterEnhancedCoverageTest, ParsePathParamsEmptyPath) {
     uvhttp_param_t params[16];
     size_t param_count = 0;
     uvhttp_error_t result = uvhttp_parse_path_params("", params, &param_count);
-    /* 空路径可能返回 OK 或错误 */
+    /* 空路径没有段可解析：确定返回 OK + 0 个参数。 */
+    ASSERT_EQ(result, UVHTTP_OK);
+    EXPECT_EQ(param_count, 0u);
 }
 
 TEST(UvhttpRouterEnhancedCoverageTest, ParsePathParamsNoParams) {
@@ -354,25 +356,22 @@ TEST(UvhttpRouterEnhancedCoverageTest, ParsePathParamsNoParams) {
 TEST(UvhttpRouterEnhancedCoverageTest, ParsePathParamsSingleParam) {
     uvhttp_param_t params[16];
     size_t param_count = 0;
-    /* uvhttp_parse_path_params 只解析查询字符串参数，不解析路径参数 */
+    /* uvhttp_parse_path_params 解析的是模板段 ":name:value"，不解析 query
+     * string："/api/users?id=123" 没有以 ':' 开头的段，恒为 0 个参数。 */
     uvhttp_error_t result =
         uvhttp_parse_path_params("/api/users?id=123", params, &param_count);
-    /* 只验证函数不崩溃，不验证参数数量 */
-    if (result == UVHTTP_OK) {
-        /* 参数数量可能为 0，取决于实现 */
-    }
+    ASSERT_EQ(result, UVHTTP_OK);
+    EXPECT_EQ(param_count, 0u);
 }
 
 TEST(UvhttpRouterEnhancedCoverageTest, ParsePathParamsMultipleParams) {
     uvhttp_param_t params[16];
     size_t param_count = 0;
-    /* uvhttp_parse_path_params 只解析查询字符串参数，不解析路径参数 */
+    /* 同 ParsePathParamsSingleParam：query string 不产生参数。 */
     uvhttp_error_t result = uvhttp_parse_path_params(
         "/api/users?id=123&name=test", params, &param_count);
-    /* 只验证函数不崩溃，不验证参数数量 */
-    if (result == UVHTTP_OK) {
-        /* 参数数量可能为 0，取决于实现 */
-    }
+    ASSERT_EQ(result, UVHTTP_OK);
+    EXPECT_EQ(param_count, 0u);
 }
 
 TEST(UvhttpRouterEnhancedCoverageTest, ParsePathParamsTemplate) {
