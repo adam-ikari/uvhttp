@@ -1,4 +1,4 @@
-/* uvhttp_static.c API 覆盖率测试 - 测试所有公开 API 函数 */
+/* uvhttp_static.c API coverage tests - exercise every public API function */
 
 #if UVHTTP_FEATURE_STATIC_FILES
 
@@ -16,7 +16,7 @@
 #    include <sys/stat.h>
 #    include <unistd.h>
 
-/* ========== 测试 uvhttp_static_create ========== */
+/* ========== Test uvhttp_static_create ========== */
 
 TEST(UvhttpStaticApiTest, CreateNullConfig) {
     uvhttp_static_context_t* ctx = nullptr;
@@ -48,14 +48,14 @@ TEST(UvhttpStaticApiTest, CreateValidConfig) {
     uvhttp_static_free(ctx);
 }
 
-/* ========== 测试 uvhttp_static_free ========== */
+/* ========== Test uvhttp_static_free ========== */
 
 TEST(UvhttpStaticApiTest, FreeNullContext) {
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_static_free(nullptr);
 }
 
-/* ========== 测试 uvhttp_static_set_sendfile_config ========== */
+/* ========== Test uvhttp_static_set_sendfile_config ========== */
 
 TEST(UvhttpStaticApiTest, SetSendfileConfigNullContext) {
     uvhttp_error_t result =
@@ -99,7 +99,7 @@ TEST(UvhttpStaticApiTest, SetSendfileConfigZeroValues) {
     uvhttp_static_free(ctx);
 }
 
-/* ========== 测试 uvhttp_static_handle_request ========== */
+/* ========== Test uvhttp_static_handle_request ========== */
 
 TEST(UvhttpStaticApiTest, HandleRequestNullContext) {
     uvhttp_result_t result =
@@ -125,7 +125,7 @@ TEST(UvhttpStaticApiTest, HandleRequestNullRequest) {
     uvhttp_static_free(ctx);
 }
 
-/* ========== 测试 uvhttp_static_sendfile ========== */
+/* ========== Test uvhttp_static_sendfile ========== */
 
 TEST(UvhttpStaticApiTest, SendfileNullPath) {
     uvhttp_result_t result = uvhttp_static_sendfile(nullptr, nullptr);
@@ -143,7 +143,7 @@ TEST(UvhttpStaticApiTest, SendfileNonexistentFile) {
     EXPECT_NE(result, UVHTTP_OK);
 }
 
-/* ========== 测试 uvhttp_static_get_mime_type ========== */
+/* ========== Test uvhttp_static_get_mime_type ========== */
 
 TEST(UvhttpStaticApiTest, GetMimeTypeNullPath) {
     char mime_type[256];
@@ -237,10 +237,10 @@ TEST(UvhttpStaticApiTest, GetMimeTypeNoExtension) {
     EXPECT_NE(strlen(mime_type), (size_t)0);
 }
 
-/* ========== 测试 uvhttp_static_clear_cache ========== */
+/* ========== Test uvhttp_static_clear_cache ========== */
 
 TEST(UvhttpStaticApiTest, ClearCacheNullContext) {
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_static_clear_cache(nullptr);
 }
 
@@ -256,12 +256,12 @@ TEST(UvhttpStaticApiTest, ClearCacheValidContext) {
     uvhttp_error_t result = uvhttp_static_create(&config, &ctx);
 
     ASSERT_EQ(result, UVHTTP_OK);
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_static_clear_cache(ctx);
     uvhttp_static_free(ctx);
 }
 
-/* ========== 测试 uvhttp_static_prewarm_cache ========== */
+/* ========== Test uvhttp_static_prewarm_cache ========== */
 
 TEST(UvhttpStaticApiTest, PrewarmCacheNullContext) {
     uvhttp_result_t result = uvhttp_static_prewarm_cache(nullptr, "test.txt");
@@ -304,7 +304,7 @@ TEST(UvhttpStaticApiTest, PrewarmCacheNonexistentFile) {
     uvhttp_static_free(ctx);
 }
 
-/* ========== 测试 uvhttp_static_prewarm_directory ========== */
+/* ========== Test uvhttp_static_prewarm_directory ========== */
 
 TEST(UvhttpStaticApiTest, PrewarmDirectoryNullContext) {
     int result = uvhttp_static_prewarm_directory(nullptr, "test", 10);
@@ -348,7 +348,7 @@ TEST(UvhttpStaticApiTest, PrewarmDirectoryNonexistentDir) {
     uvhttp_static_free(ctx);
 }
 
-/* ========== 测试 uvhttp_static_resolve_safe_path ========== */
+/* ========== Test uvhttp_static_resolve_safe_path ========== */
 
 TEST(UvhttpStaticApiTest, ResolveSafePathNullRootDir) {
     char resolved_path[512];
@@ -383,9 +383,10 @@ TEST(UvhttpStaticApiTest, ResolveSafePathPathTraversalAttack) {
     EXPECT_EQ(result, 0);
 }
 
-/* 前缀比较的边界：根目录 /tmp/rootdir 的兄弟目录 /tmp/rootdir-evil 共享
- * 同一字符串前缀。只做 strncmp 会把它的文件当成根目录内的文件放行；
- * 必须有「下一字符是 / 或结束」的检查。 */
+/* Prefix-comparison edge case: the sibling /tmp/rootdir-evil of the root
+ * directory /tmp/rootdir shares the same string prefix. A bare strncmp
+ * would accept its files as being inside the root; there must be a
+ * check that the next character is '/' or the end of the string. */
 TEST(UvhttpStaticApiTest, ResolveSafePathRejectsSiblingSharingRootPrefix) {
     char root[] = "/tmp/uvhttp_prefix_root_XXXXXX";
     ASSERT_NE(mkdtemp(root), nullptr);
@@ -399,7 +400,7 @@ TEST(UvhttpStaticApiTest, ResolveSafePathRejectsSiblingSharingRootPrefix) {
     fputs("x", fh);
     fclose(fh);
 
-    /* file_path 相对根目录走一层再进入兄弟目录 */
+    /* file_path walks one level out of the root, into the sibling */
     const char* root_base = strrchr(root, '/') + 1;
     char file_path[PATH_MAX];
     snprintf(file_path, sizeof(file_path), "/../%s-evil/secret.txt", root_base);
@@ -418,11 +419,11 @@ TEST(UvhttpStaticApiTest, ResolveSafePathValidPath) {
     char resolved_path[512];
     int result = uvhttp_static_resolve_safe_path(".", "test.txt", resolved_path,
                                                  sizeof(resolved_path));
-    /* 结果取决于文件是否存在 */
+    /* The result depends on whether the file exists */
     EXPECT_GE(result, 0);
 }
 
-/* ========== 测试 uvhttp_static_generate_etag ========== */
+/* ========== Test uvhttp_static_generate_etag ========== */
 
 TEST(UvhttpStaticApiTest, GenerateEtagNullPath) {
     char etag[256];
@@ -453,7 +454,7 @@ TEST(UvhttpStaticApiTest, GenerateEtagValid) {
     EXPECT_NE(strlen(etag), (size_t)0);
 }
 
-/* ========== 测试 uvhttp_static_check_conditional_request ========== */
+/* ========== Test uvhttp_static_check_conditional_request ========== */
 
 TEST(UvhttpStaticApiTest, CheckConditionalRequestNullRequest) {
     int result = uvhttp_static_check_conditional_request(nullptr, "etag", 0);
@@ -465,7 +466,7 @@ TEST(UvhttpStaticApiTest, CheckConditionalRequestNullEtag) {
     EXPECT_EQ(result, 0);
 }
 
-/* ========== 测试 uvhttp_static_set_response_headers ========== */
+/* ========== Test uvhttp_static_set_response_headers ========== */
 
 TEST(UvhttpStaticApiTest, SetResponseHeadersNullResponse) {
     uvhttp_result_t result = uvhttp_static_set_response_headers(
@@ -479,13 +480,13 @@ TEST(UvhttpStaticApiTest, SetResponseHeadersNullPath) {
     EXPECT_NE(result, UVHTTP_OK);
 }
 
-/* ========== 测试 uvhttp_static_get_cache_stats ========== */
+/* ========== Test uvhttp_static_get_cache_stats ========== */
 
 TEST(UvhttpStaticApiTest, GetCacheStatsNullContext) {
     size_t total_memory;
     int entry_count, hit_count, miss_count, eviction_count;
 
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_static_get_cache_stats(nullptr, &total_memory, &entry_count,
                                   &hit_count, &miss_count, &eviction_count);
 }
@@ -505,14 +506,14 @@ TEST(UvhttpStaticApiTest, GetCacheStatsValidContext) {
     size_t total_memory;
     int entry_count, hit_count, miss_count, eviction_count;
 
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_static_get_cache_stats(ctx, &total_memory, &entry_count, &hit_count,
                                   &miss_count, &eviction_count);
 
     uvhttp_static_free(ctx);
 }
 
-/* ========== 测试 uvhttp_static_get_cache_hit_rate ========== */
+/* ========== Test uvhttp_static_get_cache_hit_rate ========== */
 
 TEST(UvhttpStaticApiTest, GetCacheHitRateNullContext) {
     double rate = uvhttp_static_get_cache_hit_rate(nullptr);
@@ -539,7 +540,7 @@ TEST(UvhttpStaticApiTest, GetCacheHitRateValidContext) {
     uvhttp_static_free(ctx);
 }
 
-/* ========== 测试 uvhttp_static_cleanup_expired_cache ========== */
+/* ========== Test uvhttp_static_cleanup_expired_cache ========== */
 
 TEST(UvhttpStaticApiTest, CleanupExpiredCacheNullContext) {
     int result = uvhttp_static_cleanup_expired_cache(nullptr);
@@ -564,13 +565,16 @@ TEST(UvhttpStaticApiTest, CleanupExpiredCacheValidContext) {
     uvhttp_static_free(ctx);
 }
 
-/* ========== 目录列表超出响应体上限 ========== */
+/* ========== Directory listing over the response body limit ========== */
 
-/* 2000 个 ~235 字节的文件名让列表超过 UVHTTP_MAX_BODY_SIZE（1MB）。
- * uvhttp_response_set_body 会拒绝它；以前错误被忽略，响应是
- * 200 + 空 body（响应头已声明 text/html，客户端只看到一个空页面）。
- * 这不是服务端故障：目录就是比这个服务器能列出的更大，所以按本文件
- * 其他不可服务路径的惯例回 404，而不是会误导人重试的 500。 */
+/* 2000 file names of ~235 bytes push the listing past
+ * UVHTTP_MAX_BODY_SIZE (1MB). uvhttp_response_set_body rejects it; the
+ * error used to be ignored, so the response was 200 + empty body (the
+ * headers already declared text/html, the client just saw an empty page).
+ * This is not a server fault: the directory is simply bigger than this
+ * server can list, so following this file's convention for other
+ * unservable paths it returns 404 rather than a 500 that would mislead
+ * people into retrying. */
 TEST(UvhttpStaticApiTest, DirectoryListingOverBodyLimitReportsError) {
     char dir_template[] = "/tmp/uvhttp_static_big_listing_XXXXXX";
     ASSERT_NE(mkdtemp(dir_template), nullptr);
@@ -608,7 +612,7 @@ TEST(UvhttpStaticApiTest, DirectoryListingOverBodyLimitReportsError) {
 
     uvhttp_result_t rc = uvhttp_static_handle_request(ctx, &request, &response);
     EXPECT_EQ(response.status_code, 404)
-        << "超出上限的列表不能以 200 + 空 body 发出";
+        << "an over-limit listing must not go out as 200 + empty body";
     EXPECT_EQ(rc, UVHTTP_ERROR_NOT_FOUND);
 
     uvhttp_response_cleanup(&response);

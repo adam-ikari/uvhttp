@@ -1,22 +1,25 @@
 /*
- * UVHTTP Content-Length + 压缩分帧一致性测试
+ * UVHTTP Content-Length + compression framing consistency tests
  *
- * 背景：uvhttp_response_prepare 压缩成功后改写 response->body_length 为
- * 压缩后长度，但 build_response_headers 的 has_content_length gate：
+ * Background: after a successful compression, uvhttp_response_prepare
+ * rewrites response->body_length to the compressed length, but the
+ * has_content_length gate in build_response_headers:
  *
  *     if (!has_content_length) {
  *         UVHTTP_SNAPPEND("Content-Length: %zu\r\n", response->body_length);
  *     }
  *
- * ——只在没有手动 Content-Length 时才用 body_length 生成。若调用方手动
- * 设了 Content-Length（静态文件/用户路径），它会被原样保留（声明原始长度），
- * 而实际发送的是压缩后的 body（更短）→ Content-Length 与实际不符 →
- * 客户端按声明的长度读取会卡住或读到后续连接数据（分帧错位，数据损坏级）。
+ * only generates it from body_length when no Content-Length was set
+ * manually. If the caller set Content-Length by hand (static files / user
+ * paths), it is kept verbatim (declaring the original length) while the
+ * actual body sent is the compressed one (shorter) -> Content-Length does
+ * not match reality -> a client reading the declared length either hangs or
+ * consumes data from the next response (framing desync, data corruption).
  *
- * 修复：压缩成功后 uvhttp_response_sync_content_length() 把已存在的
- * Content-Length header 值同步为压缩后长度。
+ * Fix: after successful compression, uvhttp_response_sync_content_length()
+ * syncs the existing Content-Length header value to the compressed length.
  *
- * 本测试钉住该 bug 不回归。
+ * This test pins the bug so it cannot regress.
  */
 
 #include <gtest/gtest.h>
@@ -30,12 +33,12 @@ extern "C" {
 
 namespace {
 
-/* 高压缩比 body（大量重复），保证压缩后明显更小 */
+/* Highly compressible body (lots of repetition) so the compressed form is clearly smaller */
 std::string CompressibleBody(size_t n) {
     return std::string(n, 'A');
 }
 
-/* 构建响应并返回完整响应字节（headers + body） */
+/* Build a response and return the full response bytes (headers + body) */
 std::string BuildResponse(const std::string& body,
                           const char* manual_content_length, int compress) {
     uvhttp_response_t res;
@@ -62,7 +65,7 @@ std::string BuildResponse(const std::string& body,
     return out;
 }
 
-/* 从响应字节里提取 Content-Length 声明值与实际 body 字节数 */
+/* Extract the declared Content-Length and the actual body byte count from the response bytes */
 void ParseResponse(const std::string& s, int* declared_cl, size_t* actual_body,
                    bool* has_gzip) {
     *declared_cl = -1;
@@ -83,7 +86,7 @@ void ParseResponse(const std::string& s, int* declared_cl, size_t* actual_body,
 
 class ContentLengthCompression : public ::testing::Test {};
 
-/* 手动 Content-Length + 压缩 → 声明值必须与压缩后 body 一致（修复的核心） */
+/* Manual Content-Length + compression -> the declared value must match the compressed body (the core of the fix) */
 TEST_F(ContentLengthCompression, ManualContentLengthMatchesCompressedBody) {
     std::string body = CompressibleBody(10000);
     std::string s = BuildResponse(body, "10000", /*compress=*/1);
@@ -93,17 +96,17 @@ TEST_F(ContentLengthCompression, ManualContentLengthMatchesCompressedBody) {
     bool gz;
     ParseResponse(s, &declared, &actual, &gz);
 
-    ASSERT_TRUE(gz) << "body 应被压缩";
+    ASSERT_TRUE(gz) << "the body should be compressed";
     EXPECT_GT(actual, 0u);
-    EXPECT_LT(actual, body.size()) << "压缩后应明显更小";
+    EXPECT_LT(actual, body.size()) << "it should be clearly smaller after compression";
 
-    /* 核心：声明长度 == 实际 body（修复前声明 10000、实际 ~45，错位） */
+    /* Core: declared length == actual body (before the fix: declared 10000, actual ~45, desynced) */
     EXPECT_EQ(declared, (int)actual)
-        << "Content-Length 声明 " << declared << " 与实际发送 body " << actual
-        << " 不符——客户端会分帧错位（数据损坏）";
+        << "Content-Length declares " << declared << " but the body sent is " << actual
+        << " - the client will desync (data corruption)";
 }
 
-/* 不压缩时手动 Content-Length 保留原值（修复不影响未压缩路径） */
+/* Without compression the manual Content-Length keeps its value (the fix does not affect the uncompressed path) */
 TEST_F(ContentLengthCompression,
        ManualContentLengthPreservedWithoutCompression) {
     std::string body = CompressibleBody(100);
@@ -114,12 +117,12 @@ TEST_F(ContentLengthCompression,
     bool gz;
     ParseResponse(s, &declared, &actual, &gz);
 
-    EXPECT_FALSE(gz) << "compress=0 不应压缩";
+    EXPECT_FALSE(gz) << "compress=0 should not compress";
     EXPECT_EQ(declared, 100);
     EXPECT_EQ(actual, body.size());
 }
 
-/* 无手动 Content-Length + 压缩 → 自动生成压缩后长度（修复前的正常路径） */
+/* No manual Content-Length + compression -> the compressed length is generated (the normal path before the fix) */
 TEST_F(ContentLengthCompression, AutoContentLengthMatchesCompressedBody) {
     std::string body = CompressibleBody(10000);
     std::string s = BuildResponse(body, nullptr, /*compress=*/1);
@@ -131,10 +134,10 @@ TEST_F(ContentLengthCompression, AutoContentLengthMatchesCompressedBody) {
 
     ASSERT_TRUE(gz);
     EXPECT_EQ(declared, (int)actual)
-        << "自动生成的 Content-Length 也应与压缩后 body 一致";
+        << "the auto-generated Content-Length should also match the compressed body";
 }
 
-/* 压缩无效（body 太小，未达阈值）→ 不压缩，手动 CL 保留 */
+/* Compression ineffective (body too small, below the threshold) -> no compression, manual CL kept */
 TEST_F(ContentLengthCompression, SmallBodyNoCompressionPreservesManualCL) {
     std::string body = "short";
     std::string s = BuildResponse(body, "5", /*compress=*/1);
@@ -144,7 +147,7 @@ TEST_F(ContentLengthCompression, SmallBodyNoCompressionPreservesManualCL) {
     bool gz;
     ParseResponse(s, &declared, &actual, &gz);
 
-    EXPECT_FALSE(gz) << "body 小于阈值不应压缩";
+    EXPECT_FALSE(gz) << "a body below the threshold should not be compressed";
     EXPECT_EQ(declared, 5);
     EXPECT_EQ(actual, body.size());
 }

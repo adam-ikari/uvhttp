@@ -1,27 +1,31 @@
 /*
- * UVHTTP 连接关闭路径测试
+ * UVHTTP connection close path tests
  *
- * 为什么需要独立测试：uvhttp_connection_close（src/uvhttp_connection.c:940）
- * 的三个分支在既有测试中从未执行：
+ * Why a dedicated test: three branches of uvhttp_connection_close
+ * (src/uvhttp_connection.c:940) were never executed by the existing tests:
  *
- *   1. **幂等重入守卫**（:947-949）——state==CLOSING 且 close_pending>0 时直接
- *      return。代码注释明确指出这是历史泄漏修复点：
+ *   1. **Idempotent re-entry guard** (:947-949) - when state==CLOSING and
+ *      close_pending>0, return immediately. The code comment explicitly
  *        "A second close previously reset close_pending to 0 here, discarding
  *         the in-flight count so on_handle_close would underflow past 0 and
  *         never free the connection (leak)."
- *      既有测试要么只 close 一次，要么（如
- * test_connection_timeout_callback.cpp:107）
- *      在回调已关闭连接后刻意丢弃所有权来避免二次 close——恰好绕开此守卫。
+ *      existing tests either close only once or (e.g.
+ *      test_connection_timeout_callback.cpp:107) deliberately drop ownership
+ *      after the callback already closed the connection, to avoid a second
+ *      close - which happens to bypass this guard.
  *
- *   2. **三个句柄各自的 else 分支**（:965/971/980 的 `else if
- * (uv_is_closing(...))` → already_closing++）——既有 close
- * 测试调用时三个句柄都未 mid-close， 恒走 if(!uv_is_closing) 正分支。
+ *   2. **The else branch of each of the three handles** (`else if
+ * (uv_is_closing(...))` at :965/971/980 -> already_closing++) - in the
+ * existing close tests all three handles were not mid-close, so the
+ * positive if(!uv_is_closing) branch always ran.
  *
- *   3. **同步释放兜底**（:993）——close_pending==0 且 already_closing==0 时直接
- *      free_resources（全部句柄已 mid-close 的情形）。
+ *   3. **Synchronous free fallback** (:993) - when close_pending==0 and
+ *      already_closing==0, call free_resources directly (the case where all
+ *      handles are already mid-close).
  *
- * on_handle_close（:924）执行 `conn->close_pending--`，故 1 与 2 的正确性
- * 直接决定连接是否泄漏或下溢——lcov 显示本文件 8 个函数完全零覆盖。
+ * on_handle_close (:924) does `conn->close_pending--`, so the correctness
+ * of 1 and 2 directly decides whether connections leak or underflow -
+ * lcov showed all 8 functions in this file at zero coverage.
  */
 
 #include <gtest/gtest.h>
@@ -48,7 +52,7 @@ class ConnectionClose : public ::testing::Test {
         ASSERT_NE(conn_, nullptr);
     }
 
-    /* 排水让 close 回调落地。调用后 conn_ 已被释放，测试不得再访问它。 */
+    /* Drain so the close callbacks land. conn_ is freed afterwards; the test must not touch it again. */
     void Drain() {
         uv_run(&loop_, UV_RUN_DEFAULT);
         conn_ = nullptr;
@@ -56,7 +60,7 @@ class ConnectionClose : public ::testing::Test {
 
     void TearDown() override {
         if (conn_) {
-            /* 未被 close 的连接：先 close 再排水 */
+            /* A connection that was not closed: close it, then drain */
             uvhttp_connection_close(conn_);
             uv_run(&loop_, UV_RUN_DEFAULT);
             conn_ = nullptr;
@@ -70,28 +74,30 @@ class ConnectionClose : public ::testing::Test {
     }
 };
 
-/* ========== 分支 1：幂等重入守卫 ========== */
+/* ========== Branch 1: idempotent re-entry guard ========== */
 
-/* 关闭进行中时二次 close：必须直接返回，不得重置 close_pending。
- * 若守卫失效，close_pending 被重置为 0 并重新 close 三个句柄，随后三个
- * on_handle_close 各自 -- 会下溢到负数——连接永不释放（泄漏）。 */
+/* Close again while a close is in progress: it must return immediately and
+ * must not reset close_pending. If the guard fails, close_pending is reset
+ * to 0 and the three handles are closed again; the three on_handle_close
+ * callbacks then each decrement, underflowing to a negative value - the
+ * connection is never freed (leak). */
 TEST_F(ConnectionClose, SecondCloseWhileInProgressDoesNotResetPending) {
     uvhttp_connection_close(conn_);
     ASSERT_EQ(conn_->state, UVHTTP_CONN_STATE_CLOSING);
     const int pending_after_first = conn_->close_pending;
-    ASSERT_GT(pending_after_first, 0) << "首次 close 应登记待关闭句柄数";
+    ASSERT_GT(pending_after_first, 0) << "the first close should register the pending handle count";
 
-    /* 第二次 close：应被幂等守卫拦下 */
+    /* Second close: should be stopped by the idempotent guard */
     uvhttp_connection_close(conn_);
 
     EXPECT_EQ(conn_->close_pending, pending_after_first)
-        << "重入 close 不得重置 close_pending（重置会让 on_handle_close 的 -- "
-           "下溢，连接永不释放——这正是该守卫修复的历史泄漏）";
+        << "re-entrant close must not reset close_pending (resetting makes the -- "
+           "in on_handle_close underflow and the connection is never freed - the very leak this guard fixed)";
 
     Drain();
 }
 
-/* 连续多次 close 同样不得扰动计数 */
+/* Repeated closes must likewise leave the counter alone */
 TEST_F(ConnectionClose, RepeatedCloseDoesNotChangePending) {
     uvhttp_connection_close(conn_);
     const int pending_after_first = conn_->close_pending;
@@ -100,61 +106,67 @@ TEST_F(ConnectionClose, RepeatedCloseDoesNotChangePending) {
     for (int i = 0; i < 5; i++) {
         uvhttp_connection_close(conn_);
         EXPECT_EQ(conn_->close_pending, pending_after_first)
-            << "第 " << (i + 1) << " 次重入 close 扰动了 close_pending";
+            << "re-entrant close #" << (i + 1) << " disturbed close_pending";
     }
 
     Drain();
 }
 
-/* ========== 分支 2：句柄已 mid-close（already_closing） ========== */
+/* ========== Branch 2: handle already mid-close (already_closing) ========== */
 
-/* 先把 timeout_timer 置为 mid-close，再调 close：该句柄走 already_closing++，
- * 不计入 close_pending，其余两个句柄正常计数。 */
+/* Put timeout_timer into mid-close first, then call close: that handle goes
+ * through already_closing++ and is not counted in close_pending, while the
+ * other two handles are counted normally. */
 TEST_F(ConnectionClose, AlreadyClosingHandleIsCountedSeparately) {
     ASSERT_FALSE(uv_is_closing((uv_handle_t*)&conn_->timeout_timer));
     uv_close((uv_handle_t*)&conn_->timeout_timer, nullptr);
     ASSERT_TRUE(uv_is_closing((uv_handle_t*)&conn_->timeout_timer))
-        << "预置条件：timeout_timer 应处于 mid-close";
+        << "precondition: timeout_timer should be mid-close";
 
     uvhttp_connection_close(conn_);
 
-    /* idle + tcp 两个句柄计入 close_pending（timer 不计） */
+    /* idle + tcp are counted in close_pending (the timer is not) */
     EXPECT_EQ(conn_->close_pending, 2)
-        << "已 mid-close 的 timer 不应计入 close_pending";
+        << "a timer already mid-close must not be counted in close_pending";
 
     Drain();
 }
 
-/* 注：末尾同步释放兜底（src/uvhttp_connection.c:993
+/* Note: the trailing synchronous free fallback (src/uvhttp_connection.c:993
  * `if (close_pending == 0 && already_closing == 0) free_resources()`）
- * 在真实 libuv 下不可达——只要有任何句柄处于 mid-close，already_closing
- * 就非零；而全部句柄都未 mid-close 时 uvhttp_connection_close 必然为其
- * 中三个发起 uv_close 并令 close_pending 增至 3。两条件不可能同时成立。
+ * is unreachable under real libuv - as soon as any handle is mid-close,
+ * already_closing is non-zero; and when no handle is mid-close,
+ * uvhttp_connection_close necessarily calls uv_close on three of them and
+ * raises close_pending to 3. The two conditions cannot hold at once.
  *
- * 初版曾试图用「三个句柄全手工 uv_close」构造该状态，但那样
- * already_closing==3 而非 0，分支不执行；同时手工 close 传的是
- * nullptr 回调，on_handle_close 永不触发，连接无释放路径——ASan 报出
- * 175 KB 泄漏。故移除该用例：它测的是一个在真实运行时不可达的防御分支。 */
+ * An early version tried to construct that state by manually uv_close-ing
+ * all three handles, but then already_closing==3 rather than 0, so the
+ * branch did not run; the manual closes also passed a nullptr callback, so
+ * on_handle_close never fired and the connection had no release path -
+ * ASan reported a 175 KB leak. The case was therefore removed: it tests a
+ * defensive branch that is unreachable in a real run. */
 
-/* ========== 分支 3：close 前置校验 ========== */
+/* ========== Branch 3: pre-close checks ========== */
 
 TEST_F(ConnectionClose, NullConnectionIsSafeNoOp) {
-    /* close 返回 void 且首行即判空返回——传 NULL 不应崩溃，且不应影响
-     * server 的连接计数。用计数比对给出真实断言（SUCCEED() 不算断言）。 */
+    /* close returns void and returns on a null check in its first line -
+     * passing NULL must not crash and must not affect the server's
+     * connection counter. Compare counts to make a real assertion
+     * (SUCCEED() is not an assertion). */
     const size_t before = server_->active_connections;
     uvhttp_connection_close(nullptr);
     EXPECT_EQ(server_->active_connections, before)
-        << "close(NULL) 不应触碰 server 计数";
+        << "close(NULL) must not touch the server counter";
     EXPECT_EQ(server_->active_connections, 0u)
-        << "本 fixture 未接受任何连接，计数应仍为 0";
+        << "this fixture accepted no connections, so the counter should still be 0";
 }
 
-/* 未 close 过的连接：close_pending 应登记全部三个句柄 */
+/* A connection never closed: close_pending should register all three handles */
 TEST_F(ConnectionClose, FirstCloseRegistersAllThreeHandles) {
     ASSERT_EQ(conn_->close_pending, 0);
     uvhttp_connection_close(conn_);
     EXPECT_EQ(conn_->close_pending, 3)
-        << "idle/timer/tcp 三个句柄都应被计入待关闭数";
+        << "idle/timer/tcp should all be counted as pending";
     EXPECT_EQ(conn_->state, UVHTTP_CONN_STATE_CLOSING);
     Drain();
 }
