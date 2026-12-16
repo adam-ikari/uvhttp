@@ -678,6 +678,15 @@ static int static_file_handler_wrapper(uvhttp_request_t* request,
     return -1;
 }
 
+/* The trie splits paths on '/', so strtok collapses empty segments
+ * ("/a//b" and "/a/" look like "/a/b" and "/a"). The array and hash-table
+ * matchers compare paths exactly, so trie mode must reject such paths too;
+ * "/" (root) stays valid. */
+static int path_has_empty_segment(const char* path) {
+    size_t len = strlen(path);
+    return (len > 1 && path[len - 1] == '/') || strstr(path, "//") != NULL;
+}
+
 uvhttp_request_handler_t uvhttp_router_find_handler(
     const uvhttp_router_t* router, const char* path, const char* method) {
     if (UVHTTP_UNLIKELY(!router || !path || !method)) {
@@ -716,6 +725,9 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
         }
 
         // matchrouter - use root index
+        if (path_has_empty_segment(path)) {
+            return NULL;
+        }
         if (match_route_node(router, router->root_index, segments,
                              segment_count, 0, method_enum, &match) == 0) {
             return match.handler;
@@ -779,6 +791,11 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
     }
 
     /* optimization 3: Trie tree match (supports parameters) */
+    /* strtok below would collapse empty segments; keep the trie as strict as
+     * the array and hash-table matchers */
+    if (path_has_empty_segment(path)) {
+        return UVHTTP_ERROR_NOT_FOUND;
+    }
     /* parse path segments */
     char path_copy[MAX_ROUTE_PATH_LEN];
     strncpy(path_copy, path, sizeof(path_copy) - 1);

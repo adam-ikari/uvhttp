@@ -984,6 +984,28 @@ TEST_F(RouterBoostCoverageTest, TooLongParamNameRejected) {
     EXPECT_STREQ(match.params[0].value, "v");
 }
 
+TEST_F(RouterBoostCoverageTest, EmptySegmentsDoNotMatch) {
+    // The trie splits on '/', so strtok used to collapse empty segments
+    // ("/ts/7/" == "/ts/7", "/ts//7" == "/ts/7"). Array and hash-table matching
+    // compare the path exactly; the trie must not accept paths they reject.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/ts/:id", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(router, "/ts/7/", "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(uvhttp_router_match(router, "/ts//7", "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/ts/7/", "GET"), nullptr);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/ts//7", "GET"), nullptr);
+
+    ASSERT_EQ(uvhttp_router_match(router, "/ts/7", "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].value, "7");
+}
+
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {
     uvhttp_router_add_route_method(router, "/", UVHTTP_GET, dummy_handler);
 
