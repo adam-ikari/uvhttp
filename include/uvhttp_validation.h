@@ -81,9 +81,22 @@ static inline int uvhttp_validate_url_path(const char* path) {
     if (strstr(path, "..\\"))
         return FALSE;
 
-    // Check for URL-encoded path traversal (%2e%2e, %2e%2e%2f, etc.)
-    if (strstr(path, "%2e%2e") || strstr(path, "%2E%2E"))
-        return FALSE;
+    // Check for URL-encoded path traversal (%2e%2e, %2e%2e%2f, etc.).
+    // Hex digits are case-insensitive, so %2E%2e decodes to ".." just like
+    // %2e%2e: compare the decoded form instead of the two literal spellings,
+    // which let every mixed-case variant through.
+    for (const char* p = path; *p; p++) {
+        if (*p != '%' || !*(p + 1) || !*(p + 2))
+            continue;
+        if (tolower((unsigned char)*(p + 1)) == '2' &&
+            tolower((unsigned char)*(p + 2)) == 'e') {
+            const char* q = p + 3;
+            if (*q == '%' && tolower((unsigned char)*(q + 1)) == '2' &&
+                tolower((unsigned char)*(q + 2)) == 'e') {
+                return FALSE;
+            }
+        }
+    }
 
     // Validate URL encoding sequences (must be %XX format)
     for (const char* p = path; *p; p++) {
