@@ -852,6 +852,37 @@ TEST_F(RouterBoostCoverageTest, TrieMode_StaticAndParamSegmentCoexist) {
               dummy_handler2);
 }
 
+TEST_F(RouterBoostCoverageTest, TrieMode_StaticSegmentBeatsParamRegardlessOfOrder) {
+    // Register the param route first so the trie creates the param child
+    // before the static one. Matching must still prefer the exact segment:
+    // the hash-table implementation matches exact paths before templates,
+    // and the array implementation only ever matches exact paths.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/pref/:p", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/pref/foo", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/pref/foo", "GET"),
+              dummy_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/pref/bar", "GET"),
+              dummy_handler2);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/pref/foo", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    EXPECT_EQ(match.param_count, 0u);
+
+    ASSERT_EQ(uvhttp_router_match(router, "/pref/bar", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler2);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].name, "p");
+    EXPECT_STREQ(match.params[0].value, "bar");
+}
+
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {
     uvhttp_router_add_route_method(router, "/", UVHTTP_GET, dummy_handler);
 

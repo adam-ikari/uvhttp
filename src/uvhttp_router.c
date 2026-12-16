@@ -537,55 +537,64 @@ static int match_route_node(const uvhttp_router_t* router, uint32_t node_index,
     const char* segment = segments[segment_index];
 
     // find matching child node - use indices for better cache locality
-    for (size_t i = 0; i < node->child_count; i++) {
-        uint32_t child_index = node->child_indices[i];
-        const uvhttp_route_node_t* child = &router->node_pool[child_index];
-
-        if (child->is_param) {
-            /* bound check: match->params is a fixed MAX_PARAMS array — a
-             * route tree with more param segments than that must fail the
-             * match, not write past the end (Fix 2) */
-            if (match->param_count >= MAX_PARAMS) {
-                return -1;
+    // two passes: exact (static) children before parameter children, so a
+    // static segment wins over a param sibling regardless of registration
+    // order (the hash-table implementation also matches exact paths first)
+    for (int pass = 0; pass < 2; pass++) {
+        int want_param = (pass == 1);
+        for (size_t i = 0; i < node->child_count; i++) {
+            uint32_t child_index = node->child_indices[i];
+            const uvhttp_route_node_t* child = &router->node_pool[child_index];
+            if ((int)child->is_param != want_param) {
+                continue;
             }
-            // parameter node, match any segment
-            size_t name_len = child->param_name_len;
-            size_t name_copy_len =
-                name_len < sizeof(match->params[match->param_count].name) - 1
-                    ? name_len
-                    : sizeof(match->params[match->param_count].name) - 1;
-            memcpy(match->params[match->param_count].name,
-                   child->param_name_data, name_copy_len);
-            match->params[match->param_count].name[name_copy_len] = '\0';
 
-            size_t value_len = strlen(segment);
-            size_t value_copy_len =
-                value_len < sizeof(match->params[match->param_count].value) - 1
-                    ? value_len
-                    : sizeof(match->params[match->param_count].value) - 1;
-            memcpy(match->params[match->param_count].value, segment,
-                   value_copy_len);
-            match->params[match->param_count].value[value_copy_len] = '\0';
+            if (child->is_param) {
+                /* bound check: match->params is a fixed MAX_PARAMS array — a
+                 * route tree with more param segments than that must fail the
+                 * match, not write past the end (Fix 2) */
+                if (match->param_count >= MAX_PARAMS) {
+                    return -1;
+                }
+                // parameter node, match any segment
+                size_t name_len = child->param_name_len;
+                size_t name_copy_len =
+                    name_len < sizeof(match->params[match->param_count].name) - 1
+                        ? name_len
+                        : sizeof(match->params[match->param_count].name) - 1;
+                memcpy(match->params[match->param_count].name,
+                       child->param_name_data, name_copy_len);
+                match->params[match->param_count].name[name_copy_len] = '\0';
 
-            match->param_count++;
+                size_t value_len = strlen(segment);
+                size_t value_copy_len =
+                    value_len < sizeof(match->params[match->param_count].value) - 1
+                        ? value_len
+                        : sizeof(match->params[match->param_count].value) - 1;
+                memcpy(match->params[match->param_count].value, segment,
+                       value_copy_len);
+                match->params[match->param_count].value[value_copy_len] = '\0';
 
-            int result =
-                match_route_node(router, child_index, segments, segment_count,
-                                 segment_index + 1, method, match);
-            if (result == 0) {
-                return 0;
-            }
-            match->param_count--;  // backtrack
-        } else {
-            // exact match - use segment_len for faster comparison
-            size_t seg_len = strlen(segment);
-            if (seg_len == child->segment_len &&
-                strncmp(child->segment_data, segment, seg_len) == 0) {
-                int result = match_route_node(router, child_index, segments,
-                                              segment_count, segment_index + 1,
-                                              method, match);
+                match->param_count++;
+
+                int result = match_route_node(
+                    router, child_index, segments, segment_count,
+                    segment_index + 1, method, match);
                 if (result == 0) {
                     return 0;
+                }
+                match->param_count--;  // backtrack
+            } else {
+                // exact match - use segment_len for faster comparison
+                size_t seg_len = strlen(segment);
+                if (seg_len == child->segment_len &&
+                    strncmp(child->segment_data, segment, seg_len) == 0) {
+                    int result = match_route_node(
+                        router, child_index, segments, segment_count,
+                        segment_index + 1, method, match);
+                    if (result == 0) {
+                        return 0;
+                    }
                 }
             }
         }
