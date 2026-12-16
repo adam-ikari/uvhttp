@@ -65,6 +65,26 @@ static uvhttp_method_t llhttp_method_to_uvhttp(llhttp_method_t m) {
 
 static void ensure_valid_url(uvhttp_request_t* request);
 
+/* Run a request handler and honor the documented contract: a negative return
+ * with nothing sent means the handler failed silently, so the framework
+ * answers 500 instead of leaving the client with an empty response and a
+ * closed connection. */
+static void dispatch_handler(uvhttp_request_handler_t handler,
+                             uvhttp_connection_t* conn) {
+    int rc = handler(conn->request, conn->response);
+    if (rc < 0 && !conn->response->sent) {
+        UVHTTP_LOG_ERROR("Handler for %s returned %d without sending\n",
+                         conn->request->url, rc);
+        uvhttp_response_set_status(conn->response,
+                                   UVHTTP_STATUS_INTERNAL_ERROR);
+        uvhttp_response_set_header(conn->response, UVHTTP_HEADER_CONTENT_TYPE,
+                                   UVHTTP_CONTENT_TYPE_TEXT);
+        uvhttp_response_set_body(conn->response, UVHTTP_MESSAGE_INTERNAL_ERROR,
+                                 strlen(UVHTTP_MESSAGE_INTERNAL_ERROR));
+        uvhttp_response_send(conn->response);
+    }
+}
+
 uvhttp_error_t uvhttp_request_init(uvhttp_request_t* request,
                                    uv_stream_t* client) {
     if (!request || !client) {
@@ -626,7 +646,7 @@ static int on_message_complete(llhttp_t* parser) {
             uvhttp_method_to_string(conn->request->method));
 
         if (handler) {
-            handler(conn->request, conn->response);
+            dispatch_handler(handler, conn);
         } else if (conn->server->router->static_context) {
 #ifdef UVHTTP_STATIC_FILES_ENABLED
             /* if no handler found but have static file context, attempt
@@ -639,7 +659,7 @@ static int on_message_complete(llhttp_t* parser) {
                 /* static miss — fall through to the server-level handler so an
                  * embedder (e.g. qwrt's JS serve()) can respond before 404 */
                 if (conn->server->handler) {
-                    conn->server->handler(conn->request, conn->response);
+                    dispatch_handler(conn->server->handler, conn);
                 } else {
                     uvhttp_response_set_status(conn->response, 404);
                     uvhttp_response_set_header(conn->response,
@@ -655,7 +675,7 @@ static int on_message_complete(llhttp_t* parser) {
         } else if (conn->server->handler) {
             /* no router match and no static context — server-level catch-all
              * handler (set via uvhttp_server_set_handler) */
-            conn->server->handler(conn->request, conn->response);
+            dispatch_handler(conn->server->handler, conn);
         } else {
             uvhttp_response_set_status(conn->response, 404);
             uvhttp_response_set_header(conn->response,
@@ -667,7 +687,7 @@ static int on_message_complete(llhttp_t* parser) {
         }
     } else if (conn->server && conn->server->handler) {
         /* no router — the server-level handler is the whole dispatch table */
-        conn->server->handler(conn->request, conn->response);
+        dispatch_handler(conn->server->handler, conn);
     } else {
         /* no router, send default response */
         uvhttp_response_set_status(conn->response, 200);

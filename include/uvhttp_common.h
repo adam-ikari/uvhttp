@@ -82,7 +82,14 @@ int uvhttp_safe_strcpy(char* dest, size_t dest_size, const char* src);
 typedef struct uvhttp_request uvhttp_request_t;
 typedef struct uvhttp_response uvhttp_response_t;
 
-/* Request handler type */
+/* Request handler type.
+ *
+ * The handler owns the response: it should send exactly one response. Return 0
+ * on success, or a negative value on error. Contract for the error case: if a
+ * handler returns negative without having sent anything, the framework
+ * answers 500 Internal Server Error, so the client never sees an empty
+ * response on a closed connection. A negative return after a response was
+ * sent is only logged. */
 typedef int (*uvhttp_request_handler_t)(uvhttp_request_t* request,
                                         uvhttp_response_t* response);
 
