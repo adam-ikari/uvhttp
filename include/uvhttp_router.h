@@ -24,6 +24,10 @@ extern "C" {
 #define MAX_PARAMS 16
 #define MAX_PARAM_NAME_LEN 64
 #define MAX_PARAM_VALUE_LEN 256
+/* Longest param name a route can carry: the trie node stores it in a 32-byte
+ * field (31 chars + NUL). Registration rejects longer names in both router
+ * implementations so no name is silently truncated. */
+#define MAX_ROUTE_PARAM_NAME_LEN 31
 
 // Route parameters
 typedef struct {
@@ -51,8 +55,8 @@ typedef struct uvhttp_route_node {
     uint32_t child_indices[12];       /* 48 bytes - Compact child storage */
 
     /* Cache line 2: Variable length data (64 bytes) */
-    char segment_data[32];    /* 32 bytes - Path segment */
-    char param_name_data[32]; /* 32 bytes - Parameter name */
+    char segment_data[32];                /* 32 bytes - Path segment */
+    char param_name_data[MAX_ROUTE_PARAM_NAME_LEN + 1]; /* 32 bytes - name */
 } uvhttp_route_node_t;
 
 // Array routing structure

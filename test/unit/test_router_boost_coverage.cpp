@@ -957,6 +957,33 @@ TEST_F(RouterBoostCoverageTest, TooManyParamsRejected) {
     EXPECT_EQ(match.param_count, (size_t)MAX_PARAMS);
 }
 
+TEST_F(RouterBoostCoverageTest, TooLongParamNameRejected) {
+    // uvhttp_param_t::name is a fixed MAX_PARAM_NAME_LEN buffer, but the trie
+    // node stores the name in MAX_ROUTE_PARAM_NAME_LEN + 1 bytes. A route with
+    // a longer name would be silently truncated (trie) or dropped from the
+    // result (hash table) - reject it at registration instead.
+    char over[128] = "/:";
+    memset(over + 2, 'a', MAX_ROUTE_PARAM_NAME_LEN + 1);
+    over[2 + MAX_ROUTE_PARAM_NAME_LEN + 1] = '\0';
+    EXPECT_EQ(uvhttp_router_add_route_method(router, over, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    // the longest name that still fits is accepted and reported in full
+    char ok[128] = "/:";
+    memset(ok + 2, 'a', MAX_ROUTE_PARAM_NAME_LEN);
+    ok[2 + MAX_ROUTE_PARAM_NAME_LEN] = '\0';
+    ASSERT_EQ(uvhttp_router_add_route_method(router, ok, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/v", "GET", &match), UVHTTP_OK);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_EQ(strlen(match.params[0].name), (size_t)MAX_ROUTE_PARAM_NAME_LEN);
+    EXPECT_STREQ(match.params[0].value, "v");
+}
+
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {
     uvhttp_router_add_route_method(router, "/", UVHTTP_GET, dummy_handler);
 
