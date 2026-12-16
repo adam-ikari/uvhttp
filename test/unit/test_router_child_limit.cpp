@@ -183,20 +183,18 @@ TEST_F(RouterChildLimit, RepeatedOverflowStablyRejected) {
 
 /* ========== 上限不误伤 ========== */
 
-/* 上限已满时，重新注册一条**已存在**的路由应成功——find_or_create_child
- * 先查现有子节点再检查上限，该路径不需新建节点故不受上限影响。 */
+/* 上限已满时，重新注册一条**已存在**的路由：find_or_create_child 先查现有
+ * 子节点再检查上限，该路径不需新建节点，所以绝不能被误判成
+ * OUT_OF_MEMORY；重复注册本身由 add_route_method 的重复检查以
+ * ALREADY_EXISTS 拒绝（与 router-cache 实现一致）。 */
 TEST_F(RouterChildLimit, RegisteringExistingRouteStillWorksAtCapacity) {
     EnterTrieMode();
     for (int i = 0; i < kMaxStaticSiblings; i++) {
         ASSERT_EQ(AddUnderApi(i), UVHTTP_OK);
     }
-    /* 上限已满时重新注册已有路由：find_or_create_child 先查现有子节点
-     * 再检查上限，该路径不需新建节点，故不受上限影响。
-     * （route_count 会再次 +1——add_route_method 在 trie 分支末尾无条件
-     * 递增，不去重；这是既有计数语义，不在本次测试范围内。） */
-    EXPECT_EQ(AddUnderApi(0), UVHTTP_OK)
-        << "容量已满时重新注册已有路由应成功（不需新建子节点）";
-    /* 关键：注册未被拒，且该路由仍可匹配 */
+    EXPECT_EQ(AddUnderApi(0), UVHTTP_ERROR_ALREADY_EXISTS)
+        << "容量已满时重新注册已有路由应是重复错误，而不是超出子节点上限";
+    /* 关键：该路由仍然可匹配 */
     EXPECT_TRUE(Matches("/api/r0")) << "/api/r0 应仍可匹配";
 }
 

@@ -130,6 +130,17 @@ static uint32_t create_route_node(uvhttp_router_t* router) {
     return router->node_pool_used++;
 }
 
+// store a parameter name on its trie node (capped to the field size)
+static void set_param_name(uvhttp_route_node_t* node, const char* name) {
+    size_t name_len = strlen(name);
+    if (name_len > sizeof(node->param_name_data) - 1) {
+        name_len = sizeof(node->param_name_data) - 1;
+    }
+    memcpy(node->param_name_data, name, name_len);
+    node->param_name_data[name_len] = '\0';
+    node->param_name_len = (uint8_t)name_len;
+}
+
 // find or create child node - returns index into node pool
 static uint32_t find_or_create_child(uvhttp_router_t* router,
                                      uint32_t parent_index, const char* segment,
@@ -280,6 +291,13 @@ void uvhttp_router_free(uvhttp_router_t* router) {
 static uvhttp_error_t add_array_route(uvhttp_router_t* router, const char* path,
                                       uvhttp_method_t method,
                                       uvhttp_request_handler_t handler) {
+    for (size_t i = 0; i < router->array_route_count; i++) {
+        if (router->array_routes[i].method == method &&
+            strcmp(router->array_routes[i].path, path) == 0) {
+            return UVHTTP_ERROR_ALREADY_EXISTS;
+        }
+    }
+
     if (router->array_route_count >= router->array_capacity) {
         // expand array capacity
         size_t new_capacity = router->array_capacity * 2;
@@ -345,9 +363,9 @@ static uvhttp_error_t migrate_to_trie(uvhttp_router_t* router) {
                 token++;
             }
 
-            current_index =
+            uint32_t child_index =
                 find_or_create_child(router, current_index, token, is_param);
-            if (current_index == UINT32_MAX) {
+            if (child_index == UINT32_MAX) {
                 /* Migration is all-or-nothing: leave the array routes attached
                  * and use_trie at 0. The router keeps serving every route it
                  * already had; only the route that triggered migration fails.
@@ -366,6 +384,11 @@ static uvhttp_error_t migrate_to_trie(uvhttp_router_t* router) {
                  * previously registered route. */
                 return UVHTTP_ERROR_OUT_OF_MEMORY;
             }
+
+            if (is_param) {
+                set_param_name(&router->node_pool[child_index], token);
+            }
+            current_index = child_index;
 
             token = strtok(NULL, "/");
         }
@@ -438,33 +461,26 @@ uvhttp_error_t uvhttp_router_add_route_method(
             int is_param = (token[0] == ':');
             if (is_param) {
                 token++;
-                // save parameter name - optimization: only calculate strlen
-                // once
-                size_t token_len = strlen(token);
-                for (size_t i = 0; i < token_len; i++) {
-                    if (token[i] == '/') {
-                        uvhttp_route_node_t* current =
-                            &router->node_pool[current_index];
-                        size_t name_len = i < 32 ? i : 31;
-                        memcpy(current->param_name_data, token, name_len);
-                        current->param_name_data[name_len] = '\0';
-                        current->param_name_len = (uint8_t)name_len;
-                        break;
-                    }
-                }
             }
 
-            current_index =
+            uint32_t child_index =
                 find_or_create_child(router, current_index, token, is_param);
-            if (current_index == UINT32_MAX) {
+            if (child_index == UINT32_MAX) {
                 return UVHTTP_ERROR_OUT_OF_MEMORY;
             }
+            if (is_param) {
+                set_param_name(&router->node_pool[child_index], token);
+            }
+            current_index = child_index;
 
             token = strtok(NULL, "/");
         }
 
         // sethandler
         uvhttp_route_node_t* current = &router->node_pool[current_index];
+        if (current->handler && current->method == method) {
+            return UVHTTP_ERROR_ALREADY_EXISTS;
+        }
         current->method = method;
         current->handler = handler;
         router->route_count++;
