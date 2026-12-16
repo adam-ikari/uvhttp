@@ -297,7 +297,7 @@ TEST(UvhttpStaticEnhancedCoverageTest, SetResponseHeaders_ValidParams) {
      * headers (count > 0) or it returned an error. */
     ASSERT_EQ(result, UVHTTP_OK);
     EXPECT_GT(uvhttp_response_get_header_count(&resp), 0u)
-        << "返回 OK 时必须真的设置了响应头";
+        << "returning OK means the response header was really set";
 
     uvhttp_response_cleanup(&resp);
 }
@@ -1058,3 +1058,56 @@ TEST(UvhttpStaticEnhancedCoverageTest, HandleRequest_PrecompressedGz) {
 }
 
 #endif /* UVHTTP_FEATURE_STATIC_FILES */
+/* Symlink handling is pinned by the TOCTOU fix (#503): resolve_safe_path
+ * canonicalizes with realpath, so a symlink whose target is inside the root
+ * is served under its target path, and one pointing outside the root is
+ * refused. The open path additionally uses O_NOFOLLOW. */
+TEST(UvhttpStaticEnhancedCoverageTest, ResolveSafePath_SymlinkInsideRootResolves) {
+    char tmpl[] = "/tmp/uvhttp_sym_XXXXXX";
+    ASSERT_NE(mkdtemp(tmpl), nullptr);
+    char target[512], link[512];
+    snprintf(target, sizeof(target), "%s/target.txt", tmpl);
+    snprintf(link, sizeof(link), "%s/link.txt", tmpl);
+    FILE* f = fopen(target, "w");
+    ASSERT_NE(f, nullptr);
+    fputs("hi", f);
+    fclose(f);
+    ASSERT_EQ(symlink("target.txt", link), 0);
+
+    char resolved[512];
+    int result =
+        uvhttp_static_resolve_safe_path(tmpl, "/link.txt", resolved,
+                                        sizeof(resolved));
+    EXPECT_EQ(result, 1);
+    EXPECT_NE(std::string(resolved).find("target.txt"), std::string::npos)
+        << resolved;
+
+    unlink(link);
+    unlink(target);
+    rmdir(tmpl);
+}
+
+TEST(UvhttpStaticEnhancedCoverageTest, ResolveSafePath_SymlinkOutsideRootRefused) {
+    char root_tmpl[] = "/tmp/uvhttp_root_XXXXXX";
+    char out_tmpl[] = "/tmp/uvhttp_out_XXXXXX";
+    ASSERT_NE(mkdtemp(root_tmpl), nullptr);
+    ASSERT_NE(mkdtemp(out_tmpl), nullptr);
+    char secret[512], link[512];
+    snprintf(secret, sizeof(secret), "%s/secret.txt", out_tmpl);
+    snprintf(link, sizeof(link), "%s/escape.txt", root_tmpl);
+    FILE* f = fopen(secret, "w");
+    ASSERT_NE(f, nullptr);
+    fputs("secret", f);
+    fclose(f);
+    ASSERT_EQ(symlink(secret, link), 0);
+
+    char resolved[512];
+    EXPECT_EQ(uvhttp_static_resolve_safe_path(root_tmpl, "/escape.txt", resolved,
+                                              sizeof(resolved)),
+              0);
+
+    unlink(link);
+    unlink(secret);
+    rmdir(root_tmpl);
+    rmdir(out_tmpl);
+}
