@@ -239,6 +239,30 @@ TEST(UvhttpRouterEnhancedCoverageTest, FindHandlerWithTrailingSlash) {
     uvhttp_router_free(router);
 }
 
+/* 同一 path+method 注册两次：路由器明确拒绝（ALREADY_EXISTS），而不是
+ * 静默让后注册的覆盖或失效。 */
+TEST(UvhttpRouterEnhancedCoverageTest, DuplicateRouteIsRejected) {
+    uvhttp_router_t* router = NULL;
+    ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+    ASSERT_NE(router, nullptr);
+
+    uvhttp_request_handler_t first = (uvhttp_request_handler_t)0x1;
+    uvhttp_request_handler_t second = (uvhttp_request_handler_t)0x2;
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/dup", UVHTTP_GET, first),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_add_route_method(router, "/dup", UVHTTP_GET, second),
+              UVHTTP_ERROR_ALREADY_EXISTS)
+        << "重复注册必须报错，而不是静默忽略";
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/dup", "GET"), first);
+
+    /* 同一路径的另一个方法不算重复 */
+    EXPECT_EQ(uvhttp_router_add_route_method(router, "/dup", UVHTTP_POST, second),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/dup", "POST"), second);
+
+    uvhttp_router_free(router);
+}
+
 /* ========== 测试路由匹配 ========== */
 
 TEST(UvhttpRouterEnhancedCoverageTest, MatchNullRouter) {
