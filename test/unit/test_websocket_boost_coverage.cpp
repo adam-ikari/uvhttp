@@ -1180,6 +1180,22 @@ TEST_F(WsBoostTest, WsClose_LongReason) {
 
 /* ========== uvhttp_server_register_websocket_upgrade ========== */
 
+/* Registration is idempotent-safe: the same protocol cannot be added twice,
+ * so a second call reports ALREADY_EXISTS instead of leaking or duplicating
+ * the registry entry. server_new already registers it once. */
+TEST(UvhttpWebSocketBoostTest, RegisterWebsocketUpgradeTwiceIsAlreadyExists) {
+    uv_loop_t loop;
+    ASSERT_EQ(uv_loop_init(&loop), 0);
+    uvhttp_server_t* server = nullptr;
+    ASSERT_EQ(uvhttp_server_new(&loop, &server), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_register_websocket_upgrade(server),
+              UVHTTP_ERROR_ALREADY_EXISTS);
+    uvhttp_server_free(server);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    uv_loop_close(&loop);
+}
+
+
 TEST_F(WsBoostTest, RegisterWebsocketUpgrade_NullServer) {
     uvhttp_error_t ret = uvhttp_server_register_websocket_upgrade(nullptr);
     EXPECT_NE(ret, UVHTTP_OK);
