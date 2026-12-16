@@ -280,3 +280,45 @@ TEST_F(ServerOpsTest, TakeContextRejectsASecondDifferentContext) {
               UVHTTP_ERROR_INVALID_PARAM);
     uvhttp_context_destroy(second);
 }
+
+/* The connection limit is a live count: after over-limit clients got their
+ * 503 and closed, the slots must come back. A decrement that only ran on one
+ * of the handle-close paths would leave active_connections inflated and every
+ * later client refused. */
+TEST_F(ServerOpsTest, ActiveConnectionsReturnsToZeroAfterStop) {
+    uvhttp_config_t* config = nullptr;
+    ASSERT_EQ(uvhttp_config_new(&config), UVHTTP_OK);
+    config->max_connections = 2;
+    ASSERT_EQ(uvhttp_server_take_config(server_, config), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_server_listen(server_, "127.0.0.1", 0), UVHTTP_OK);
+
+    struct sockaddr_in addr;
+    int namelen = sizeof(addr);
+    memset(&addr, 0, sizeof(addr));
+    ASSERT_EQ(uv_tcp_getsockname(&server_->tcp_handle,
+                                 (struct sockaddr*)&addr, &namelen),
+              0);
+    int port = ntohs(addr.sin_port);
+
+    /* Three clients against a limit of two: the third must be refused. */
+    int fds[3];
+    for (int i = 0; i < 3; ++i) {
+        fds[i] = ConnectPort(port);
+        ASSERT_GE(fds[i], 0);
+        for (int k = 0; k < 10; ++k) {
+            uv_run(loop_, UV_RUN_NOWAIT);
+        }
+    }
+    EXPECT_EQ(server_->active_connections, 2u)
+        << "the over-limit client must not be counted";
+    for (int fd : fds) {
+        close(fd);
+    }
+
+    ASSERT_EQ(uvhttp_server_stop(server_), UVHTTP_OK);
+    for (int i = 0; i < 50; ++i) {
+        uv_run(loop_, UV_RUN_NOWAIT);
+    }
+    EXPECT_EQ(server_->active_connections, 0u)
+        << "closed connections must release their slots";
+}
