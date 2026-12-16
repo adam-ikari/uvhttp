@@ -295,9 +295,10 @@ TEST_F(HttpResponseSemanticsTest, Http10KeepAliveTokenStaysOpen) {
     EXPECT_FALSE(resp.closed);
 }
 
-/* HEAD 在 1.0 上：默认关闭且不发送 body。两条规则各自都有用例，但重叠处
- * 没有：body 抑制走 head_request，Connection 走版本判定，若其中一条在
- * HEAD 上被跳过，只有组合请求能看出来。 */
+/* HEAD on 1.0: disabled by default and no body sent. Each rule has its own
+ * cases, but their overlap did not: body suppression goes through
+ * head_request, Connection through the version check; if one is skipped on
+ * a HEAD request, only a combined request reveals it. */
 TEST_F(HttpResponseSemanticsTest, HeadOnHttp10DeclaresLengthSendsNoBodyAndClosesConnection) {
     RawResponse resp;
     ASSERT_TRUE(Exchange(loop_, port_,
@@ -342,4 +343,35 @@ TEST_F(HttpResponseSemanticsTest, Http11DefaultStaysKeepAlive) {
                          /*expect_body=*/true, &resp));
     EXPECT_NE(resp.headers.find("Connection: keep-alive"), std::string::npos);
     EXPECT_FALSE(resp.closed);
+}
+
+/* The Connection header is a token list, and the tokens are matched whole:
+ * on 1.1 a `close` anywhere in it closes; on 1.0 only a real `keep-alive`
+ * token keeps the socket open. A substring compare would treat
+ * `x-close-ish` as close and `keep-alive-x` as keep-alive. */
+TEST_F(HttpResponseSemanticsTest, Http11CloseTokenInListCloses) {
+    RawResponse resp;
+    ASSERT_TRUE(Exchange(loop_, port_,
+                         "GET /echo HTTP/1.1\r\nHost: localhost\r\n"
+                         "Connection: Upgrade, close\r\n\r\n",
+                         /*expect_body=*/true, &resp));
+    EXPECT_TRUE(resp.closed) << resp.headers;
+}
+
+TEST_F(HttpResponseSemanticsTest, Http11CloseSubstringIsNotClose) {
+    RawResponse resp;
+    ASSERT_TRUE(Exchange(loop_, port_,
+                         "GET /echo HTTP/1.1\r\nHost: localhost\r\n"
+                         "Connection: x-close-ish\r\n\r\n",
+                         /*expect_body=*/true, &resp));
+    EXPECT_FALSE(resp.closed) << resp.headers;
+}
+
+TEST_F(HttpResponseSemanticsTest, Http10KeepAliveSubstringStaysClosed) {
+    RawResponse resp;
+    ASSERT_TRUE(Exchange(loop_, port_,
+                         "GET /echo HTTP/1.0\r\nHost: localhost\r\n"
+                         "Connection: keep-alive-x\r\n\r\n",
+                         /*expect_body=*/true, &resp));
+    EXPECT_TRUE(resp.closed) << resp.headers;
 }
