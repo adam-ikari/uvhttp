@@ -241,8 +241,9 @@ TEST_F(UvhttpProtocolUpgradeAPICoverageTest, SetLifecycleValid) {
 
     EXPECT_EQ(result, UVHTTP_OK);
 
-    /* uvhttp_connection_set_lifecycle 分配了 conn->lifecycle, 原始 malloc 的连接
-     * 不走 uvhttp_connection_free, 需手动释放该子对象避免泄漏 */
+    /* uvhttp_connection_set_lifecycle allocated conn->lifecycle; a connection
+     * created with raw malloc does not go through uvhttp_connection_free, so
+     * that sub-object must be freed manually to avoid a leak. */
     if (conn->lifecycle) {
         uvhttp_free(conn->lifecycle);
         conn->lifecycle = nullptr;
@@ -336,4 +337,52 @@ TEST_F(UvhttpProtocolUpgradeAPICoverageTest, UnregisterProtocolEmptyName) {
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
+}
+/* Registry identity rules: names are case-insensitive (they are normalized
+ * to lowercase), and the registry is bounded at 10 protocols. Both limits are
+ * silent failure modes for an embedder if not pinned. */
+TEST_F(UvhttpProtocolUpgradeAPICoverageTest, RegisterProtocolDuplicateIsCaseInsensitive) {
+    ASSERT_EQ(uvhttp_server_register_protocol_upgrade(
+                  server, "myproto", "myproto", mock_detector, mock_handler, nullptr),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_register_protocol_upgrade(
+                  server, "MyProto", "myproto", mock_detector, mock_handler, nullptr),
+              UVHTTP_ERROR_ALREADY_EXISTS);
+}
+
+TEST_F(UvhttpProtocolUpgradeAPICoverageTest, RegisterProtocolRegistryIsBoundedAt10) {
+    /* Previous tests in the suite share one server (allocator reuse makes the
+     * address identical), and its registry already holds protocols: start
+     * from an empty registry so the capacity check is what this test sees. */
+    uvhttp_server_free(server);
+    ASSERT_EQ(uvhttp_server_new(uv_default_loop(), &server), UVHTTP_OK);
+    uvhttp_protocol_registry_t* registry =
+        (uvhttp_protocol_registry_t*)server->protocol_registry;
+    ASSERT_NE(registry, nullptr);
+    size_t base = registry->protocol_count;
+    char name[32];
+    for (int i = 0; i < 10 - (int)base; ++i) {
+        snprintf(name, sizeof(name), "proto%d", i);
+        ASSERT_EQ(uvhttp_server_register_protocol_upgrade(
+                      server, name, nullptr, mock_detector, mock_handler, nullptr),
+                  UVHTTP_OK)
+            << "registration " << i;
+    }
+    EXPECT_EQ(uvhttp_server_register_protocol_upgrade(
+                  server, "proto10", nullptr, mock_detector, mock_handler, nullptr),
+              UVHTTP_ERROR_INVALID_PARAM)
+        << "the 11th protocol exceeds the registry capacity";
+
+    /* A name already registered is rejected before the capacity check, so
+     * the error stays ALREADY_EXISTS, not a misleading INVALID_PARAM. */
+    EXPECT_EQ(uvhttp_server_register_protocol_upgrade(
+                  server, "proto0", nullptr, mock_detector, mock_handler, nullptr),
+              UVHTTP_ERROR_ALREADY_EXISTS);
+
+    /* Unregistering frees a slot. */
+    ASSERT_EQ(uvhttp_server_unregister_protocol_upgrade(server, "proto0"),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_register_protocol_upgrade(
+                  server, "proto10", nullptr, mock_detector, mock_handler, nullptr),
+              UVHTTP_OK);
 }
