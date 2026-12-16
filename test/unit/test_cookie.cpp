@@ -121,6 +121,30 @@ TEST_F(CookieTest, SerializesMinimalCookie) {
     EXPECT_STREQ(response_.headers[0].value, "k=v");
 }
 
+/* same_site 的取值校验大小写不敏感，但写出的是调用方给的原文：合法
+ * 变体（lax）必须被接受并原样送达，而不是被规范化或拒绝。 */
+TEST_F(CookieTest, SameSiteIsCaseInsensitiveButPreserved) {
+    uvhttp_cookie_t cookie = {"k", "v", nullptr, nullptr, -1, 0, 0, "lax"};
+    ASSERT_EQ(uvhttp_response_add_cookie(&response_, &cookie), UVHTTP_OK);
+    ASSERT_EQ(response_.header_count, 1u);
+    EXPECT_STREQ(response_.headers[0].value, "k=v; SameSite=lax");
+}
+
+/* Max-Age 用 long：INT_MAX 以上的值必须完整写出，不能被 int 截断成负数
+ * 或省略。0 是合法值（立即过期），只有负值才表示省略。 */
+TEST_F(CookieTest, MaxAgeZeroAndLargeValueAreWritten) {
+    uvhttp_cookie_t zero = {"k", "v", nullptr, nullptr, 0, 0, 0, nullptr};
+    ASSERT_EQ(uvhttp_response_add_cookie(&response_, &zero), UVHTTP_OK);
+    EXPECT_STREQ(response_.headers[0].value, "k=v; Max-Age=0");
+
+    uvhttp_cookie_t large = {"k", "v", nullptr, nullptr, 2147483648L, 0, 0,
+                             nullptr};
+    ASSERT_EQ(uvhttp_response_add_cookie(&response_, &large), UVHTTP_OK);
+    char expected[64];
+    snprintf(expected, sizeof(expected), "k=v; Max-Age=%ld", 2147483648L);
+    EXPECT_STREQ(response_.headers[1].value, expected);
+}
+
 TEST_F(CookieTest, AppendsOneHeaderPerCookie) {
     uvhttp_cookie_t c1 = {"a", "1", nullptr, nullptr, -1, 0, 0, nullptr};
     uvhttp_cookie_t c2 = {"b", "2", nullptr, nullptr, -1, 0, 0, nullptr};
