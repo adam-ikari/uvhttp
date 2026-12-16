@@ -142,19 +142,36 @@ static void set_param_name(uvhttp_route_node_t* node, const char* name) {
 }
 
 // find or create child node - returns index into node pool
+//
+// A node is identified by (segment text, is_param). A leaf additionally holds
+// a single method+handler, so when the new route ends here and the existing
+// leaf serves a different method we create a sibling instead of reusing it:
+// otherwise the later registration would silently overwrite the earlier one
+// (the hash-table implementation keys entries by path+method and keeps both).
 static uint32_t find_or_create_child(uvhttp_router_t* router,
                                      uint32_t parent_index, const char* segment,
-                                     int is_param) {
+                                     int is_param, int is_final,
+                                     uvhttp_method_t method) {
     uvhttp_route_node_t* parent = &router->node_pool[parent_index];
 
     // find existing child node
     for (size_t i = 0; i < parent->child_count; i++) {
         uint32_t child_index = parent->child_indices[i];
         uvhttp_route_node_t* child = &router->node_pool[child_index];
-        if (strncmp(child->segment_data, segment, child->segment_len) == 0 &&
-            strlen(segment) == child->segment_len) {
-            return child_index;
+        if (child->is_param != is_param) {
+            continue;
         }
+        if (strncmp(child->segment_data, segment, child->segment_len) != 0 ||
+            strlen(segment) != child->segment_len) {
+            continue;
+        }
+        // Reuse a non-leaf node, or a leaf already serving this method (the
+        // caller then reports ALREADY_EXISTS). A leaf of another method gets a
+        // sibling so both stay routable.
+        if (is_final && child->handler && child->method != method) {
+            continue;
+        }
+        return child_index;
     }
 
     // create new child node
@@ -358,13 +375,15 @@ static uvhttp_error_t migrate_to_trie(uvhttp_router_t* router) {
 
         char* token = strtok(path_copy, "/");
         while (token) {
+            char* next_token = strtok(NULL, "/");
             int is_param = (token[0] == ':');
             if (is_param) {
                 token++;
             }
 
             uint32_t child_index =
-                find_or_create_child(router, current_index, token, is_param);
+                find_or_create_child(router, current_index, token, is_param,
+                                     next_token == NULL, route->method);
             if (child_index == UINT32_MAX) {
                 /* Migration is all-or-nothing: leave the array routes attached
                  * and use_trie at 0. The router keeps serving every route it
@@ -390,7 +409,7 @@ static uvhttp_error_t migrate_to_trie(uvhttp_router_t* router) {
             }
             current_index = child_index;
 
-            token = strtok(NULL, "/");
+            token = next_token;
         }
 
         // sethandler
@@ -458,13 +477,15 @@ uvhttp_error_t uvhttp_router_add_route_method(
 
         char* token = strtok(path_copy, "/");
         while (token) {
+            char* next_token = strtok(NULL, "/");
             int is_param = (token[0] == ':');
             if (is_param) {
                 token++;
             }
 
             uint32_t child_index =
-                find_or_create_child(router, current_index, token, is_param);
+                find_or_create_child(router, current_index, token, is_param,
+                                     next_token == NULL, method);
             if (child_index == UINT32_MAX) {
                 return UVHTTP_ERROR_OUT_OF_MEMORY;
             }
@@ -473,7 +494,7 @@ uvhttp_error_t uvhttp_router_add_route_method(
             }
             current_index = child_index;
 
-            token = strtok(NULL, "/");
+            token = next_token;
         }
 
         // sethandler

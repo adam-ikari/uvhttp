@@ -769,16 +769,20 @@ TEST_F(RouterBoostCoverageTest, TrieMode_ParamAtDifferentDepths) {
 }
 
 TEST_F(RouterBoostCoverageTest, TrieMode_SamePrefixDifferentMethods) {
-    // In trie mode, the same path can only have one method handler.
-    // Adding another method to the same path overwrites the previous one.
-    // The last added handler wins.
-    uvhttp_router_add_route_method(router, "/resource/:id", UVHTTP_GET,
-                                   dummy_handler);
-    uvhttp_router_add_route_method(router, "/resource/:id", UVHTTP_POST,
-                                   dummy_handler2);
+    // A trie leaf holds one method, so a second method on the same path gets a
+    // sibling leaf instead of overwriting the first one. Both stay routable,
+    // matching the array and hash-table implementations.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/resource/:id",
+                                             UVHTTP_GET, dummy_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/resource/:id",
+                                             UVHTTP_POST, dummy_handler2),
+              UVHTTP_OK);
 
     uvhttp_route_match_t match;
-    // POST handler overwrote GET handler since they share the same trie node
+    EXPECT_EQ(uvhttp_router_match(router, "/resource/1", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
     EXPECT_EQ(uvhttp_router_match(router, "/resource/1", "POST", &match),
               UVHTTP_OK);
     EXPECT_EQ(match.handler, dummy_handler2);
@@ -792,6 +796,60 @@ TEST_F(RouterBoostCoverageTest, TrieMode_SamePrefixDifferentMethods) {
 
     EXPECT_EQ(uvhttp_router_match(router, "/other/1", "PUT", &match),
               UVHTTP_ERROR_NOT_FOUND);
+}
+
+TEST_F(RouterBoostCoverageTest,
+       TrieMode_MultipleMethodsSamePathAfterMigration) {
+    // Array mode keeps every method on a path; migration to the trie must not
+    // collapse them into the last one.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/api/users", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/api/users", UVHTTP_POST,
+                                             dummy_handler2),
+              UVHTTP_OK);
+    EXPECT_EQ(router->use_trie, 0);
+
+    // A parameter route forces migration.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/p/:id", UVHTTP_GET,
+                                             dummy_handler3),
+              UVHTTP_OK);
+    EXPECT_EQ(router->use_trie, 1);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "GET"),
+              dummy_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "POST"),
+              dummy_handler2);
+
+    // Registering a third method after migration keeps the first two too.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/api/users", UVHTTP_PUT,
+                                             dummy_handler3),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "GET"),
+              dummy_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "POST"),
+              dummy_handler2);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "PUT"),
+              dummy_handler3);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "DELETE"),
+              nullptr);
+}
+
+TEST_F(RouterBoostCoverageTest, TrieMode_StaticAndParamSegmentCoexist) {
+    // "foo" (static) and ":foo" (param) are different segments even though the
+    // text after the colon is the same. Sharing a node made the param route
+    // look like a duplicate and broke matching for other values.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/x/foo", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/x/:foo", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_OK);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/x/foo", "GET"),
+              dummy_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/x/bar", "GET"),
+              dummy_handler2);
 }
 
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {
