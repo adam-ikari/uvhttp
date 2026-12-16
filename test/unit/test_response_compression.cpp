@@ -335,3 +335,37 @@ TEST_F(UvhttpCompressionTest, ManyHeadersForceHeaderBufferGrow) {
         << "final response incomplete";
     uvhttp_free(data);
 }
+
+/* Header block details that the compressed-body tests do not reach: an empty
+ * response declares Content-Length: 0, and headers beyond the inline
+ * capacity live in the heap array that cleanup must free (ASan checks it). */
+TEST_F(UvhttpCompressionTest, EmptyResponseDeclaresZeroLength) {
+    char* data = nullptr;
+    size_t len = 0;
+    ASSERT_EQ(uvhttp_response_build_data(&response, &data, &len), UVHTTP_OK);
+    ASSERT_NE(data, nullptr);
+    std::string wire(data, len);
+    EXPECT_NE(wire.find("Content-Type: text/plain\r\n"), std::string::npos);
+    EXPECT_NE(wire.find("Content-Length: 0\r\n"), std::string::npos);
+    EXPECT_NE(wire.find("Connection: keep-alive\r\n"), std::string::npos);
+    uvhttp_free(data);
+}
+
+TEST_F(UvhttpCompressionTest, HeadersBeyondInlineCapacityAreFreed) {
+    /* UVHTTP_INLINE_HEADERS_CAPACITY is 32: the 33rd header allocates
+     * headers_extra, which TearDown's cleanup must release. */
+    for (int i = 0; i < UVHTTP_INLINE_HEADERS_CAPACITY + 3; ++i) {
+        std::string name = "X-Extra-" + std::to_string(i);
+        ASSERT_EQ(uvhttp_response_set_header(&response, name.c_str(), "v"),
+                  UVHTTP_OK);
+    }
+    EXPECT_GE(response.header_count,
+              (size_t)UVHTTP_INLINE_HEADERS_CAPACITY + 1);
+    char* data = nullptr;
+    size_t len = 0;
+    ASSERT_EQ(uvhttp_response_build_data(&response, &data, &len), UVHTTP_OK);
+    std::string wire(data, len);
+    EXPECT_NE(wire.find("X-Extra-32: v\r\n"), std::string::npos);
+    EXPECT_NE(wire.find("X-Extra-34: v\r\n"), std::string::npos);
+    uvhttp_free(data);
+}
