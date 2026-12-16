@@ -1,85 +1,85 @@
-# 贡献指南
+# Contributing
 
-感谢您对 UVHTTP 项目的关注！本文档将指导您如何为 UVHTTP 库的开发做出贡献。
+Thank you for your interest in UVHTTP! This document explains how to contribute to the UVHTTP library.
 
-## 开发流程
+## Development workflow
 
-### 构建模式
+### Build modes
 
-UVHTTP 项目定义了三种构建模式（Release、Debug、Coverage），详细的构建模式规范请参考 [docs/zh/dev/BUILD_MODES.md](docs/zh/dev/BUILD_MODES.md)。
+UVHTTP defines three build modes (Release, Debug, Coverage). For the full build-mode specification see [docs/dev/BUILD_MODES.md](docs/dev/BUILD_MODES.md).
 
-**重要提示**：性能测试必须使用 Release 模式，否则数据不准确。
+**Important**: performance tests must run in Release mode, otherwise the numbers are meaningless.
 
-### 性能测量：禁止在本机下结论
+### Performance measurement: never conclude from this machine
 
-**不要在本机跑用于下结论的性能测量**——配对 A/B、交替测量、中位数比值一律不行。本机测出的数字只能用于"确认代码路径被执行到了"这类非性能判断，且不得写进 commit、PR 或任何结论。
+**Do not run performance measurements on this machine to draw conclusions** -- no paired A/B, no alternating runs, no median ratios. Numbers measured here may only serve non-performance judgments such as "the code path was actually executed", and must not go into a commit, a PR, or any conclusion.
 
-原因是本机热降频主导方差：10 轮连续压测里前 3 轮跑在涡轮频率、之后回落，CV 40%+；换机器也不解决——CI 跨 run 方差同样可达 ~40%（共享 VM）。**任何依赖连续多轮的本机测量都会踩到热状态漂移**，而剔除"受干扰轮次"是主观判断，数据集无法复现。
+The reason is that thermal throttling dominates the variance here: over 10 consecutive load runs the first 3 run at turbo clocks and the rest drop back, with CV above 40%; a different machine does not help -- cross-run variance on CI is also up to ~40% (shared VM). **Any local measurement spanning several rounds hits thermal drift**, and dropping "disturbed rounds" is a subjective choice that cannot be reproduced.
 
-正确做法：
+Do this instead:
 
-1. **先算上限，通常不需要测** — 待测改动的影响若低于噪声（本项目 runner 跨 run 方差 ~40%），直接不测，结论写"预期影响低于测量阈值"。
-2. **要测就走 CI 门禁** — `.github/workflows/ci-benchmark.yml` 的同机配对比较：head 与 base 在同一 job、同一 runner 构建并交替测量，按 round 配对取比值中位数。
-3. **临时手测** — 用 `workflow_dispatch` 触发 CI 上的基准，不在本机跑 wrk。
+1. **Compute the bound first; usually you do not need to measure** -- if the expected effect is below the noise floor (runner cross-run variance is ~40% here), skip measuring and write "expected impact below the measurement threshold".
+2. **When you must measure, use the CI gate** -- the same-machine paired comparison in `.github/workflows/ci-benchmark.yml`: head and base are built in the same job on the same runner and measured alternately, then per-round ratios are paired and the median is taken.
+3. **Ad-hoc manual runs** -- trigger the benchmark on CI with `workflow_dispatch`; do not run wrk locally.
 
-判据：动本机 wrk 前先问——这个结论会写进哪里？上限算过吗？真的要测吗？要测就走 CI，不走本机。
+Rule of thumb: before running wrk locally ask -- where will this conclusion go? Have I computed the bound? Do I really need to measure? If yes, measure on CI, not here.
 
-### 分支策略
+### Branch strategy
 
-`main` 是唯一的长期分支且受保护；不存在 `develop` 分支。所有改动都通过短生命周期分支和 PR 合入 `main`，发布通过 tag / prerelease 触发门禁。
+`main` is the only long-lived branch and it is protected; there is no `develop` branch. Every change goes through a short-lived branch and a PR into `main`; releases trigger the gate via tag / prerelease.
 
-**分支命名规范**：
-- `feat/功能描述` - 新功能开发
-- `fix/问题描述` - Bug 修复
-- `refactor/重构描述` - 代码重构
-- `docs/文档更新` - 文档更新
-- `test/测试相关` - 测试相关
-- `chore/工具链描述` - 构建、CI、依赖维护
+**Branch naming**:
+- `feat/description` - new feature
+- `fix/description` - bug fix
+- `refactor/description` - refactor
+- `docs/description` - documentation
+- `test/description` - tests
+- `chore/description` - build, CI, dependency maintenance
 
-### 开发步骤
+### Steps
 
-1. **从最新的 main 创建分支**
+1. **Branch from the latest main**
    ```bash
    git switch main
    git pull --ff-only
    git switch -c fix/your-fix
    ```
 
-2. **开发和本地验证**
+2. **Develop and verify locally**
    ```bash
-   make build          # Debug 构建
-   make test           # ctest，跑全部已注册测试
-   make check-syntax   # 源码语法检查
-   make check-docs     # 中英文同步 + 内部链接
+   make build          # Debug build
+   make test           # ctest, runs every registered test
+   make check-syntax   # source syntax check
+   make check-docs     # EN/ZH sync + internal links
    ```
-   新增行为必须有能在改坏实现后变红的测试，并遵循代码风格规范。
+   New behavior needs a test that turns red when the implementation is broken, and must follow the style guide.
 
-3. **提交更改**
+3. **Commit**
    ```bash
    git add <files>
-   git commit -m "feat: 添加新功能描述"
+   git commit -m "feat: describe the new feature"
    ```
 
-4. **推送并创建 PR**
+4. **Push and open a PR**
    ```bash
    git push -u origin fix/your-fix
    gh pr create --base main
    ```
 
-5. **等待门禁**
-   - PR CI（`ci-pr.yml`）只做编译、cppcheck、文档同步和裁剪配置编译，**不跑完整测试**；完整测试在 prerelease 的 `ci-release-gate.yml` 中执行。
-   - 因此提交 PR 前必须在本地跑过 `make test`，不能把「CI 没红」当作测试通过。
-   - 文档改动必须中英文同一次提交更新，`doc-sync-check` 会比较两侧文件的提交时间。
+5. **Wait for the gates**
+   - PR CI (`ci-pr.yml`) only compiles, runs cppcheck, checks doc sync and builds reduced configurations; it **does not run the full test suite**. The full suite runs in `ci-release-gate.yml` on a prerelease.
+   - So `make test` must pass locally before you open the PR; "CI is not red" is not evidence that the tests pass.
+   - Documentation changes must update English and Chinese in the same commit; `doc-sync-check` compares the commit times of the two files.
 
-6. **合并 PR**
-   - 至少 1 人审查批准
-   - 所有必需检查通过后合并到 `main`（仓库使用 merge commit）；不要直接推送 `main`
+6. **Merge the PR**
+   - At least one approving review
+   - Merge into `main` once all required checks pass (the repo uses merge commits); never push to `main` directly
 
-## 代码规范
+## Code conventions
 
-### 提交信息格式
+### Commit message format
 
-使用 [Conventional Commits](https://www.conventionalcommits.org/) 格式：
+Use [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```
 <type>(<scope>): <subject>
@@ -89,163 +89,131 @@ UVHTTP 项目定义了三种构建模式（Release、Debug、Coverage），详�
 <footer>
 ```
 
-**类型（type）**：
-- `feat`: 新功能
-- `fix`: Bug 修复
-- `docs`: 文档更新
-- `style`: 代码格式（不影响功能）
-- `refactor`: 重构
-- `test`: 测试相关
-- `chore`: 构建/工具链相关
-- `perf`: 性能优化
+**Types**:
+- `feat`: new feature
+- `fix`: bug fix
+- `docs`: documentation
+- `style`: formatting (no behavior change)
+- `refactor`: refactor
+- `test`: tests
+- `chore`: build / tooling
+- `perf`: performance
 
-**示例**：
+**Example**:
 ```
-feat(server): 添加 WebSocket 连接池支持
+feat(server): add WebSocket connection pool support
 
-- 实现连接池管理
-- 添加连接超时检测
-- 优化连接复用逻辑
+- Implement connection pool management
+- Add connection timeout detection
+- Optimize connection reuse
 
 Closes #123
 ```
 
-### 代码风格
+### Style
 
-- 使用 C99 标准
-- 4 空格缩进
-- K&R 风格大括号
-- 函数命名：`uvhttp_module_action`
-- 类型命名：`uvhttp_name_t`
-- 常量命名：`UVHTTP_UPPER_CASE`
+- C99
+- 4-space indentation
+- K&R braces
+- Functions: `uvhttp_module_action`
+- Types: `uvhttp_name_t`
+- Constants: `UVHTTP_UPPER_CASE`
 
-### 代码审查清单
+### Review checklist
 
-在提交 PR 前，请确保：
+Before opening a PR, make sure that:
 
-- [ ] 代码遵循项目风格规范
-- [ ] 添加了必要的单元测试
-- [ ] 所有测试通过
-- [ ] 没有编译警告
-- [ ] 更新了相关文档
-- [ ] 提交信息格式正确
-- [ ] 没有引入新的安全漏洞
-- [ ] 内存管理正确（使用 `uvhttp_alloc`/`uvhttp_free`，不要混用 `malloc`/`free`）
-- [ ] 错误处理完整
+- [ ] The code follows the project style
+- [ ] Necessary unit tests were added
+- [ ] All tests pass
+- [ ] There are no compiler warnings
+- [ ] Related documentation was updated
+- [ ] Commit messages are well-formed
+- [ ] No new security holes were introduced
+- [ ] Memory management is correct (use `uvhttp_alloc`/`uvhttp_free`, never mix in `malloc`/`free`)
+- [ ] Error handling is complete
 
-### 本项目易漏的检查点
+### Easy-to-miss checkpoints in this project
 
-以下每一条都在本项目造成过实际返工，均为「看代码看不出来、跑一遍也未必暴露」的类型：
+Each of these caused real rework here, and each is the kind of thing that "reading the code does not show and running once may not expose":
 
-- [ ] **测试真的会被执行到** — `manual/*.c` 会被 CMake 编译但**不会注册进 ctest**（只有 `add_test` 的测试才跑）。放进 manual 目录的测试 CI 永远不会执行。要进 CI 门禁必须放 `test/unit/`。
-- [ ] **新增测试文件在裁剪构建下能编译** — `build-matrix` 的 `minimal` 配置关掉 WebSocket/HTTPS/static-files/LRU/compression，传递 include 会被裁掉。测试文件要**直接 include 自己调用的头**，不能依赖传递包含（`fuzz_*.c` 需要 `uvhttp_features.h` 同理）。
-- [ ] **`.clang-format` 无重复键** — clang-format 18 拒绝解析含重复 mapping key 的配置。用工具校验而非凭印象；PyYAML 的 `safe_load` 默认**接受**重复键，是假阴性。
-- [ ] **socket/loop 类测试的 fd 与 handle 释放** — 内存测试的 fd 泄漏 ASan 查不到（fd 不在 malloc 域）。fixture 内每条 `return`/提前退出路径都要 `close(fd)`；read 循环的退出条件要基于**实际收到的 body 长度**，而非 `Content-Length` 值混算，否则 TCP 分段投递时会读到截断 body 假失败。
-- [ ] **CI 步骤顺序本身是正确性的一部分** — `upload-artifact`/`if: failure()` 只对**已执行过**的步骤生效。crash artifact 上传等收尾步骤必须排在**所有**会被 crash 打断的 Run 步骤之后，否则最需要留证时反而丢证据。
-- [ ] **响应体长度写字节数，不写字符数** — `uvhttp_respond` 的 body 长度参数是 C 字符串的**字节数**。UTF-8 中文按字节算：`"中间件测试"` 是 15 字节，不是 5 个字符。写错会截断响应或留下尾随 NUL，前端 `JSON.parse` 直接失败。优先写 `strlen("...")` 让编译器算；examples 由 `scripts/ci/check_response_lengths.py` 在 PR 和发布门禁中扫描。
-- [ ] **变异验证新测试有牙齿** — 造一个该测试本应捕获的 bug（如丢一个 iovec、破坏阈值边界），确认测试**变红**。一个改错了也照样绿的新测试，等于没有测试。门禁同理：本次长度门禁用「把 15 改成 5」验证过确实 exit 1。
-- [ ] **新增 fuzz harness 能在空 corpus 下命中回调** — 从空 corpus 起步跑短程，若 cov 长期停在个位数说明没触达目标函数。构造函数要「用真实 API 驱动」，不要自造不存在的接口（历史 `fuzz_request.c` 曾引用不存在的 `uvhttp_request_parse` 而从未编译）。
+- [ ] **The test actually runs** -- `manual/*.c` is compiled by CMake but **not registered in ctest** (only tests with `add_test` run). A test dropped into the manual directory never runs in CI. To be gated it must live in `test/unit/`.
+- [ ] **A new test file compiles in reduced builds** -- the `minimal` configuration of `build-matrix` disables WebSocket/HTTPS/static-files/LRU/compression, which cuts off transitively included headers. Test files must **include the headers they call directly**, not rely on transitive includes (same reason `fuzz_*.c` needs `uvhttp_features.h`).
+- [ ] **`.clang-format` has no duplicate keys** -- clang-format 18 refuses a config with a duplicate mapping key. Validate with a tool instead of by eye; PyYAML's `safe_load` **accepts** duplicate keys by default, which is a false negative.
+- [ ] **fd and handle release in socket/loop tests** -- ASan cannot see fd leaks (fds are not malloc memory). Every `return`/early-exit path in a fixture must `close(fd)`; a read loop's exit condition must be based on the **body length actually received**, not a mix with the `Content-Length` value, or TCP segmentation yields a truncated body and a false failure.
+- [ ] **CI step order is itself part of correctness** -- `upload-artifact`/`if: failure()` only apply to steps that **already ran**. Cleanup steps such as crash artifact upload must come after **every** Run step that a crash could interrupt, or you lose the evidence exactly when you need it most.
+- [ ] **Response body length is in bytes, not characters** -- the body length argument of `uvhttp_respond` is the **byte** count of a C string. UTF-8 text counts by bytes: `"middleware test"` is 15 bytes, not 15 characters (and a Chinese string of 5 characters is 15 bytes). A wrong value truncates the response or leaves a trailing NUL, and `JSON.parse` on the front end fails outright. Prefer `strlen("...")` so the compiler computes it; examples are scanned by `scripts/ci/check_response_lengths.py` in the PR and release gates.
+- [ ] **Mutation-verify that a new test has teeth** -- create the bug the test is supposed to catch (drop an iovec, break a threshold boundary) and confirm the test **turns red**. A new test that stays green when the code is broken is no test at all. The same goes for gates: the length gate was verified by changing a 15 to a 5 and confirming exit 1.
+- [ ] **A new fuzz harness reaches its callback on an empty corpus** -- run a short session from an empty corpus; coverage stuck in the single digits means the target function is never reached. Drive the harness with the real API instead of inventing interfaces that do not exist (the old `fuzz_request.c` referenced a nonexistent `uvhttp_request_parse` and never compiled).
 
-## 文档规范
+## Documentation conventions
 
-### 文档双语要求
+### Language policy
 
-UVHTTP 项目要求所有非代码生成的文档必须提供中英双语版本，以支持全球贡献者和用户。
+UVHTTP is an international open-source project: source code, comments, and project documentation are written in English. Only the documentation website (`docs/` and `docs/zh/` under VitePress) is multilingual; README_CN.md stays as the Chinese landing page of that site.
 
-- 中英文必须**同一次提交**更新；`doc-sync-check` 比较成对文件最后一次提交的时间，中文版不能早于英文版。
-- 本地检查：`bash scripts/check-doc-sync.sh --check`。CI 只配对面向用户的英文文档：`docs/api/`、`docs/dev/`、`docs/spec/`、`docs/releases/`、`docs/superpowers/`、`docs/code-review/` 以及 `AGILE.md`、`development-rhythm.md`、`release-strategy.md` 等流程文档被排除，`docs/zh/` 作为中文侧单独处理；完整名单见脚本的 `is_in_scope`。
-- 内部链接检查：`bash scripts/check-links.sh`；也可直接运行 `make check-docs`。
-- Markdown 写作规范见 [docs/dev/MARKDOWN_STYLE_GUIDE.md](docs/dev/MARKDOWN_STYLE_GUIDE.md)。
+- Keep the paired EN/ZH site pages updated in the **same commit**; `doc-sync-check` compares the last commit time of each pair, and the Chinese side must not be older than the English one.
+- Local check: `bash scripts/check-doc-sync.sh --check`. CI pairs only user-facing English docs: `docs/api/`, `docs/dev/`, `docs/spec/`, `docs/releases/`, `docs/superpowers/`, `docs/code-review/` and process docs such as `AGILE.md`, `development-rhythm.md`, `release-strategy.md` are excluded, and `docs/zh/` is handled as the Chinese side; see `is_in_scope` in the script for the full list.
+- Internal links: `bash scripts/check-links.sh`; or just run `make check-docs`.
+- Markdown style: [docs/dev/MARKDOWN_STYLE_GUIDE.md](docs/dev/MARKDOWN_STYLE_GUIDE.md).
 
-### 文档分类
+### Documentation categories
 
-#### 1. 代码生成文档（无需双语）
+#### 1. Generated docs (no translation)
 
-**位置**: `docs/api/.doxygen/xml/`（Doxygen XML）与 `docs/api/generated/`（转换后的 Markdown）
+**Location**: `docs/api/.doxygen/xml/` (Doxygen XML) and `docs/api/generated/` (converted Markdown)
 
-这些文档从代码注释自动生成，不需要人工翻译。由 `make docs` 重新生成，不要手改。
+Generated from code comments; never translate or hand-edit. Regenerate with `make docs`.
 
-#### 2. 人工维护文档（必须双语）
+#### 2. Hand-maintained docs (English)
 
-**站点与参考**：
-- `docs/index.md` ↔ `docs/zh/index.md`
-- `docs/MEMORY_SAFETY.md` ↔ `docs/zh/MEMORY_SAFETY.md`
-- `docs/guide/CHANGELOG.md` ↔ `docs/zh/guide/CHANGELOG.md`
-- `docs/guide/FAQ.md` ↔ `docs/zh/guide/FAQ.md`
-- `docs/guide/SECURITY.md` ↔ `docs/zh/guide/SECURITY.md`
+Project docs outside the website are English only. Website pages are bilingual:
+- `docs/index.md` <-> `docs/zh/index.md`
+- `docs/MEMORY_SAFETY.md` <-> `docs/zh/MEMORY_SAFETY.md`
+- `docs/guide/CHANGELOG.md` <-> `docs/zh/guide/CHANGELOG.md`
+- `docs/guide/FAQ.md` <-> `docs/zh/guide/FAQ.md`
+- `docs/guide/SECURITY.md` <-> `docs/zh/guide/SECURITY.md`
+- `docs/guide/DEVELOPER_GUIDE.md` <-> `docs/zh/guide/DEVELOPER_GUIDE.md`
+- `docs/guide/TESTING_GUIDE.md` <-> `docs/zh/guide/TESTING_GUIDE.md`
+- `docs/dev/ARCHITECTURE.md` <-> `docs/zh/dev/ARCHITECTURE.md`
+- `docs/dev/BUILD_MODES.md` <-> `docs/zh/dev/BUILD_MODES.md`
+- `docs/dev/CI_CD.md` <-> `docs/zh/dev/CI_CD.md`
 
-**开发者文档**：
-- `docs/guide/DEVELOPER_GUIDE.md` ↔ `docs/zh/guide/DEVELOPER_GUIDE.md`
-- `docs/guide/TESTING_GUIDE.md` ↔ `docs/zh/guide/TESTING_GUIDE.md`
-- `docs/dev/ARCHITECTURE.md` ↔ `docs/zh/dev/ARCHITECTURE.md`
-- `docs/dev/BUILD_MODES.md` ↔ `docs/zh/dev/BUILD_MODES.md`
-- `docs/dev/CI_CD.md` ↔ `docs/zh/dev/CI_CD.md`
+### File naming
 
-### 术语规范
+- Website English page: `docs/xxx/yyy.md`
+- Website Chinese page: `docs/zh/xxx/yyy.md`
 
-| 英文术语 | 中文术语 |
-|---------|---------|
-| Application Developer | 应用开发者 |
-| Library Developer | 库开发者 |
-| Contributor | 贡献者 |
-| Maintainer | 维护者 |
-| Build Mode | 构建模式 |
-| Release Mode | Release 模式 |
-| Debug Mode | Debug 模式 |
-| Coverage Mode | Coverage 模式 |
-| Performance Benchmark | 性能基准测试 |
-| Unit Test | 单元测试 |
-| Integration Test | 集成测试 |
-| API Reference | API 参考 |
-| Getting Started | 快速开始 |
-| Architecture | 架构 |
-| Middleware | 中间件 |
+### Documentation workflow
 
-### 翻译原则
+#### New page
 
-1. **准确性**: 确保技术术语翻译准确
-2. **一致性**: 相同术语在不同文档中翻译一致
-3. **可读性**: 翻译后的文档应符合目标语言的表达习惯
-4. **完整性**: 确保所有内容都被翻译，包括代码注释
+1. Create the English page: `docs/xxx/yyy.md`
+2. Create the Chinese page at the same time: `docs/zh/xxx/yyy.md`
+3. Keep both in sync
 
-### 文件命名
+#### Updating a page
 
-- 英文文档：`docs/xxx/yyy.md`
-- 中文文档：`docs/zh/xxx/yyy.md`
+1. Update the English and Chinese pages together
+2. Commit both files together
+3. Commit message: `docs: update <title> (EN/ZH)`
 
-### 文档工作流程
+#### Code comments
 
-#### 创建新文档
+Code comments are written in English so Doxygen can generate the English API reference.
 
-1. 创建英文文档：`docs/xxx/yyy.md`
-2. 立即创建中文文档：`docs/zh/xxx/yyy.md`
-3. 确保两个文档内容同步更新
+### Documentation review checklist
 
-#### 更新现有文档
+- [ ] English and Chinese site pages both exist and are in sync
+- [ ] Terminology is consistent
+- [ ] Formatting is correct
+- [ ] Code samples are unchanged (they are language-neutral)
+- [ ] Links resolve
+- [ ] Project docs (outside the website) are English only
 
-1. 同时更新英文和中文文档
-2. 使用 Git 提交时确保两个文件一起提交
-3. 提交信息格式：`docs: 更新文档标题（双语）`
+## Testing requirements
 
-#### 代码注释
-
-代码注释应使用英文，以便通过 Doxygen 生成英文 API 文档。
-
-### 文档审查清单
-
-在提交文档 PR 前，请确保：
-
-- [ ] 英文文档和中文文档同时存在
-- [ ] 两个文档的内容同步
-- [ ] 术语翻译一致
-- [ ] 格式正确
-- [ ] 代码示例保持不变
-- [ ] 链接地址正确
-- [ ] 提交信息包含双语说明
-
-## 测试要求
-
-### 运行测试
+### Running tests
 
 ```bash
 cd build
@@ -253,101 +221,100 @@ make
 ctest
 ```
 
-### 测试覆盖率
+### Coverage
 
-- 目标覆盖率：80%
-- 新功能必须包含测试
-- Bug 修复必须包含回归测试
+- Target: 80%
+- New features must come with tests
+- Bug fixes must come with regression tests
 
-### 选择测试形态
+### Choosing the test form
 
-不是所有测试都该放同一个目录。判断依据是**这条测试要被谁执行**：
+Not every test belongs in the same directory. The criterion is **who runs it**:
 
-| 形态 | 位置 | 谁执行 | 适用 |
+| Form | Location | Run by | Use for |
 |---|---|---|---|
-| 单元测试 | `test/unit/*.cpp` | ctest → `ubuntu-test-fast` + `asan-gate` | 需要断言的逻辑、wire 级行为、回归测试 |
-| fuzz harness | `test/fuzz/*.c` | 夜间 `ci-fuzz` | 吃不可信字节的解析/解码路径 |
-| 手动测试工具 | `manual/*.c` | **无人执行**（仅编译） | 长驻服务进程、需外部 curl 驱动 |
+| Unit test | `test/unit/*.cpp` | ctest -> `ubuntu-test-fast` + `asan-gate` | Logic needing assertions, wire-level behavior, regressions |
+| Fuzz harness | `test/fuzz/*.c` | nightly `ci-fuzz` | Parsing/decoding paths fed untrusted bytes |
+| Manual test tool | `manual/*.c` | **Nobody** (compile only) | Long-running server processes driven by external curl |
 
-**`manual/` 里的文件全部是长驻 server，不是自动化测试。** 它们从 `test/integration/` 移到 `manual/` 就是为了不让人误以为 CI 会跑：都是 `uv_run(loop, UV_RUN_DEFAULT)` 永不返回 + 打印 usage 等人用 curl 驱动。CMake 只对 `test/unit/*.cpp` 调 `add_test`，manual 目录的文件仅被编译、**从不被执行**——注册进去会撞 `ctest --timeout 90` 被杀。
+**Every file in `manual/` is a long-running server, not an automated test.** They were moved out of `test/integration/` precisely so nobody believes CI runs them: all are `uv_run(loop, UV_RUN_DEFAULT)` that never returns, plus a printed usage line for curl. CMake calls `add_test` only for `test/unit/*.cpp`; files in the manual directory are compiled and **never executed** -- registering them would just hit `ctest --timeout 90` and be killed.
 
-**不要在这些文件里用 `assert()` 做验证。** CI 只编译不运行它们；Release 构建定义 `NDEBUG`，`assert()` 会整体消失，`exit=0` 不代表检查过。本地 `make build` 是 Debug，`assert()` 反而会触发——两种结果都不是可复现的测试信号。要断言就用 gtest 放 `test/unit/`。
+**Do not use `assert()` for verification in those files.** CI only compiles them; a Release build defines `NDEBUG`, so `assert()` disappears entirely and `exit=0` proves nothing. A local `make build` is Debug, where `assert()` does fire -- neither outcome is a reproducible test signal. If you need assertions, write a gtest in `test/unit/`.
 
-**改 `.c` 前先确认它在哪些配置下会被编译。** 部分源文件整个内容被 `#if UVHTTP_FEATURE_*` 整体包裹（例如 `src/uvhttp_lru_cache.c` 被 `UVHTTP_FEATURE_STATIC_FILES` 包裹），而本地默认 `build/` 是该 feature 关闭的——**这个文件在本地根本不编译**，本地 `make` 通过不构成任何证据。判断方法：
+**Before editing a `.c` file, confirm which configurations compile it.** Some source files are wrapped whole in `#if UVHTTP_FEATURE_*` (e.g. `src/uvhttp_lru_cache.c` is wrapped in `UVHTTP_FEATURE_STATIC_FILES`), and the local default `build/` has that feature off -- **the file does not compile locally at all**, so a local `make` passing proves nothing. Check with:
 
 ```bash
 grep -n 'if UVHTTP_FEATURE' src/<file>.c
 ```
 
-若被 feature 宏整体包裹，必须用该 feature 开启的配置单独构建一次（只有 `build-matrix` 的对应条目会编它）。同理，若要用 `UVHTTP_UNUSED`（定义在 `uvhttp_features.h`），确认该文件 include 了它——靠间接包含拿到 `UVHTTP_FEATURE_*` 不等于拿到 `UVHTTP_UNUSED`。
+If the file is wrapped, build once with that feature enabled (only the matching `build-matrix` entry does). Likewise, if you use `UVHTTP_UNUSED` (defined in `uvhttp_features.h`), make sure the file includes it -- getting `UVHTTP_FEATURE_*` through an indirect include does not mean you got `UVHTTP_UNUSED`.
 
+To test real socket behavior, start a real server with gtest (`uv_tcp_getsockname` for the actual port + a blocking socket + a `uv_run(UV_RUN_NOWAIT)` pump loop); see `test/unit/test_zerocopy_threshold_wire.cpp`. Derive size/threshold parameters from the macro under test (e.g. `UVHTTP_ZEROCOPY_MIN_BODY`) rather than hard-coding them, so changing the configuration does not require changing the test.
 
-测试真实 socket 行为时用 gtest 起真实 server（`uv_tcp_getsockname` 取实际端口 + 阻塞 socket + `uv_run(UV_RUN_NOWAIT)` 泵循环），见 `test/unit/test_zerocopy_threshold_wire.cpp`。尺寸/阈值类参数从被测宏推导（如 `UVHTTP_ZEROCOPY_MIN_BODY`），不要硬编码——这样改配置无需改测试。
+## Release process
 
-## 发布流程
+The full process is in [`docs/release-strategy.md`](docs/release-strategy.md). In short:
 
-发布流程详见 [`docs/release-strategy.md`](docs/release-strategy.md)，要点：
+1. **Prerelease**: full tests pass (ASan/UBSan/ctest) -> update the `VERSION` file + `docs/guide/CHANGELOG.md` (EN+ZH) -> create and push the Git tag `vX.Y.Z` -> `gh release create vX.Y.Z --prerelease` -> the same-machine paired benchmark gate (`ci-benchmark`, head vs the previous release, 10% threshold) runs automatically.
+2. **Promote**: once the benchmark gate is green -> `gh release edit vX.Y.Z --latest` (drop the prerelease flag) -> merging main through a PR triggers the docs deployment.
 
-1. **预发布**：全测通过（ASan/UBSan/ctest）→ 更新 `VERSION` 文件 + `docs/guide/CHANGELOG.md`（EN+ZH）→ 创建 Git tag `vX.Y.Z` 并推送 → `gh release create vX.Y.Z --prerelease` → 自动触发 `ci-benchmark` 同机配对门禁（head vs 上一个 release，10% 阈值）
-2. **转正式**：确认 benchmark 门禁绿 → `gh release edit vX.Y.Z --latest`（移除 prerelease 标记）→ main 经 PR 合并触发文档部署
+### Pre-release checklist
 
-### 发布前检查清单
+- [ ] All tests pass (`make test`)
+- [ ] ASan clean (`asan-gate`)
+- [ ] UBSan clean (`test-ubsan` in `ci-nightly`)
+- [ ] `build-matrix` compiles in every configuration (all-on / minimal / router-cache / static-files / no-compression)
+- [ ] `code-quality-check` (cppcheck) passes
+- [ ] `doc-sync-check` + `check-links` pass
+- [ ] The four ci-fuzz harnesses do not crash
+- [ ] CHANGELOG updated (EN+ZH)
+- [ ] VERSION updated
+- [ ] Git tag created and pushed
+- [ ] **Benchmark regression gate passes** (CI / gate green) -- the core quality gate, comparing head against the previous release
+- [ ] Prerelease created (`--prerelease`)
+- [ ] Final release confirmed once the gate is green (`--latest`)
 
-- [ ] 所有测试通过（`make test` 全套通过）
-- [ ] ASan 零发现（`asan-gate`）
-- [ ] UBSan 零发现（`ci-nightly` 的 `test-ubsan`）
-- [ ] `build-matrix` 全配置编译通过（all-on / minimal / router-cache / static-files / no-compression）
-- [ ] `code-quality-check`（cppcheck）通过
-- [ ] `doc-sync-check` + `check-links` 通过
-- [ ] ci-fuzz 四 harness 无崩溃
-- [ ] CHANGELOG 已更新（EN+ZH）
-- [ ] VERSION 已更新
-- [ ] Git tag 已创建并推送
-- [ ] **Benchmark 回归门禁通过**（CI / gate 绿）——这是核心质量门禁，检测 head vs 上一个 release 的性能回归
-- [ ] 预发布 Release 已创建（`--prerelease`）
-- [ ] 门禁绿后正式 Release 确认（`--latest`）
+### Hotfix
 
-### 热修复
+Create `hotfix/vX.Y.Z` from main -> fix and test -> merge back into main via PR -> go through the same two-stage prerelease + gate (never skip the gate).
 
-从 main 创建 `hotfix/vX.Y.Z` 分支 → 修复并测试 → PR 合并回 main → 同样走预发布 + 门禁两阶段（不跳过门禁）。
+## Reporting problems
 
-## 问题报告
+### Bug reports
 
-### Bug 报告
+Use GitHub Issues and include:
 
-使用 GitHub Issues 报告 bug，请提供：
+- A clear title and description
+- Reproduction steps
+- Expected behavior
+- Actual behavior
+- Environment (OS, compiler version, ...)
+- Relevant logs or error messages
 
-- 清晰的标题和描述
-- 复现步骤
-- 预期行为
-- 实际行为
-- 环境信息（OS、编译器版本等）
-- 相关日志或错误信息
+### Feature requests
 
-### 功能请求
+Use GitHub Issues and describe:
 
-使用 GitHub Issues 提交功能请求，请描述：
+- The feature and its use cases
+- The expected behavior
+- Possible implementation approaches
+- Priority (low/medium/high)
 
-- 功能描述和用例
-- 期望的行为
-- 可能的实现方案
-- 优先级（低/中/高）
+## Code of conduct
 
-## 行为准则
+- Respect all contributors
+- Give constructive criticism
+- Focus on code quality
+- Stay professional and friendly
 
-- 尊重所有贡献者
-- 建设性批评
-- 专注于代码质量
-- 保持专业和友好
+## License
 
-## 许可证
+By contributing code you agree that your contribution is released under the MIT license.
 
-通过贡献代码，您同意您的贡献将在 MIT 许可证下发布。
+## Contact
 
-## 联系方式
+- Homepage: https://github.com/adam-ikari/uvhttp
+- Issues: https://github.com/adam-ikari/uvhttp/issues
+- Discussions: https://github.com/adam-ikari/uvhttp/discussions
 
-- 项目主页: https://github.com/adam-ikari/uvhttp
-- 问题反馈: https://github.com/adam-ikari/uvhttp/issues
-- 讨论: https://github.com/adam-ikari/uvhttp/discussions
-
-感谢您的贡献！
+Thank you for contributing!

@@ -1,61 +1,61 @@
-# TLS 版本声明修正（最小修正·范围表述）设计
+# TLS version statement correction (minimal fix, scope phrasing) design
 
-## 背景
+## Background
 
-验证结论（2026-08-12，可复现）：默认服务器配置下，TLS 1.3 与 TLS 1.2 握手均成功（openssl s_client + curl 实测），TLS 1.1 被正确拒绝（no protocols available）。mbedtls 3.6.5 默认最低版本为 TLS 1.2（`MBEDTLS_SSL_MINOR_VERSION_3`），最高为 TLS 1.3（`MBEDTLS_SSL_MINOR_VERSION_4`）；mbedtls 3.x 已彻底移除 TLS 1.0/1.1 支持，无 `MBEDTLS_SSL_MINOR_VERSION_1` 常量。
+Verification result (2026-08-12, reproducible): with the default server configuration, both TLS 1.3 and TLS 1.2 handshakes succeed (measured with openssl s_client + curl), and TLS 1.1 is correctly rejected (no protocols available). In mbedtls 3.6.5 the default minimum is TLS 1.2 (`MBEDTLS_SSL_MINOR_VERSION_3`) and the maximum is TLS 1.3 (`MBEDTLS_SSL_MINOR_VERSION_4`); mbedtls 3.x removed TLS 1.0/1.1 support entirely, and there is no `MBEDTLS_SSL_MINOR_VERSION_1` constant.
 
-运行时已同时支持 TLS 1.2/1.3，但以下声明失真，需修正为与实际一致：
+The runtime already supports TLS 1.2/1.3, but these statements are inaccurate and must be corrected:
 
-- `src/uvhttp_version.c:183` 硬编码 `info->tls_version = "TLS 1.3"`，未反映 1.2–1.3 范围
-- README、index、introduction、SECURITY、ROADMAP 多处以 "TLS 1.3" 作为唯一卖点表述
+- `src/uvhttp_version.c:183` hard-codes `info->tls_version = "TLS 1.3"`, which does not reflect the 1.2-1.3 range
+- README, index, introduction, SECURITY and ROADMAP present "TLS 1.3" as the only selling point in several places
 
-## 范围
+## Scope
 
-不改 API、不加公共接口、不改 mbedtls 配置逻辑。仅修正 1 处代码字符串 + 6 对 EN/ZH 文档表述。
+No API changes, no new public interface, no change to the mbedtls configuration logic. Only 1 code string and 6 EN/ZH doc pairs.
 
-## 改动清单
+## Change list
 
-### 代码（1 行）
+### Code (1 line)
 
-`src/uvhttp_version.c:183`：
+`src/uvhttp_version.c:183`:
 
 ```c
 info->tls_version = "TLS 1.2 - 1.3";
 ```
 
-字段语义：`uvhttp_get_config_info()` 返回的静态配置信息，描述库支持的协议范围（非当前连接所用版本）。测试（`test/unit/test_version_full_coverage.cpp:447-448,596-597`）仅断言非空，改字符串无破坏。
+Field semantics: static configuration info returned by `uvhttp_get_config_info()`, describing the protocol range the library supports (not the version of the current connection). The tests (`test/unit/test_version_full_coverage.cpp:447-448,596-597`) only assert non-emptiness, so changing the string breaks nothing.
 
-格式约定：API 返回字符串用 `TLS 1.2 - 1.3`（空格破折号，可读性优先），文档用 `TLS 1.2/1.3`（斜杠，紧凑）。两种格式并存是有意的，不统一为同一字面量。
+Format convention: API strings use `TLS 1.2 - 1.3` (spaced dash, readability first), docs use `TLS 1.2/1.3` (slash, compact). Keeping both formats is intentional; they are not unified into one literal.
 
-### 文档（6 对，EN/ZH 对称）
+### Docs (5 EN pages + their ZH website counterparts)
 
-| 文件 | 现状 | 改为 |
+| File | Current | Change to |
 |---|---|---|
 | `README.md:69` / `README_CN.md:67` | TLS 1.3 Support | TLS 1.2/1.3 Support |
 | `docs/index.md:31` / `docs/zh/index.md:31` | TLS 1.3 | TLS 1.2/1.3 |
 | `docs/guide/introduction.md:143` / `docs/zh/guide/introduction.md:137` | TLS 1.3 Support: via mbedtls | TLS 1.2/1.3 Support: via mbedtls |
-| `docs/guide/SECURITY.md:263` / `docs/zh/guide/SECURITY.md:263` | EN: TLS 1.3: Enabled by default when TLS is used / ZH: TLS 1.3: 使用 TLS 时默认启用 | EN: TLS 1.2/1.3: both enabled by default, TLS 1.3 as maximum / ZH: TLS 1.2/1.3: 使用 TLS 时均默认启用，TLS 1.3 为最高版本 |
-| `docs/guide/ROADMAP.md:14` / `docs/zh/guide/ROADMAP.md:14` | TLS 1.3 via mbedtls / 通过 mbedtls 实现 TLS 1.3 | TLS 1.2/1.3 via mbedtls / 通过 mbedtls 实现 TLS 1.2/1.3 |
+| `docs/guide/SECURITY.md:263` / `docs/zh/guide/SECURITY.md:263` | EN: TLS 1.3 enabled by default / ZH: (website page) | EN: TLS 1.2/1.3 both enabled by default, TLS 1.3 as maximum / ZH: (website page) |
+| `docs/guide/ROADMAP.md:14` / `docs/zh/guide/ROADMAP.md:14` | TLS 1.3 via mbedtls | TLS 1.2/1.3 via mbedtls |
 
-### 不改（历史或已准确）
+### Not changed (historical or already accurate)
 
-- `docs/releases/2.3.0.md`、`docs/guide/CHANGELOG.md`（历史记录）
-- `docs/guide/FAQ.md` Q18、`docs/guide/SECURITY.md:168` 示例代码（`enable_tls13` API 用法，准确）
-- `docs/spec/tls-api.md`（已准确描述 enable/disable 语义，且 spec/ 在 check-doc-sync 排除范围）
-- `docs/dev/CI_CD_DESIGN.md`（基准测试场景描述）
-- `docs/zh/dev/ROADMAP.md`、`docs/zh/dev/SECURITY.md`（dev/ 排除范围，已准确）
-- `docs/guide/SECURITY.md:3` / `zh:3` frontmatter 描述（特性摘要，非错误声明）
+- `docs/releases/2.3.0.md`, `docs/guide/CHANGELOG.md` (historical records)
+- `docs/guide/FAQ.md` Q18, the sample code at `docs/guide/SECURITY.md:168` (`enable_tls13` API usage, accurate)
+- `docs/spec/tls-api.md` (already describes the enable/disable semantics accurately, and spec/ is excluded by check-doc-sync)
+- `docs/dev/CI_CD_DESIGN.md` (benchmark scenario description)
+- `docs/zh/dev/ROADMAP.md`, `docs/zh/dev/SECURITY.md` (dev/ is excluded, already accurate)
+- `docs/guide/SECURITY.md:3` / `zh:3` frontmatter description (a feature summary, not a wrong statement)
 
-## 验证
+## Verification
 
-1. `make test` — 101/101 保持通过
-2. `make check-syntax` — 通过
-3. `bash scripts/check-doc-sync.sh --check` — 无 outdated 对
-4. 重建后运行 `examples/07_performance/test_version_api`（调用 `uvhttp_print_build_info()`），确认输出 `Version: TLS 1.2 - 1.3`
-5. `make verify-memory-safety` — ASan/UBSan clean
+1. `make test` -- 101/101 still pass
+2. `make check-syntax` -- passes
+3. `bash scripts/check-doc-sync.sh --check` -- no outdated pairs
+4. After rebuilding, run `examples/07_performance/test_version_api` (which calls `uvhttp_print_build_info()`) and confirm the output `Version: TLS 1.2 - 1.3`
+5. `make verify-memory-safety` -- ASan/UBSan clean
 
-## 交付
+## Delivery
 
-分支 `fix/tls-version-accuracy`，PR 打向 `main`，merge 后删除分支。不提交 `deps/llhttp` 子模块脏状态。
+Branch `fix/tls-version-accuracy`, PR against `main`, delete the branch after merge. Do not commit the dirty `deps/llhttp` submodule state.
 
-关键约束：`check-doc-sync.sh` 用 commit 时间戳门禁（ZH 必须不早于 EN）。**每对 EN/ZH 文档必须同一 commit 提交**（全部 10 个文档文件一次 commit），否则 ZH 会被判为 outdated、`--check` 失败。
+Key constraint: `check-doc-sync.sh` gates on commit timestamps (ZH must not be older than EN). **Each EN/ZH pair must land in the same commit** (all 10 doc files in one commit), or ZH is judged outdated and `--check` fails.

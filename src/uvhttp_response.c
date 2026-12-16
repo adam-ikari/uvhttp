@@ -34,7 +34,7 @@
  * @param input_len Input data length
  * @param output Output buffer (caller must free)
  * @param output_len Output data length
- * @return uvhttp_error_t UVHTTP_OK 成功，错误码失败
+ * @return uvhttp_error_t UVHTTP_OK on success, an error code on failure
  *
  * @note Uses zlib-style deflate (from qwrt's vendored miniz) at default level 6
  * @note Emits a real gzip stream (RFC 1952: gzip header + raw deflate + CRC32
@@ -443,10 +443,11 @@ uvhttp_error_t uvhttp_response_set_header(uvhttp_response_t* response,
         if (old_extra_count == 0) {
             /* first allocation, use malloc */
             new_extra = uvhttp_alloc(new_extra_count * sizeof(uvhttp_header_t));
-            /* 释放可能残留的旧 headers_extra：当 headers_capacity 恰好等于
-             * UVHTTP_INLINE_HEADERS_CAPACITY（例如之前 capacity 为 0 时首次扩展
-             * 分配了一个 0 大小的占位块）时，old_extra_count 会被记为 0
-             * 走此分支， 若不释放旧指针直接覆盖会造成内存泄漏。*/
+            /* Free any leftover old headers_extra: when headers_capacity is
+             * exactly UVHTTP_INLINE_HEADERS_CAPACITY (e.g. an earlier first
+             * expansion from capacity 0 allocated a zero-sized placeholder),
+             * old_extra_count is 0 and this branch runs; overwriting the old
+             * pointer without freeing it would leak. */
             if (response->headers_extra) {
                 uvhttp_free(response->headers_extra);
             }
@@ -744,11 +745,12 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
     char* compressed_body = NULL; /* track for cleanup */
 
 #if UVHTTP_FEATURE_COMPRESSION
-    /* 零开销检查：编译期优化会完全移除这个分支 */
+    /* Zero-overhead check: the compiler removes this branch entirely */
     if (response->compress && response->body &&
         response->body_length >= (size_t)response->compress_threshold) {
 
-        /* 先查 gzip LRU 缓存：相同 body 内容只压缩一次 */
+        /* Check the gzip LRU cache first: identical body content is compressed
+         * once */
         size_t cached_len = 0;
         const char* cached = NULL;
         if (response->gzip_cache) {
@@ -759,8 +761,8 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
         }
 
         if (cached) {
-            /* 缓存命中：直接用缓存压缩结果（send 收尾只释放
-             * compressed_body，安全） */
+            /* Cache hit: use the cached compressed result (send cleanup only
+             * frees compressed_body, so this is safe) */
             body_to_send = cached;
             body_length = cached_len;
             response->body_length = cached_len;
@@ -770,30 +772,31 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
                 "Response compressed (cache hit): %zu -> %zu bytes\n",
                 original_body_length, cached_len);
         } else {
-            /* 尝试压缩响应体 */
+            /* Try compressing the body */
             size_t compressed_len = 0;
 
             uvhttp_error_t compress_result =
                 uvhttp_compress_gzip(response->body, response->body_length,
                                      &compressed_body, &compressed_len);
 
-            /* 如果压缩成功且有效（压缩后更小），使用压缩数据 */
+            /* If compression succeeded and helped (smaller output), use it */
             if (compress_result == UVHTTP_OK && compressed_body &&
                 compressed_len < response->body_length) {
 
                 body_to_send = compressed_body;
                 body_length = compressed_len;
 
-                /* 临时更新 response->body_length，这样 build_response_headers
-                 * 会使用压缩后的大小 */
+                /* Temporarily update response->body_length so
+                 * build_response_headers uses the compressed size */
                 response->body_length = compressed_len;
 
-                /* 添加 Content-Encoding 头 */
+                /* Add the Content-Encoding header */
                 uvhttp_response_set_header(response, "Content-Encoding",
                                            "gzip");
 
                 uvhttp_response_sync_content_length(response, compressed_len);
-                /* 缓存压缩结果（内部拷贝，不受 response 释放影响） */
+                /* Cache the compressed result (copied internally, so it is
+                 * unaffected by response free) */
                 if (response->gzip_cache) {
                     uvhttp_gzip_cache_put(
                         (uvhttp_gzip_cache_t*)response->gzip_cache,
@@ -809,7 +812,7 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
                     (1.0 - (double)compressed_len / original_body_length) *
                         100);
             } else {
-                /* 压缩失败或无效，使用原数据 */
+                /* Compression failed or did not help; use the original data */
                 if (compressed_body) {
                     uvhttp_free(compressed_body);
                     compressed_body = NULL;
@@ -829,7 +832,7 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
         if (compressed_body) {
             uvhttp_free(compressed_body);
         }
-        /* 恢复原始 body_length */
+        /* Restore the original body_length */
         response->body_length = original_body_length;
         return UVHTTP_ERROR_OUT_OF_MEMORY;
     }
@@ -837,7 +840,7 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
     size_t headers_length = headers_size;
     build_response_headers(response, headers_buffer, &headers_length);
 
-    /* 恢复原始 body_length */
+    /* Restore the original body_length */
     response->body_length = original_body_length;
 
     /* check if buffer is too small, if so reallocate larger buffer */
@@ -922,7 +925,7 @@ uvhttp_error_t uvhttp_response_build_data(uvhttp_response_t* response,
         memcpy(response_data + headers_length, body_to_send, body_length);
     }
 
-    /* 释放临时压缩缓冲区 */
+    /* Free the temporary compression buffer */
     if (compressed_body) {
         uvhttp_free(compressed_body);
     }
@@ -1310,14 +1313,14 @@ uvhttp_error_t uvhttp_response_set_compress(uvhttp_response_t* response,
 
     response->compress = enable ? 1 : 0;
 
-    /* 重置压缩相关状态 */
+    /* Reset compression state */
     if (!enable) {
         response->compress_algorithm = 0;
         response->compress_threshold = 0;
     } else {
-        /* 设置默认值 */
+        /* Set defaults */
         if (response->compress_threshold == 0) {
-            response->compress_threshold = 1024; /* 默认 1KB */
+            response->compress_threshold = 1024; /* default 1 KiB */
         }
     }
 
@@ -1330,12 +1333,12 @@ uvhttp_error_t uvhttp_response_set_compress_algorithm(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
-    /* 只有启用压缩时才能设置算法 */
+    /* The algorithm can only be set while compression is enabled */
     if (!response->compress) {
         return UVHTTP_ERROR_INVALID_PARAM; /* Compression not enabled */
     }
 
-    /* 验证算法类型 */
+    /* Validate the algorithm */
     if (algorithm < 0 || algorithm > 1) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
@@ -1350,7 +1353,7 @@ uvhttp_error_t uvhttp_response_set_compress_threshold(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
-    /* 验证阈值范围 */
+    /* Validate the threshold */
     if (threshold > UVHTTP_MAX_BODY_SIZE) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
@@ -1362,35 +1365,35 @@ uvhttp_error_t uvhttp_response_set_compress_threshold(
 /* ========== Compression Helper Functions ========== */
 
 /**
- * @brief 可压缩的文件扩展名列表
+ * @brief File extensions that are compressible
  */
 static const char* const COMPRESSIBLE_EXTENSIONS[] = {
-    /* 文本文件 */
+    /* Text */
     ".html", ".htm", ".css", ".js", ".json", ".xml", ".txt", ".md",
-    /* 脚本文件 */
+    /* Scripts */
     ".php", ".py", ".rb", ".pl", ".sh", ".bat", ".cmd",
-    /* 配置文件 */
+    /* Config */
     ".ini", ".cfg", ".conf", ".yaml", ".yml", ".toml",
-    /* 数据文件 */
+    /* Data */
     ".csv", ".sql", ".log",
-    /* Web 相关 */
+    /* Web */
     ".svg", ".woff", ".woff2", ".ttf", ".eot", NULL};
 
 /**
- * @brief 不压缩的文件扩展名列表
+ * @brief File extensions that are not compressible
  */
 static const char* const NON_COMPRESSIBLE_EXTENSIONS[] = {
-    /* 图片 */
+    /* Images */
     ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".ico", ".tiff", ".tif",
-    /* 视频 */
+    /* Video */
     ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".3gp",
-    /* 音频 */
+    /* Audio */
     ".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a", ".wma",
-    /* 压缩文件 */
+    /* Archives */
     ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".lzma", ".z",
-    /* 二进制文件 */
+    /* Binaries */
     ".exe", ".dll", ".so", ".dylib", ".bin", ".elf", ".o", ".a", ".lib",
-    /* 办公文档（已压缩） */
+    /* Office documents (already compressed) */
     ".docx", ".xlsx", ".pptx", ".pdf", NULL};
 
 int uvhttp_should_compress_by_extension(const char* filename) {
@@ -1398,7 +1401,7 @@ int uvhttp_should_compress_by_extension(const char* filename) {
         return 0;
     }
 
-    /* 查找最后一个点（文件扩展名） */
+    /* Find the last dot (file extension) */
     const char* last_dot = NULL;
     const char* p = filename;
     while (*p) {
@@ -1408,26 +1411,26 @@ int uvhttp_should_compress_by_extension(const char* filename) {
         p++;
     }
 
-    /* 没有扩展名，不压缩 */
+    /* No extension: do not compress */
     if (!last_dot) {
         return 0;
     }
 
-    /* 检查是否在非压缩列表中 */
+    /* Check the non-compressible list */
     for (size_t i = 0; NON_COMPRESSIBLE_EXTENSIONS[i] != NULL; i++) {
         if (strcasecmp(last_dot, NON_COMPRESSIBLE_EXTENSIONS[i]) == 0) {
             return 0;
         }
     }
 
-    /* 检查是否在可压缩列表中 */
+    /* Check the compressible list */
     for (size_t i = 0; COMPRESSIBLE_EXTENSIONS[i] != NULL; i++) {
         if (strcasecmp(last_dot, COMPRESSIBLE_EXTENSIONS[i]) == 0) {
             return 1;
         }
     }
 
-    /* 未知扩展名，不压缩（保守策略） */
+    /* Unknown extension: do not compress (conservative) */
     return 0;
 }
 
@@ -1436,7 +1439,7 @@ int uvhttp_should_compress_by_content_type(const char* content_type) {
         return 0;
     }
 
-    /* 不压缩的类型 */
+    /* Types that are not compressed */
     if (strncasecmp(content_type, "image/", 6) == 0)
         return 0;
     if (strncasecmp(content_type, "video/", 6) == 0)
@@ -1456,7 +1459,7 @@ int uvhttp_should_compress_by_content_type(const char* content_type) {
     if (strncasecmp(content_type, "application/vnd.", 16) == 0)
         return 0;
 
-    /* 可压缩的类型 */
+    /* Types that are compressed */
     if (strncasecmp(content_type, "text/", 5) == 0)
         return 1;
     if (strcasecmp(content_type, "application/json") == 0)
@@ -1472,7 +1475,7 @@ int uvhttp_should_compress_by_content_type(const char* content_type) {
     if (strcasecmp(content_type, "application/atom+xml") == 0)
         return 1;
 
-    /* 未知类型，不压缩（保守策略） */
+    /* Unknown type: do not compress (conservative) */
     return 0;
 }
 

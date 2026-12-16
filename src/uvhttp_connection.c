@@ -1025,7 +1025,8 @@ static void uvhttp_connection_free_resources(uvhttp_connection_t* conn) {
     }
 #endif
 
-    /* 释放协议升级生命周期回调结构 (uvhttp_connection_set_lifecycle 分配) */
+    /* Release the protocol-upgrade lifecycle callbacks (allocated by
+     * uvhttp_connection_set_lifecycle) */
     if (conn->lifecycle) {
         uvhttp_free(conn->lifecycle);
         conn->lifecycle = NULL;
@@ -1772,14 +1773,17 @@ void uvhttp_connection_switch_to_websocket(uvhttp_connection_t* conn) {
         return;
     }
 
-    /* 防止对正在关闭的连接重复进入。若连接已进入 CLOSING 状态(由之前的
-     * uv_read_start 失败 -> uvhttp_connection_close 触发), 句柄已 uv_close 且
-     * close_pending>0, 在途的 on_handle_close 回调尚未全部派发。此时若继续
-     * 执行, 下面的 conn->state=HTTP_PROCESSING 会把 CLOSING 状态覆盖掉, 使
-     * uvhttp_connection_close 的幂等守卫(state==CLOSING && close_pending>0)
-     * 失效, 进而 close_pending 被重置为 0, 在途回调派发时计数下溢到负数,
-     * uvhttp_connection_free_resources 永不调用 -> 连接泄漏。直接返回即可,
-     * 既不覆盖状态, 也不对正在关闭的句柄调用 uv_read_stop/uv_read_start。 */
+    /* Guard against re-entering a connection that is already closing. If the
+     * connection is in CLOSING (triggered earlier by a failed uv_read_start ->
+     * uvhttp_connection_close), its handle is already uv_close'd and
+     * close_pending > 0, with in-flight on_handle_close callbacks not yet all
+     * dispatched. Continuing here would let conn->state=HTTP_PROCESSING below
+     * overwrite CLOSING, defeating uvhttp_connection_close's idempotency guard
+     * (state==CLOSING && close_pending>0); close_pending would be reset to 0,
+     * the in-flight callbacks would underflow the counter to a negative value,
+     * uvhttp_connection_free_resources would never run, and the connection
+     * would leak. Return immediately: neither overwrite the state nor call
+     * uv_read_stop/uv_read_start on a handle that is being closed. */
     if (conn->state == UVHTTP_CONN_STATE_CLOSING) {
         return;
     }

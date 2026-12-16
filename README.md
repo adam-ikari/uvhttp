@@ -514,15 +514,15 @@ UVHTTP is built upon excellent open-source projects:
 
 | Version | Date | Highlights |
 |---------|------|------------|
-| **v3.2.0** | 2026-12-15 | HTTP 原语（Range/100-continue/Cookie/multipart/流式 body）/ Unix socket / SNI / 响应头提速 -26% |
-| **v3.1.2** | 2026-11-27 | 示例可达性（52 个 make 目标）/ 日志接口 umbrella 暴露 / 过时 API 字符串清理 |
-| **v3.1.1** | 2026-11-26 | TLS WANT_WRITE 死锁修复、自定义升级首帧保留、响应体长度门禁 |
-| **v3.1.0** | 2026-11-26 | API 原子化收尾 / 生产接缝 / RFC 正确性 / mbedTLS 3.6.8 / 32-bit CI |
-| **v3.0.1** | 2026-11-23 | 安全与正确性补丁：header 溢出 / 目录列表 XSS / 流水线 UAF / TOCTOU / 304 |
-| **v3.0.0** | 2026-10-18 | API 原子化破坏性升级：删 14 死字段 / builder / 限流器，新增 listen_routes 与 request filter |
+| **v3.2.0** | 2026-12-15 | HTTP primitives (Range/100-continue/Cookie/multipart/streaming body) / Unix socket / SNI / response-header speedup -26% |
+| **v3.1.2** | 2026-11-27 | Example reachability (52 make targets) / logging API exposed via the umbrella header / stale API string cleanup |
+| **v3.1.1** | 2026-11-26 | TLS WANT_WRITE deadlock fix, custom-upgrade first-frame preservation, response body length gate |
+| **v3.1.0** | 2026-11-26 | API atomization wrap-up / production seam / RFC correctness / mbedTLS 3.6.8 / 32-bit CI |
+| **v3.0.1** | 2026-11-23 | Security and correctness patch: header overflow / directory-listing XSS / pipelining UAF / TOCTOU / 304 |
+| **v3.0.0** | 2026-10-18 | Breaking API atomization: removed 14 dead fields / builder / rate limiter, added listen_routes and request filter |
 | **v2.8.1** | 2026-09-29 | Zero-copy threshold `UVHTTP_ZEROCOPY_MIN_BODY` restores small-response throughput (PR #387), benchmark gate rewritten as same-runner paired comparison (PR #388) |
 | **v2.8.0** | 2026-09-23 | Large-response zero-copy writev (/large 5.1K→8.8K RPS, PR #378), second-round review fixes (17 defects, PR #380), public API / build-system fixes (PR #381), SSE/streaming/WebSocket benchmarks (PR #379) |
-| **v2.7.2** | 2026-09-07 | 34 项代码评审缺陷修复：query string 路由匹配、MAX_PARAMS 边界、WS 短写截帧、If-Modified-Since 时区/3 种日期格式、accept 下溢等；/large 零拷贝 writev（5.1K→8.8K RPS） |
+| **v2.7.2** | 2026-09-07 | 34 code-review defect fixes: query-string routing, MAX_PARAMS boundary, WS short-write frame truncation, If-Modified-Since timezone/3 date formats, accept underflow; /large zero-copy writev (5.1K→8.8K RPS) |
 | **v2.7.1** | 2026-08-26 | CI fuzz fixes (C11 alignment, PR #364), embedding CMake dependency visibility (PR #365), performance regression gate (10% RPS threshold, PR #366) |
 | **v2.7.0** | 2026-08-21 | TLS session cache re-enabled, CI benchmark workflow (ci-benchmark.yml), code quality fixes (L3-L5), brain documentation, Platinum tier baseline (83K RPS on CI) |
 | **v2.6.2** | 2026-08-17 | Connection-limit memory safety fix (uv_close on accept failure), WebSocket RFC 6455/memory-safety fixes (PR #336), uv_strerror_r consistency |

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>UVHTTP 管理台</title>
+<title>UVHTTP Dashboard</title>
 <style>
   :root {
     --bg: #12141a;
@@ -64,50 +64,50 @@
 </head>
 <body>
 <header>
-  <h1>UVHTTP 服务器管理台</h1>
+  <h1>UVHTTP Server Dashboard</h1>
   <div class="conn">
     <span class="dot" id="dot"></span>
-    <span id="conn-text">未连接</span>
-    <label class="toggle"><input type="checkbox" id="auto" checked> 自动刷新</label>
+    <span id="conn-text">Disconnected</span>
+    <label class="toggle"><input type="checkbox" id="auto" checked> Auto refresh</label>
   </div>
 </header>
 
 <main>
   <section>
-    <h2>运行状态</h2>
+    <h2></h2>
     <div class="grid">
       <div class="card"><div class="label">Health</div><div class="value" id="health">—</div></div>
-      <div class="card"><div class="label">活跃连接</div><div class="value" id="active">—</div></div>
-      <div class="card"><div class="label">排水状态</div><div class="value" id="draining">—</div></div>
+      <div class="card"><div class="label">Active connections</div><div class="value" id="active">—</div></div>
+      <div class="card"><div class="label">Draining</div><div class="value" id="draining">—</div></div>
     </div>
   </section>
 
   <section>
-    <h2>累计计数</h2>
+    <h2>Cumulative counters</h2>
     <div class="grid">
-      <div class="card"><div class="label">总连接</div><div class="value" id="connections">—</div></div>
-      <div class="card"><div class="label">总请求</div><div class="value" id="requests">—</div></div>
-      <div class="card"><div class="label">拒绝</div><div class="value" id="denied">—</div></div>
-      <div class="card"><div class="label">异步错误</div><div class="value" id="errors">—</div></div>
+      <div class="card"><div class="label">Connections</div><div class="value" id="connections">—</div></div>
+      <div class="card"><div class="label">Requests</div><div class="value" id="requests">—</div></div>
+      <div class="card"><div class="label">Denied</div><div class="value" id="denied">—</div></div>
+      <div class="card"><div class="label">Async errors</div><div class="value" id="errors">—</div></div>
     </div>
   </section>
 
   <section>
-    <h2>控制</h2>
+<h2>Controls</h2>
     <div class="bar">
-      <button id="refresh">刷新</button>
-      <button id="drain" class="danger">进入排水</button>
+      <button id="refresh"></button>
+      <button id="drain" class="danger">Start draining</button>
       <span class="msg" id="msg"></span>
     </div>
   </section>
 
   <section>
-    <h2>原始响应</h2>
-    <pre id="raw">点击「刷新」获取数据</pre>
+    <h2>Raw response</h2>
+    <pre id="raw">Click "Refresh" to fetch data</pre>
   </section>
 
   <section>
-    <h2>端点</h2>
+<h2>Endpoints</h2>
     <div class="endpoints">
       <span>GET</span> /health &nbsp; <span>GET</span> /metrics &nbsp;
       <span>GET</span> /json &nbsp; <span>POST</span> /admin/drain
@@ -135,7 +135,7 @@ async function refresh() {
   try {
     const [health, m] = await Promise.all([getJSON('/health'), getJSON('/metrics')]);
     $('dot').classList.add('on');
-    $('conn-text').textContent = '已连接';
+    $('conn-text').textContent = 'Connected';
     setText('health', health.status === 'ok' ? 'OK' : JSON.stringify(health),
             health.status === 'ok' ? 'ok' : 'bad');
     setText('active', m.active);
@@ -143,7 +143,7 @@ async function refresh() {
     setText('requests', m.requests);
     setText('denied', m.denied, m.denied > 0 ? 'warn' : '');
     setText('errors', m.errors, m.errors > 0 ? 'bad' : '');
-    setText('draining', m.draining ? 'DRAINING' : '正常',
+    setText('draining', m.draining ? 'DRAINING' : 'normal',
             m.draining ? 'warn' : 'ok');
     $('raw').textContent =
       '/health  ' + JSON.stringify(health) + '\n' +
@@ -151,8 +151,8 @@ async function refresh() {
     $('msg').textContent = '';
   } catch (e) {
     $('dot').classList.remove('on');
-    $('conn-text').textContent = '未连接';
-    $('msg').textContent = '刷新失败：' + e.message;
+    $('conn-text').textContent = 'Disconnected';
+    $('msg').textContent = 'Failed: ' + e.message;
   }
 }
 
@@ -160,11 +160,11 @@ async function drain() {
   try {
     const r = await fetch('/admin/drain', { method: 'POST', cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    $('msg').textContent = '已进入排水，1 秒后服务器将停止';
+    $('msg').textContent = 'Draining started; the server stops in 1 second';
     $('drain').disabled = true;
     await refresh();
   } catch (e) {
-    $('msg').textContent = '排水失败：' + e.message;
+    $('msg').textContent = 'Drain failed: ' + e.message;
   }
 }
 

@@ -1,18 +1,18 @@
 # ============================================================================
-# 依赖库配置
+# Dependency configuration
 # ============================================================================
 
 # ============================================================================
-# 依赖管理配置
+# Dependency management
 # ============================================================================
-# 设计原则：
-# 1. 集中式管理：所有依赖都在此文件中配置
-# 2. 使用 IMPORTED targets：所有依赖库都声明为 IMPORTED targets
-# 3. 依赖分类：核心依赖、可选依赖、测试依赖
-# 4. 传递依赖：通过 CMake 的 target_link_libraries 自动处理
+# Design principles:
+# 1. Centralized: every dependency is configured in this file
+# 2. IMPORTED targets: every dependency is declared as an IMPORTED target
+# 3. Categorized: core, optional, and test dependencies
+# 4. Transitive: handled automatically by CMake's target_link_libraries
 # ============================================================================
 
-# 设置依赖包含目录
+# Set dependency include directories
 set(DEPS_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/deps/libuv/include
     ${CMAKE_CURRENT_SOURCE_DIR}/deps/mbedtls/include
@@ -29,7 +29,7 @@ set(DEPS_INCLUDE_DIRS
 # ============================================================================
 message(STATUS "Configuring libuv...")
 
-# 检查 libuv 是否已经构建
+# Check whether libuv is already built
 set(LIBUV_BUILD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/deps/libuv/build)
 set(LIBUV_LIB ${LIBUV_BUILD_DIR}/libuv.a)
 
@@ -90,7 +90,7 @@ else()
     message(STATUS "libuv already built: ${LIBUV_LIB}")
 endif()
 
-# 声明 libuv 为 IMPORTED 静态库
+# Declare libuv as an IMPORTED static library
 add_library(libuv STATIC IMPORTED)
 set_target_properties(libuv PROPERTIES
     IMPORTED_LOCATION ${LIBUV_LIB}
@@ -105,7 +105,7 @@ set_target_properties(libuv PROPERTIES
 if(BUILD_WITH_HTTPS OR BUILD_WITH_WEBSOCKET)
     message(STATUS "Configuring mbedtls...")
 
-    # 检查 mbedtls 是否已经构建
+    # Check whether mbedtls is already built
     set(MBEDTLS_BUILD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/deps/mbedtls/build)
     set(MBEDTLS_LIBS
         ${MBEDTLS_BUILD_DIR}/library/libmbedtls.a
@@ -158,7 +158,7 @@ if(BUILD_WITH_HTTPS OR BUILD_WITH_WEBSOCKET)
         message(STATUS "mbedtls already built")
     endif()
 
-    # 声明 mbedtls 为 IMPORTED 静态库（接口库，包含多个子库）
+    # Declare mbedtls as an IMPORTED static library (interface library over several sub-libraries)
     add_library(mbedtls INTERFACE IMPORTED)
     set_target_properties(mbedtls PROPERTIES
         INTERFACE_LINK_LIBRARIES "${MBEDTLS_LIBS}"
@@ -203,7 +203,7 @@ else()
     message(STATUS "xxhash already built: ${XXHASH_LIB}")
 endif()
 
-# 声明 xxhash 为 IMPORTED 静态库
+# Declare xxhash as an IMPORTED static library
 add_library(xxhash STATIC IMPORTED)
 set_target_properties(xxhash PROPERTIES
     IMPORTED_LOCATION ${XXHASH_LIB}
@@ -218,7 +218,7 @@ message(STATUS "Configuring llhttp...")
 set(LLHTTP_BUILD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/deps/llhttp/build)
 set(LLHTTP_LIB ${LLHTTP_BUILD_DIR}/libllhttp.a)
 
-# 检查 llhttp 源文件是否存在
+# Check whether the llhttp sources exist
 if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/deps/llhttp/build/c/llhttp.c)
     message(WARNING "llhttp C source files not found at ${CMAKE_CURRENT_SOURCE_DIR}/deps/llhttp/build/c/llhttp.c")
     message(WARNING "Please run 'cd deps/llhttp && npm install && npm run build' to generate C source files first.")
@@ -309,7 +309,7 @@ if(NOT EXISTS ${LLHTTP_LIB})
         message(FATAL_ERROR "Failed to build llhttp")
     endif()
 
-    # 验证生成的库文件
+    # Verify the generated library file
     if(NOT EXISTS ${LLHTTP_LIB})
         message(FATAL_ERROR "llhttp static library not found at ${LLHTTP_LIB}")
     endif()
@@ -317,13 +317,13 @@ if(NOT EXISTS ${LLHTTP_LIB})
     message(STATUS "llhttp built successfully")
 else()
     message(STATUS "llhttp already built: ${LLHTTP_LIB}")
-    # 验证库文件仍然存在
+    # Verify the library file still exists
     if(NOT EXISTS ${LLHTTP_LIB})
         message(FATAL_ERROR "llhttp static library not found at ${LLHTTP_LIB}. Please rebuild llhttp.")
     endif()
 endif()
 
-# 声明 llhttp 为 IMPORTED 静态库
+# Declare llhttp as an IMPORTED static library
 add_library(llhttp STATIC IMPORTED)
 set_target_properties(llhttp PROPERTIES
     IMPORTED_LOCATION ${LLHTTP_LIB}
@@ -337,7 +337,7 @@ if(BUILD_WITH_MIMALLOC)
     message(STATUS "Configuring mimalloc...")
 
     set(MIMALLOC_BUILD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/deps/mimalloc/build)
-    # 根据构建类型选择正确的库文件名
+    # Pick the right library file name for the build type
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         set(MIMALLOC_LIB ${MIMALLOC_BUILD_DIR}/libmimalloc-debug.a)
     else()
@@ -401,7 +401,7 @@ if(BUILD_WITH_MIMALLOC)
 
     endif()
 
-    # 声明 mimalloc 为 IMPORTED 静态库
+    # Declare mimalloc as an IMPORTED static library
     add_library(mimalloc STATIC IMPORTED)
     set_target_properties(mimalloc PROPERTIES
         IMPORTED_LOCATION ${MIMALLOC_LIB}
@@ -410,7 +410,7 @@ if(BUILD_WITH_MIMALLOC)
 endif()
 
 # ============================================================================
-# 注意：已使用 IMPORTED targets 声明库，不再需要自定义目标
+# Note: libraries are declared as IMPORTED targets, so custom targets are no longer needed
 # ============================================================================
 
 # ============================================================================
@@ -578,7 +578,7 @@ else()
     message(STATUS "cJSON already built: ${CJSON_LIB}")
 endif()
 
-# 声明 cJSON 为 IMPORTED 静态库
+# Declare cJSON as an IMPORTED static library
 add_library(cjson STATIC IMPORTED)
 set_target_properties(cjson PROPERTIES
     IMPORTED_LOCATION ${CJSON_LIB}
@@ -586,7 +586,7 @@ set_target_properties(cjson PROPERTIES
 )
 
 # ============================================================================
-# 打印依赖信息
+# Print dependency information
 # ============================================================================
 message(STATUS "")
 message(STATUS "========================================")
@@ -607,24 +607,24 @@ message(STATUS "========================================")
 message(STATUS "")
 
 # ============================================================================
-# 依赖导出配置
+# Dependency export configuration
 # ============================================================================
-# 为示例程序和测试提供便捷的依赖变量
+# Convenience dependency variables for examples and tests
 # ============================================================================
 
-# 核心依赖（uvhttp 库必需）
+# Core dependencies (required by the uvhttp library)
 set(UVHTTP_CORE_DEPS libuv xxhash llhttp)
 if(BUILD_WITH_HTTPS)
     list(APPEND UVHTTP_CORE_DEPS mbedtls)
 endif()
 
-# 可选依赖（示例程序可选使用）
+# Optional dependencies (examples may use them)
 set(UVHTTP_OPTIONAL_DEPS cjson)
 
-# 测试依赖
+# Test dependencies
 set(UVHTTP_TEST_DEPS gtest gmock)
 
-# 平台特定库
+# Platform-specific libraries
 if(IS_WINDOWS)
     set(UVHTTP_PLATFORM_LIBS "")
 elseif(IS_MACOS)
@@ -634,18 +634,18 @@ else()
     set(UVHTTP_PLATFORM_LIBS pthread m dl)
 endif()
 
-# mimalloc（如果启用）
+# mimalloc (when enabled)
 if(BUILD_WITH_MIMALLOC)
     list(APPEND UVHTTP_OPTIONAL_DEPS mimalloc)
 endif()
 
-# 设置为全局变量（因为此文件被直接包含在主 CMakeLists.txt 中）
+# Export as global variables (this file is included directly by the top-level CMakeLists.txt)
 set(UVHTTP_CORE_DEPS ${UVHTTP_CORE_DEPS} CACHE INTERNAL "")
 set(UVHTTP_OPTIONAL_DEPS ${UVHTTP_OPTIONAL_DEPS} CACHE INTERNAL "")
 set(UVHTTP_TEST_DEPS ${UVHTTP_TEST_DEPS} CACHE INTERNAL "")
 set(UVHTTP_PLATFORM_LIBS ${UVHTTP_PLATFORM_LIBS} CACHE INTERNAL "")
 
-message(STATUS "核心依赖: ${UVHTTP_CORE_DEPS}")
-message(STATUS "可选依赖: ${UVHTTP_OPTIONAL_DEPS}")
-message(STATUS "平台库: ${UVHTTP_PLATFORM_LIBS}")
+message(STATUS "Core dependencies: ${UVHTTP_CORE_DEPS}")
+message(STATUS "Optional dependencies: ${UVHTTP_OPTIONAL_DEPS}")
+message(STATUS "Platform libraries: ${UVHTTP_PLATFORM_LIBS}")
 message(STATUS "")

@@ -33,7 +33,7 @@ Monday baseline: `make test && make verify-memory-safety && make check-syntax`.
 
 CI failures open issues automatically, so nobody has to remember:
 
-- **Nightly failure** → creates or updates a `[nightly] CI 失败` issue with the `nightly` label
+- **Nightly failure** → creates or updates a `[nightly] CI failure` issue with the `nightly` label
 - **Missing Friday retrospective** → creates a reminder issue with the `retro` label
 
 The developer claims these issues in step 2 of the daily rhythm and fixes them.
@@ -45,23 +45,23 @@ Write the retrospective at Friday wrap-up. The artifact is `docs/dev/weekly/<YYY
 Template:
 
 ```markdown
-# W<WW> 复盘（<YYYY>-MM-DD 至 MM-DD）
+# W<WW> retro (<YYYY>-MM-DD to MM-DD)
 
-## 本周完成
-- <PR/issue 简述>
+## Done this week
+- <short PR/issue note>
 
-## 未完成 / 遗留
-- <原因>
+## Not done / carried over
+- <reason>
 
-## 下周目标
-- <按优先级>
+## Next week's goals
+- <by priority>
 
-## CI 状态
-- nightly 是否全绿；失败的修复状态
+## CI status
+- whether nightly is all green; fix status for failures
 
-## 指标对比
-- 测试：<数>/<数>；覆盖率：<百分比>
-- 与上周对比：<变化>
+## Metrics
+- tests: <n>/<n>; coverage: <percent>
+- vs last week: <change>
 ```
 
 ## Weekend criteria

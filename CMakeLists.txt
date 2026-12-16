@@ -618,11 +618,11 @@ if(BUILD_WITH_COMPRESSION)
 endif()
 
 # ============================================================================
-# 创建静态库
+# Create the static library
 # ============================================================================
 add_library(uvhttp STATIC ${SOURCES})
 
-# 设置静态库属性，减小大小
+# Set static-library properties to keep it small
 set_target_properties(uvhttp PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/dist/lib
     POSITION_INDEPENDENT_CODE ON
@@ -710,7 +710,7 @@ list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*disabled.*")
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_loop_helper.cpp")
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_time_mock.cpp")
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_.*_mock_coverage.cpp")
-# 排除 mock 测试文件（它们在单独的循环中处理）
+# Exclude mock test files (handled in a separate loop)
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_.*_mock\\.cpp")
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_.*_libuv_fail\\.cpp")
 
@@ -843,7 +843,7 @@ endforeach()
 if(NOT APPLE)
 file(GLOB MOCK_TEST_FILES test/unit/test_*_mock*.cpp test/unit/test_*_libuv_fail*.cpp)
 list(FILTER MOCK_TEST_FILES EXCLUDE REGEX ".*disabled.*")
-# 排除辅助文件（test_time_mock.cpp 和 test_loop_helper.cpp）
+# Exclude helper files (test_time_mock.cpp and test_loop_helper.cpp)
 list(FILTER MOCK_TEST_FILES EXCLUDE REGEX ".*test_time_mock\\.cpp")
 list(FILTER MOCK_TEST_FILES EXCLUDE REGEX ".*test_loop_helper\\.cpp")
 
@@ -853,14 +853,14 @@ foreach(test_file ${MOCK_TEST_FILES})
     add_executable(${test_name} ${test_file} ${SOURCES})
     set_target_properties(${test_name} PROPERTIES LINKER_LANGUAGE CXX)
     
-    # 链接 mock 库
+    # Link the mock library
     target_link_libraries(${test_name} PRIVATE
         ${GTEST_LIBS}
         ${LIBS}
         libuv_mock
     )
     
-    # 添加链接器 wrap 选项
+    # Add linker wrap options
     target_link_options(${test_name} PRIVATE
         -Wl,--wrap=uv_loop_init
         -Wl,--wrap=uv_loop_close
