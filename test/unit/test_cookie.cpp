@@ -173,3 +173,56 @@ TEST_F(CookieTest, RejectsInvalidCookieWithoutMutation) {
 
     EXPECT_EQ(response_.header_count, 0u);
 }
+
+/* Cookie parsing edge cases: a malformed bare token must be skipped without
+ * losing the pairs after it, and text after a closing quote must not leak
+ * into the value (RFC 6265 has no escape sequences). */
+TEST_F(CookieTest, MalformedBareTokenIsSkippedAndLaterPairsStillRead) {
+    AddHeader("Cookie", "bogus; good=1");
+    char out[16];
+    EXPECT_EQ(uvhttp_request_get_cookie(&request_, "bogus", out, sizeof(out)),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(uvhttp_request_get_cookie(&request_, "good", out, sizeof(out)),
+              UVHTTP_OK);
+    EXPECT_STREQ(out, "1");
+}
+
+TEST_F(CookieTest, TrailingJunkAfterClosingQuoteIsNotPartOfValue) {
+    AddHeader("Cookie", "q=\"abc\"junk=1; r=2");
+    char out[16];
+    EXPECT_EQ(uvhttp_request_get_cookie(&request_, "q", out, sizeof(out)),
+              UVHTTP_OK);
+    EXPECT_STREQ(out, "abc");
+    /* junk=1 belongs to q's segment, not a pair of its own */
+    EXPECT_EQ(uvhttp_request_get_cookie(&request_, "junk", out, sizeof(out)),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(uvhttp_request_get_cookie(&request_, "r", out, sizeof(out)),
+              UVHTTP_OK);
+    EXPECT_STREQ(out, "2");
+}
+
+TEST_F(CookieTest, ExactNameLengthNotPrefix) {
+    AddHeader("Cookie", "sessionid=zzz; session=abc");
+    char out[16];
+    EXPECT_EQ(uvhttp_request_get_cookie(&request_, "session", out, sizeof(out)),
+              UVHTTP_OK);
+    EXPECT_STREQ(out, "abc");
+}
+
+/* Set-Cookie values are restricted to cookie-octets: a value with a space or
+ * semicolon would inject attributes or a second cookie. */
+TEST_F(CookieTest, RejectsValueWithSpaceOrSemicolon) {
+    uvhttp_cookie_t bad_space = {"n", "a b", nullptr, nullptr, -1, 0, 0, nullptr};
+    EXPECT_EQ(uvhttp_response_add_cookie(&response_, &bad_space),
+              UVHTTP_ERROR_INVALID_PARAM);
+    uvhttp_cookie_t bad_semi = {"n", "a;b", nullptr, nullptr, -1, 0, 0, nullptr};
+    EXPECT_EQ(uvhttp_response_add_cookie(&response_, &bad_semi),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(response_.header_count, 0u);
+}
+
+TEST_F(CookieTest, RejectsUnknownSameSite) {
+    uvhttp_cookie_t cookie = {"n", "v", nullptr, nullptr, -1, 0, 0, "Sometimes"};
+    EXPECT_EQ(uvhttp_response_add_cookie(&response_, &cookie),
+              UVHTTP_ERROR_INVALID_PARAM);
+}
