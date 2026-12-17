@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-17T00:35:34.250Z._
+_Auto-generated. Last updated 2026-12-17T01:00:15.124Z._
 
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
 - [api-atomicity-audit](pages/api-atomicity-audit.md) — category: decision | tags: [api, atomicity, orthogonality, audit, v2.10] | # API 原子化审计 — 状态更新（2026-11-25）
@@ -17,6 +17,7 @@ _Auto-generated. Last updated 2026-12-17T00:35:34.250Z._
 - [connection-limit-503-memory-safety](pages/connection-limit-503-memory-safety.md) — category: decision | tags: [memory-safety, server, connection-limit] | # 结论
 - [content-length-compression-misalign](pages/content-length-compression-misalign.md) — category: decision | tags: [bug, compression, response, content-length] | # 手动 Content-Length + 压缩分帧错位（#464 已修复）
 - [coverage-tls-improvement](pages/coverage-tls-improvement.md) — category: decision | tags: [tls, coverage, test, quality] | # TLS 覆盖率提升三 PR（#461-#463）
+- [cropped-config-test-compile-guards](pages/cropped-config-test-compile-guards.md) — category: project | tags: [test, ci, feature-crop, false-positive] | # 裁剪配置下测试编译失败与空壳注册
 - [cve-exposure-audit](pages/cve-exposure-audit.md) — category: decision | tags: [security, cve, deps, audit] | # CVE 暴露面自查（2026-11-26）— 升级后状态
 - [docs-site-review-3126](pages/docs-site-review-3126.md) — category: decision | tags: [docs, website, benchmark, review] | # 文档与网站评审（2026-11-27）— 修复后
 - [docs-vitepress-ssr-event-build-fail](pages/docs-vitepress-ssr-event-build-fail.md) — category: project | tags: [docs, ci, vitepress] | # VitePress 文档构建失败（已修复）
