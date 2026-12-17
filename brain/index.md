@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-16T02:28:49.880Z._
+_Auto-generated. Last updated 2026-12-17T00:35:34.250Z._
 
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
 - [api-atomicity-audit](pages/api-atomicity-audit.md) — category: decision | tags: [api, atomicity, orthogonality, audit, v2.10] | # API 原子化审计 — 状态更新（2026-11-25）
@@ -12,6 +12,7 @@ _Auto-generated. Last updated 2026-12-16T02:28:49.880Z._
 - [ci-fuzz-c11-fix](pages/ci-fuzz-c11-fix.md) — category: decision | tags: [ci, fuzz, c11, clang] | ## 现状（2026-11-09 起）
 - [ci-gate-real-fixes](pages/ci-gate-real-fixes.md) — category: decision | tags: [ci, gate, format, clang-format, cppcheck, dead-code, trend] | # CI 门禁修复（#416/#417/#418，2026-10-01）
 - [ci-tests-only-on-prerelease](pages/ci-tests-only-on-prerelease.md) — category: decision | tags: [ci, workflow, testing, release] | # CI 测试只在 pre-release 跑
+- [cmake-registers-empty-static-tests](pages/cmake-registers-empty-static-tests.md) — category: project | tags: [test, static-files, ci, cmake, false-positive] | # static 关闭时空壳测试仍被 ctest 注册
 - [code-quality-l3-l5-fixes](pages/code-quality-l3-l5-fixes.md) — category: decision | tags: [code-quality, gzip-cache, comments] | ## 内容（v2.7.0，commit aecb053）
 - [connection-limit-503-memory-safety](pages/connection-limit-503-memory-safety.md) — category: decision | tags: [memory-safety, server, connection-limit] | # 结论
 - [content-length-compression-misalign](pages/content-length-compression-misalign.md) — category: decision | tags: [bug, compression, response, content-length] | # 手动 Content-Length + 压缩分帧错位（#464 已修复）
@@ -47,7 +48,9 @@ _Auto-generated. Last updated 2026-12-16T02:28:49.880Z._
 - [runner-toolchain-drift](pages/runner-toolchain-drift.md) — category: project | tags: [ci, cmake, cppcheck, lcov, coverage, runner] | ## 事实
 - [sanitizer-feature-blindspot](pages/sanitizer-feature-blindspot.md) — category: project | tags: [ci, asan, ubsan, coverage, static-files] | # Sanitizer 门禁的 feature 盲区
 - [silent-skip-audit-101-to-18](pages/silent-skip-audit-101-to-18.md) — category: project | tags: [test, ci, quality, false-positive] | # 静默跳过测试治理：101→18（4 个 PR）
+- [static-off-inm-test-noop](pages/static-off-inm-test-noop.md) — category: project | tags: [test, static-files, ci, false-positive] | # static 关闭时条件请求测试恒绿（空壳）
 - [test-validity-always-green](pages/test-validity-always-green.md) — category: project | tags: [test, ci, mutation, quality] | # 测试有效性：恒绿零验证的普查与门禁
+- [tls-cert-tests-silent-skip](pages/tls-cert-tests-silent-skip.md) — category: project | tags: [test, tls, ci, false-positive] | # 证书信息测试静默跳过：if(parse==0) 改为显式断言
 - [tls-session-cache](pages/tls-session-cache.md) — category: decision | tags: [tls, performance, session-cache] | ## 决策（v2.7.0，commit aecb053，P0）
 - [v300-mechanism-audit](pages/v300-mechanism-audit.md) — category: decision | tags: [audit, cmake, packaging, api, docs] | # v3.0.0 后机制有效性审计
 - [version-310-decision](pages/version-310-decision.md) — category: decision | tags: [version, semver, release, decision] | # 版本决策（2026-11-26）— 3.1.1
