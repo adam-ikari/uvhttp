@@ -70,16 +70,19 @@ test:
 		exit 1; \
 	fi
 
+# Feature flags match CI (ci-release-gate asan-gate, ci-nightly UBSan):
+# static files + router cache ON, otherwise those modules never reach the
+# sanitizer and the local "clean" result means less than CI's.
 verify-memory-safety:
 	@echo "==> Verifying memory safety (ASan + UBSan)..."
 	@status=0; \
 	echo "-- AddressSanitizer (leaks / use-after-free / overflows) --"; \
-	cmake -B build_asan -DCMAKE_BUILD_TYPE=Debug -DENABLE_ASAN=ON >/dev/null 2>&1 || { echo "ASan configure failed"; exit 1; }; \
+	cmake -B build_asan -DCMAKE_BUILD_TYPE=Debug -DENABLE_ASAN=ON -DBUILD_WITH_STATIC_FILES=ON -DBUILD_WITH_ROUTER_CACHE=ON >/dev/null 2>&1 || { echo "ASan configure failed"; exit 1; }; \
 	cmake --build build_asan -j$$(nproc) >/dev/null 2>&1 || { echo "ASan build failed"; exit 1; }; \
 	( cd build_asan && ctest --output-on-failure ) || status=1; \
 	echo ""; \
 	echo "-- UndefinedBehaviorSanitizer (undefined behavior) --"; \
-	cmake -B build_ubsan -DCMAKE_BUILD_TYPE=Debug -DENABLE_UBSAN=ON >/dev/null 2>&1 || { echo "UBSan configure failed"; exit 1; }; \
+	cmake -B build_ubsan -DCMAKE_BUILD_TYPE=Debug -DENABLE_UBSAN=ON -DBUILD_WITH_STATIC_FILES=ON -DBUILD_WITH_ROUTER_CACHE=ON >/dev/null 2>&1 || { echo "UBSan configure failed"; exit 1; }; \
 	cmake --build build_ubsan -j$$(nproc) >/dev/null 2>&1 || { echo "UBSan build failed"; exit 1; }; \
 	( cd build_ubsan && ctest --output-on-failure ) || status=1; \
 	echo ""; \
