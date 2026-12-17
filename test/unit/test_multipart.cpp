@@ -171,6 +171,25 @@ TEST(MultipartTest, QuotedFilenameWithEscapes) {
     EXPECT_EQ(parts[0].data, "x");
 }
 
+/* RFC 2045 allows a parameter value to be a token instead of a quoted
+ * string. The token ends at the header line, not at the end of the whole
+ * header block: without that, "name=field" swallows the CRLF and every
+ * following header line. */
+TEST(MultipartTest, UnquotedParameterValueStopsAtHeaderLineEnd) {
+    std::string body;
+    body += "--";
+    body += kBoundary;
+    body += "\r\nContent-Disposition: form-data; name=field\r\n\r\n";
+    body += "value";
+    body += "\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    std::vector<Part> parts = Parse(body, 0);
+    ASSERT_EQ(parts.size(), 1u);
+    EXPECT_EQ(parts[0].name, "field");
+    EXPECT_EQ(parts[0].data, "value");
+}
+
 TEST(MultipartTest, BinaryDataWithNulBytes) {
     std::string body;
     body += "--";

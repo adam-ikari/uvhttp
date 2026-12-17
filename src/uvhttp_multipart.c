@@ -51,7 +51,10 @@ static int copy_param_value(const char* q, char* out, size_t out_size) {
         }
     } else {
         const char* start = q;
-        while (*q && *q != ';') {
+        /* The value lives inside one header line: a token ends at the next
+         * parameter (';') or at the line end. Stopping only at ';' made the
+         * last parameter swallow the CRLF and every following header line. */
+        while (*q && *q != ';' && *q != '\r' && *q != '\n') {
             q++;
         }
         while (q > start && (q[-1] == ' ' || q[-1] == '\t')) {
