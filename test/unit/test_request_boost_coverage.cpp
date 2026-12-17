@@ -199,6 +199,17 @@ TEST_F(RequestBoostTest, GetPath_WithQuery_ReturnsPathOnly) {
     EXPECT_STREQ(uvhttp_request_get_path(req), "/api/users");
 }
 
+/* The query branch validates the path it returns; the no-query branch used to
+ * return url verbatim. A client can send the traversal straight in the path
+ * ("GET /../etc/passwd"), so both branches must apply the same check. */
+TEST_F(RequestBoostTest, GetPath_NoQuery_TraversalReturnsRoot) {
+    strncpy(req->url, "/../etc/passwd", sizeof(req->url));
+    EXPECT_STREQ(uvhttp_request_get_path(req), "/")
+        << "an unsafe path must not reach the caller unchecked";
+    strncpy(req->url, "/static/%2E%2e/secret", sizeof(req->url));
+    EXPECT_STREQ(uvhttp_request_get_path(req), "/");
+}
+
 TEST_F(RequestBoostTest, GetPath_EmptyUrl_ReturnsEmpty) {
     req->url[0] = '\0';
     // strchr on empty string returns NULL, so no query_start, returns url directly

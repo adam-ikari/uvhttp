@@ -857,6 +857,13 @@ const char* uvhttp_request_get_path(uvhttp_request_t* request) {
         return path_buffer;
     }
 
+    /* Same check as the query branch: the client controls this string
+     * ("GET /../etc/passwd"), so an unsafe path must not be handed back
+     * unchecked just because it carries no query. Empty url stays "" - it is
+     * not a path, and existing callers test for that. */
+    if (url[0] && !uvhttp_validate_url_path(url)) {
+        return "/";
+    }
     return url;
 }
 
