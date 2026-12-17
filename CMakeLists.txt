@@ -799,6 +799,14 @@ foreach(test_file ${GTEST_TEST_FILES})
         endif()
     endif()
 
+    # test_router_child_limit is whole-file #if !UVHTTP_FEATURE_ROUTER_CACHE:
+    # with the cache on it compiles to an empty binary that gtest exits 0 on.
+    if(${test_name} STREQUAL "test_router_child_limit")
+        if(BUILD_WITH_ROUTER_CACHE)
+            continue()
+        endif()
+    endif()
+
     # Several static-module test files are wrapped whole in
     # #if UVHTTP_FEATURE_STATIC_FILES, and the LRU cache ships only with static
     # files (see the UVHTTP_FEATURE_LRU_CACHE block above). With the feature off
