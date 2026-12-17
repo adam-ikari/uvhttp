@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, ci, feature-crop, false-positive]
 created: "2026-12-17T09:00:02"
-updated: "2026-12-17T09:00:15"
+updated: "2026-12-17T09:16:03"
 ---
 
 <!-- compiled_truth -->
@@ -59,4 +59,10 @@ test_gzip_cache、test_gzip_cache_replace、test_upgrade_token、test_ws_subprot
   kind: decision
   summary: Rewrote compiled_truth to the new best understanding
   source: "2026-12-17 提交 e32c940"
+  affects: [cropped-config-test-compile-guards]
+
+- time: 2026-12-17T09:16:03
+  kind: evidence
+  summary: "router-cache 配置同类空壳：test_router_child_limit 整文件 #if !UVHTTP_FEATURE_ROUTER_CACHE，cache 打开时 0 用例。CMake 在 BUILD_WITH_ROUTER_CACHE 时跳过注册，build_router_cache 140 → 139，139/139。"
+  source: "2026-12-17 build_router_cache 验证"
   affects: [cropped-config-test-compile-guards]
