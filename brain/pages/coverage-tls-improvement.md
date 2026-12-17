@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, coverage, test, quality]
 created: "2026-10-06T00:44:03"
-updated: "2026-10-06T00:44:28"
+updated: "2026-12-17T10:55:50"
 ---
 
 <!-- compiled_truth -->
@@ -63,4 +63,10 @@ X.509 证书（test/certs/）。
   kind: decision
   summary: Rewrote compiled_truth to the new best understanding
   source: "三 PR 完成"
+  affects: [coverage-tls-improvement]
+
+- time: 2026-12-17T10:55:50
+  kind: evidence
+  summary: "2026-12-17 按 CI 同配置（static+RC ON）重建 coverage 后复测：总行覆盖 82.2%（6176/7513）、函数 95.6%（395/413）、分支 72.5%（4115/5673），阈值 79/93/71 全过。tls.c 现为 72%（310/429）。复用旧 build_coverage 目录会因残留 .gcda 让 gcovr 报 Worker thread raised exception，必须清空重建。"
+  source: "2026-12-17 make coverage 等价命令"
   affects: [coverage-tls-improvement]
