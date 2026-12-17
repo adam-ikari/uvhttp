@@ -2009,6 +2009,12 @@ uvhttp_error_t uvhttp_static_set_cache_config(uvhttp_static_context_t* ctx,
 static uvhttp_result_t uvhttp_static_sendfile_with_config(
     const char* file_path, void* response,
     const uvhttp_static_config_t* config, size_t offset, size_t length) {
+    /* Reject NULL arguments before open()/dereferences: open(NULL) is
+     * undefined behavior (glibc returns EFAULT, other libcs may crash) and a
+     * NULL response was only "safe" because that open failed first. */
+    if (!file_path || !response) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
     uvhttp_response_t* resp = (uvhttp_response_t*)response;
     int partial = 1; /* offset/length are finalised after fstat */
     char content_range[64];

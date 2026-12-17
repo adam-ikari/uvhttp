@@ -137,6 +137,16 @@ TEST(UvhttpStaticApiTest, SendfileNullResponse) {
     EXPECT_NE(result, UVHTTP_OK);
 }
 
+/* A NULL path used to reach open(NULL) - undefined behavior: glibc returns
+ * EFAULT, other libcs may crash - and a NULL response would be dereferenced
+ * as soon as the file opened. Both are rejected before any side effect. */
+TEST(UvhttpStaticApiTest, SendfileNullArgsAreInvalidParam) {
+    EXPECT_EQ(uvhttp_static_sendfile(nullptr, nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_static_sendfile("test.txt", nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+}
+
 TEST(UvhttpStaticApiTest, SendfileNonexistentFile) {
     uvhttp_result_t result =
         uvhttp_static_sendfile("/nonexistent/file.txt", nullptr);

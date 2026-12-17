@@ -842,9 +842,17 @@ static uvhttp_error_t uvhttp_ws_fragment_append(
         conn->fragmented_capacity = new_capacity;
     }
 
-    memcpy(conn->fragmented_message + conn->fragmented_size, payload,
-           payload_len);
-    conn->fragmented_size += payload_len;
+    /* payload is NULL for an empty frame (the caller only points it into the
+     * receive buffer when payload_length > 0); memcpy with a NULL source is
+     * undefined behavior even when the length is zero. */
+    if (payload_len > 0) {
+        if (!payload) {
+            return UVHTTP_ERROR_INVALID_PARAM;
+        }
+        memcpy(conn->fragmented_message + conn->fragmented_size, payload,
+               payload_len);
+        conn->fragmented_size += payload_len;
+    }
     return UVHTTP_OK;
 }
 
