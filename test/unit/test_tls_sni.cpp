@@ -17,6 +17,8 @@
 #    include "uvhttp_error.h"
 #    include "uvhttp_tls.h"
 
+#    include "test_cert_path.h"
+
 #    include <errno.h>
 #    include <fcntl.h>
 #    include <mbedtls/net_sockets.h>
@@ -28,7 +30,9 @@
 
 namespace {
 
-const char* CertDir() { return "../test/certs/"; }
+std::string CertDir() {
+    return uvhttp_test_cert_dir();
+}
 
 int SockSend(void* ctx, const unsigned char* buf, size_t len) {
     int fd = *(int*)ctx;
@@ -160,9 +164,9 @@ class TlsSniTest : public ::testing::Test {
 
     int fds_[2] = {-1, -1};
     uvhttp_tls_context_t* ctx_ = nullptr;
-    mbedtls_ssl_context client_;
-    mbedtls_ssl_config client_conf_;
-    mbedtls_x509_crt ca_;
+    mbedtls_ssl_context client_{};
+    mbedtls_ssl_config client_conf_{};
+    mbedtls_x509_crt ca_{};
 };
 
 }  // namespace
