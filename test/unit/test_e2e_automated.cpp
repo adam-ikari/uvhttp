@@ -495,6 +495,23 @@ TEST_F(E2EAutomatedTest, GetRequest) {
     EXPECT_EQ(body, "Hello, World!");
 }
 
+/* uvhttp_server_enable_health_check registers a handler; only the route table
+ * was ever asserted on. The handler itself (200 + JSON body) had no coverage,
+ * so run it over a real socket. */
+TEST_F(E2EAutomatedTest, HealthCheckEndpoint) {
+    server_->set_router();
+    ASSERT_EQ(uvhttp_server_enable_health_check(server_->server(), "/health"),
+              UVHTTP_OK);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+    ASSERT_TRUE(wait_for_server(server_->url("/health")));
+
+    std::string code,
+        body = curl_body_and_code("GET", server_->url("/health"), code);
+    EXPECT_EQ(code, "200");
+    EXPECT_EQ(body, "{\"status\":\"ok\"}");
+}
+
 TEST_F(E2EAutomatedTest, PostRequest) {
     server_->add_route("/post-test", handler_post);
     server_->set_router();

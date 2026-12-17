@@ -126,6 +126,35 @@ TEST_F(ServerSetFunctionsTest, Stop_NotListening) {
 }
 
 // ============================================================================
+// Health check endpoint (uvhttp_server_enable_health_check)
+// ============================================================================
+
+TEST_F(ServerSetFunctionsTest, EnableHealthCheck_NullServer) {
+    EXPECT_EQ(uvhttp_server_enable_health_check(nullptr, "/health"),
+              UVHTTP_ERROR_INVALID_PARAM);
+}
+
+TEST_F(ServerSetFunctionsTest, EnableHealthCheck_NullPath) {
+    EXPECT_EQ(uvhttp_server_enable_health_check(server, nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+}
+
+/* A fresh server owns no router. The health check must create one and put the
+ * route in it - otherwise the endpoint is silently unreachable. */
+TEST_F(ServerSetFunctionsTest, EnableHealthCheck_CreatesRouterAndRegistersRoute) {
+    ASSERT_EQ(server->router, nullptr);
+
+    ASSERT_EQ(uvhttp_server_enable_health_check(server, "/health"), UVHTTP_OK);
+
+    ASSERT_NE(server->router, nullptr);
+    EXPECT_NE(uvhttp_router_find_handler(server->router, "/health", "GET"),
+              nullptr);
+    /* Neighbouring path must not resolve - guards against a prefix match. */
+    EXPECT_EQ(uvhttp_router_find_handler(server->router, "/healthz", "GET"),
+              nullptr);
+}
+
+// ============================================================================
 // Timeout Callback (lines 1650-1661)
 // ============================================================================
 class TimeoutCallbackTest : public ::testing::Test {
