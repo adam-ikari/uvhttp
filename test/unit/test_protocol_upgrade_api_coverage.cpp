@@ -358,8 +358,9 @@ TEST_F(UvhttpProtocolUpgradeAPICoverageTest, RegisterProtocolRegistryIsBoundedAt
     ASSERT_EQ(uvhttp_server_new(uv_default_loop(), &server), UVHTTP_OK);
     uvhttp_protocol_registry_t* registry =
         (uvhttp_protocol_registry_t*)server->protocol_registry;
-    ASSERT_NE(registry, nullptr);
-    size_t base = registry->protocol_count;
+    /* The registry is created lazily on first registration, and in a build
+     * without WebSocket upgrade registration a fresh server has none yet. */
+    size_t base = registry ? registry->protocol_count : 0;
     char name[32];
     for (int i = 0; i < 10 - (int)base; ++i) {
         snprintf(name, sizeof(name), "proto%d", i);

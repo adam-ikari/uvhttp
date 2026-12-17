@@ -1690,6 +1690,7 @@ TEST_F(TcpHttpCycleTest, ResponseSendRaw_KeepAlive0_SetsConnKeepAlive) {
  * teardown branches must run on the free path (not only when the caller
  * disables first). The timer handles are loop handles, so a missed close
  * would leak the manager or leave the loop busy. */
+#if UVHTTP_FEATURE_WEBSOCKET
 TEST_F(WSConnectionManagementTest, ServerFreeReleasesWsManagerAndRoutes) {
     uvhttp_ws_handler_t handler = {};
     handler.on_connect = dummy_ws_connect;
@@ -1710,3 +1711,4 @@ TEST_F(WSConnectionManagementTest, ServerFreeReleasesWsManagerAndRoutes) {
         uv_run(&loop, UV_RUN_NOWAIT);
     }
 }
+#endif /* UVHTTP_FEATURE_WEBSOCKET */

@@ -10,6 +10,7 @@
 
 extern "C" {
 #include "uvhttp_allocator.h"
+#include "uvhttp_connection.h"
 #include "uvhttp_request.h"
 #include "uvhttp_server.h"
 }

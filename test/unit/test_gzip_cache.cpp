@@ -226,7 +226,6 @@ TEST_F(GzipCacheTest, PutSameKeyReplacesValue) {
     EXPECT_EQ(std::memcmp(got, "newval", 6), 0);
 }
 
-#endif /* UVHTTP_FEATURE_COMPRESSION */
 /* Growing max_entries past the current capacity reallocates the slot array:
  * entries stored before the grow must survive it. */
 TEST_F(GzipCacheTest, SetMaxEntriesGrowKeepsExistingEntries) {
@@ -293,3 +292,5 @@ TEST_F(GzipCacheTest, SettersRejectZero) {
     size_t out = 0;
     EXPECT_NE(uvhttp_gzip_cache_find(cache, test_hash("k"), 1, &out), nullptr);
 }
+
+#endif /* UVHTTP_FEATURE_COMPRESSION */

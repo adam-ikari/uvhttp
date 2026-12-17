@@ -753,8 +753,11 @@ foreach(test_file ${GTEST_TEST_FILES})
         endif()
     endif()
 
-    # Compression-related tests require compression support
-    if(${test_name} MATCHES ".*compression.*")
+    # Compression-related tests require compression support. gzip_cache tests
+    # are whole-file #if UVHTTP_FEATURE_COMPRESSION and their names do not
+    # contain "compression"; with the feature off they are empty shells that
+    # gtest exits 0 on.
+    if(${test_name} MATCHES ".*compression.*" OR ${test_name} MATCHES ".*gzip_cache.*")
         if(NOT BUILD_WITH_COMPRESSION)
             message(WARNING "Test ${test_name} requires compression support, skipping...")
             continue()
@@ -785,8 +788,11 @@ foreach(test_file ${GTEST_TEST_FILES})
         endif()
     endif()
 
-    # WebSocket-related tests require WebSocket support
-    if(${test_name} MATCHES ".*websocket.*")
+    # WebSocket-related tests require WebSocket support. upgrade_token and
+    # ws_subprotocol are whole-file #if UVHTTP_FEATURE_WEBSOCKET but their
+    # names do not contain "websocket"; with the feature off they are empty
+    # shells that gtest exits 0 on.
+    if(${test_name} MATCHES ".*websocket.*" OR ${test_name} MATCHES ".*upgrade_token.*" OR ${test_name} MATCHES ".*ws_subprotocol.*")
         if(NOT BUILD_WITH_WEBSOCKET)
             message(WARNING "Test ${test_name} requires WebSocket support, skipping...")
             continue()

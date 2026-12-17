@@ -152,8 +152,6 @@ TEST_F(WsSubprotocolTest, SetterValidatesInput) {
               UVHTTP_ERROR_INVALID_PARAM);
 }
 
-#endif
-
 /* The offer is a comma-separated list matched token by token: a prefix of a
  * longer offered token must not match, and surrounding whitespace is not
  * part of the token. */
@@ -171,3 +169,5 @@ TEST_F(WsSubprotocolTest, OfferedTokenWithWhitespaceStillMatches) {
     EXPECT_NE(raw.find("Sec-WebSocket-Protocol: chat"), std::string::npos)
         << raw;
 }
+
+#endif /* UVHTTP_FEATURE_WEBSOCKET */
