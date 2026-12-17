@@ -4,6 +4,8 @@
  * 测试 uvhttp_tls.c 的核心 API
  */
 
+#include "test_cert_path.h"
+
 #include <gtest/gtest.h>
 
 #if UVHTTP_FEATURE_TLS
@@ -490,12 +492,12 @@ TEST(UvhttpTlsApiCoverageTest, GetCertSubjectNullBuf) {
 TEST(UvhttpTlsApiCoverageTest, GetCertSubjectValid) {
     mbedtls_x509_crt cert;
     mbedtls_x509_crt_init(&cert);
-    int ret = mbedtls_x509_crt_parse_file(&cert, "test/certs/server.crt");
-    if (ret == 0) {
-        char buf[256];
-        int result = uvhttp_tls_get_cert_subject(&cert, buf, sizeof(buf));
-        EXPECT_GT(result, 0);
-    }
+    std::string path = uvhttp_test_cert_path("server.crt");
+    ASSERT_EQ(mbedtls_x509_crt_parse_file(&cert, path.c_str()), 0)
+        << "无法解析 " << path;
+    char buf[256];
+    int result = uvhttp_tls_get_cert_subject(&cert, buf, sizeof(buf));
+    EXPECT_GT(result, 0);
     mbedtls_x509_crt_free(&cert);
 }
 
@@ -508,12 +510,12 @@ TEST(UvhttpTlsApiCoverageTest, GetCertIssuerNull) {
 TEST(UvhttpTlsApiCoverageTest, GetCertIssuerValid) {
     mbedtls_x509_crt cert;
     mbedtls_x509_crt_init(&cert);
-    int ret = mbedtls_x509_crt_parse_file(&cert, "test/certs/server.crt");
-    if (ret == 0) {
-        char buf[256];
-        int result = uvhttp_tls_get_cert_issuer(&cert, buf, sizeof(buf));
-        EXPECT_GT(result, 0);
-    }
+    std::string path = uvhttp_test_cert_path("server.crt");
+    ASSERT_EQ(mbedtls_x509_crt_parse_file(&cert, path.c_str()), 0)
+        << "无法解析 " << path;
+    char buf[256];
+    int result = uvhttp_tls_get_cert_issuer(&cert, buf, sizeof(buf));
+    EXPECT_GT(result, 0);
     mbedtls_x509_crt_free(&cert);
 }
 
@@ -526,11 +528,11 @@ TEST(UvhttpTlsApiCoverageTest, GetCertSerialNull) {
 TEST(UvhttpTlsApiCoverageTest, GetCertSerialValid) {
     mbedtls_x509_crt cert;
     mbedtls_x509_crt_init(&cert);
-    int ret = mbedtls_x509_crt_parse_file(&cert, "test/certs/server.crt");
-    if (ret == 0) {
-        char buf[256];
-        int result = uvhttp_tls_get_cert_serial(&cert, buf, sizeof(buf));
-        EXPECT_GT(result, 0);
-    }
+    std::string path = uvhttp_test_cert_path("server.crt");
+    ASSERT_EQ(mbedtls_x509_crt_parse_file(&cert, path.c_str()), 0)
+        << "无法解析 " << path;
+    char buf[256];
+    int result = uvhttp_tls_get_cert_serial(&cert, buf, sizeof(buf));
+    EXPECT_GT(result, 0);
     mbedtls_x509_crt_free(&cert);
 }
