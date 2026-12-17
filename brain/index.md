@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-17T02:55:50.710Z._
+_Auto-generated. Last updated 2026-12-17T06:43:35.275Z._
 
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
 - [api-atomicity-audit](pages/api-atomicity-audit.md) — category: decision | tags: [api, atomicity, orthogonality, audit, v2.10] | # API 原子化审计 — 状态更新（2026-11-25）
@@ -58,4 +58,5 @@ _Auto-generated. Last updated 2026-12-17T02:55:50.710Z._
 - [v300-mechanism-audit](pages/v300-mechanism-audit.md) — category: decision | tags: [audit, cmake, packaging, api, docs] | # v3.0.0 后机制有效性审计
 - [version-310-decision](pages/version-310-decision.md) — category: decision | tags: [version, semver, release, decision] | # 版本决策（2026-11-26）— 3.1.1
 - [websocket-tls-pr335-merge](pages/websocket-tls-pr335-merge.md) — category: decision | tags: [websocket, tls, pr] | ## 背景
+- [ws-empty-first-fragment](pages/ws-empty-first-fragment.md) — category: project | tags: [websocket, protocol, fragment, defect] | # 空首片段：分片状态不能从重组缓冲区指针推断
 - [zerocopy-small-body-regression](pages/zerocopy-small-body-regression.md) — category: decision | tags: [performance, benchmark, writev, methodology] | 评估完毕（2026-09-30）：维持「代价大于收益」，正式关闭重构。
