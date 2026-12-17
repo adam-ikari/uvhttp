@@ -70,6 +70,31 @@ static int copy_param_value(const char* q, char* out, size_t out_size) {
     return 0;
 }
 
+/* Next ';' that separates parameters, skipping quoted strings: a quoted
+ * value may contain ';' and text shaped like another parameter, and treating
+ * those as separators would let a form field name inject a filename. */
+static const char* next_param_sep(const char* s) {
+    while (*s) {
+        if (*s == '"') {
+            s++;
+            while (*s && *s != '"') {
+                if (*s == '\\' && s[1]) {
+                    s++;
+                }
+                s++;
+            }
+            if (*s == '"') {
+                s++;
+            }
+        } else if (*s == ';') {
+            return s;
+        } else {
+            s++;
+        }
+    }
+    return NULL;
+}
+
 /* Find "; param=..." (case-insensitive) in a header value. Returns 0 when
  * copied, -1 when absent, -2 when the value does not fit. */
 static int parse_param(const char* value, const char* param, char* out,
@@ -78,7 +103,7 @@ static int parse_param(const char* value, const char* param, char* out,
         return -1;
     }
     size_t plen = strlen(param);
-    const char* seg = strchr(value, ';');
+    const char* seg = next_param_sep(value);
     while (seg) {
         seg++;
         while (*seg == ' ' || *seg == '\t') {
@@ -97,7 +122,7 @@ static int parse_param(const char* value, const char* param, char* out,
                 return copy_param_value(q, out, out_size);
             }
         }
-        seg = strchr(seg, ';');
+        seg = next_param_sep(seg);
     }
     return -1;
 }

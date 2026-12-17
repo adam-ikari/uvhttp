@@ -190,6 +190,27 @@ TEST(MultipartTest, UnquotedParameterValueStopsAtHeaderLineEnd) {
     EXPECT_EQ(parts[0].data, "value");
 }
 
+/* A quoted parameter value may itself contain ';' and text shaped like
+ * another parameter. The parameter scan must not step inside a quoted
+ * string: with "name=\"a; filename=b\"" the filename lookup otherwise finds
+ * the ';' inside the name and the plain field is announced as a file
+ * upload. */
+TEST(MultipartTest, ParameterScanSkipsQuotedValues) {
+    std::string body;
+    body += "--";
+    body += kBoundary;
+    body += "\r\nContent-Disposition: form-data; name=\"a; filename=b\"\r\n\r\n";
+    body += "x";
+    body += "\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    std::vector<Part> parts = Parse(body, 0);
+    ASSERT_EQ(parts.size(), 1u);
+    EXPECT_EQ(parts[0].name, "a; filename=b");
+    EXPECT_EQ(parts[0].filename, "") << "名里的 '; filename=b' 不是参数";
+    EXPECT_EQ(parts[0].data, "x");
+}
+
 TEST(MultipartTest, BinaryDataWithNulBytes) {
     std::string body;
     body += "--";
