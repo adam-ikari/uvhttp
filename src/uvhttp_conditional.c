@@ -32,10 +32,19 @@ int uvhttp_request_is_not_modified(uvhttp_request_t* request,
     if (if_none_match) {
         /* RFC 9110 §13.1.2: a recipient MUST ignore If-Modified-Since when
          * If-None-Match is present, even if the ETag did not match. */
-        if (!etag || !*etag) {
-            return 0;
+        /* "*" is the whole field value, not a list member: it matches any
+         * current representation and therefore needs no ETag on our side.
+         * Optional whitespace around it is allowed. */
+        const char* star = if_none_match;
+        while (*star == ' ' || *star == '\t') {
+            star++;
         }
-        if (if_none_match[0] == '*' && if_none_match[1] == '\0') {
+        size_t star_len = strlen(star);
+        while (star_len > 0 &&
+               (star[star_len - 1] == ' ' || star[star_len - 1] == '\t')) {
+            star_len--;
+        }
+        if (star_len == 1 && star[0] == '*') {
             return 1;
         }
         const char* p = if_none_match;
@@ -63,20 +72,22 @@ int uvhttp_request_is_not_modified(uvhttp_request_t* request,
                    (cmp[cmp_len - 1] == ' ' || cmp[cmp_len - 1] == '\t')) {
                 cmp_len--;
             }
-            if (cmp_len >= 2 && (cmp[0] == 'W' || cmp[0] == 'w') &&
-                cmp[1] == '/') {
-                cmp += 2;
-                cmp_len -= 2;
-            }
-            const char* ref = etag;
-            size_t ref_len = strlen(etag);
-            if (ref_len >= 2 && (ref[0] == 'W' || ref[0] == 'w') &&
-                ref[1] == '/') {
-                ref += 2;
-                ref_len -= 2;
-            }
-            if (cmp_len == ref_len && strncmp(cmp, ref, cmp_len) == 0) {
-                return 1;
+            if (etag && *etag) {
+                if (cmp_len >= 2 && (cmp[0] == 'W' || cmp[0] == 'w') &&
+                    cmp[1] == '/') {
+                    cmp += 2;
+                    cmp_len -= 2;
+                }
+                const char* ref = etag;
+                size_t ref_len = strlen(etag);
+                if (ref_len >= 2 && (ref[0] == 'W' || ref[0] == 'w') &&
+                    ref[1] == '/') {
+                    ref += 2;
+                    ref_len -= 2;
+                }
+                if (cmp_len == ref_len && strncmp(cmp, ref, cmp_len) == 0) {
+                    return 1;
+                }
             }
             p = end;
         }

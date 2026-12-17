@@ -64,6 +64,19 @@ TEST_F(ConditionalDecisionTest, EtagWildcard) {
     EXPECT_EQ(uvhttp_request_is_not_modified(&request_, kEtag, kMtime), 1);
 }
 
+/* "*" matches any current representation, so it must not depend on the
+ * representation having an ETag: the header's grammar is independent of the
+ * validator we happen to send. It also tolerates optional whitespace. */
+TEST_F(ConditionalDecisionTest, EtagWildcardWithoutEtag) {
+    AddHeader("If-None-Match", "*");
+    EXPECT_EQ(uvhttp_request_is_not_modified(&request_, nullptr, kMtime), 1);
+}
+
+TEST_F(ConditionalDecisionTest, EtagWildcardToleratesWhitespace) {
+    AddHeader("If-None-Match", " * ");
+    EXPECT_EQ(uvhttp_request_is_not_modified(&request_, kEtag, kMtime), 1);
+}
+
 TEST_F(ConditionalDecisionTest, EtagMismatch) {
     AddHeader("If-None-Match", "\"other\"");
     EXPECT_EQ(uvhttp_request_is_not_modified(&request_, kEtag, kMtime), 0);
