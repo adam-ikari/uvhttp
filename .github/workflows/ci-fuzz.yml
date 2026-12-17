@@ -129,7 +129,10 @@ jobs:
 
       - name: Run fuzz_request (60s, no crashes expected)
         run: |
-          ./build_fuzz/fuzz_request -max_total_time=60 -max_len=4096 -print_final_stats=1
+          # Seed corpus: from an empty corpus the fuzzer spent millions of
+          # runs without getting past on_message_begin (cov stuck at 12).
+          # These three inputs reach URL/header/body callbacks immediately.
+          ./build_fuzz/fuzz_request -max_total_time=60 -max_len=4096 -print_final_stats=1 test/fuzz/corpus/request
       - name: Run fuzz_websocket (60s, no crashes expected)
         run: |
           ./build_fuzz/fuzz_websocket -max_total_time=60 -max_len=256 -print_final_stats=1
