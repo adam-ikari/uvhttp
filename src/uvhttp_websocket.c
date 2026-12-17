@@ -812,14 +812,19 @@ static uvhttp_error_t uvhttp_ws_fragment_append(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
-    /* Grow only when needed; double with overflow guards. */
-    if (payload_len > conn->fragmented_capacity - conn->fragmented_size) {
+    /* Grow only when needed; double with overflow guards. The first
+     * fragment allocates even when it is empty: fragmented_message != NULL
+     * is the "message in progress" state, and a zero-length first fragment
+     * is legal (RFC 6455 §5.4). */
+    if (conn->fragmented_message == NULL ||
+        payload_len > conn->fragmented_capacity - conn->fragmented_size) {
         size_t required = conn->fragmented_size + payload_len;
         size_t new_capacity = conn->fragmented_capacity;
         if (new_capacity == 0) {
-            /* first fragment: start at the exact required size, otherwise
-             * doubling 0 stays 0 forever (infinite loop) */
-            new_capacity = required;
+            /* first fragment: start at the exact required size, at least
+             * one byte so an empty fragment still records the state;
+             * otherwise doubling 0 stays 0 forever (infinite loop) */
+            new_capacity = required ? required : 1;
         } else {
             while (new_capacity < required) {
                 if (new_capacity > SIZE_MAX / 2) {

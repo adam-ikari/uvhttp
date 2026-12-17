@@ -861,6 +861,114 @@ TEST_F(WsBoostTest, ProcessData_FragmentedBinary) {
     uvhttp_ws_connection_free(conn);
 }
 
+/* RFC 6455 §5.4 allows zero-length fragments. The in-progress state must not
+ * be inferred from the reassembly buffer being non-NULL: an empty first
+ * fragment used to leave it NULL, so the following CONTINUATION was rejected
+ * as "continuation without initial fragment". */
+TEST_F(WsBoostTest, ProcessData_EmptyFirstFragmentThenContinuation) {
+    uvhttp_ws_connection_t* conn = uvhttp_ws_connection_create(
+        0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close, test_on_error);
+
+    /* Fragment 1: FIN=0, opcode=TEXT, empty payload */
+    uint8_t frag1[16];
+    int frag1_len = build_raw_frame(frag1, sizeof(frag1), NULL, 0,
+                                    UVHTTP_WS_OPCODE_TEXT, 0);
+    ASSERT_GT(frag1_len, 0);
+
+    /* Fragment 2: FIN=1, CONTINUATION, payload="hi" */
+    uint8_t frag2[64];
+    int frag2_len = build_raw_frame(frag2, sizeof(frag2),
+                                    (const uint8_t*)"hi", 2,
+                                    UVHTTP_WS_OPCODE_CONTINUATION, 1);
+    ASSERT_GT(frag2_len, 0);
+
+    reset_cb_state();
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frag1, frag1_len), UVHTTP_OK);
+    EXPECT_FALSE(g_cb_state.message_called);
+
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frag2, frag2_len), UVHTTP_OK);
+    EXPECT_TRUE(g_cb_state.message_called);
+    EXPECT_EQ(g_cb_state.last_opcode, UVHTTP_WS_OPCODE_TEXT);
+    EXPECT_EQ(g_cb_state.last_message_len, 2u);
+    EXPECT_EQ(memcmp(g_cb_state.last_message, "hi", 2), 0);
+
+    uvhttp_ws_connection_free(conn);
+}
+
+/* A fragmented message whose every fragment is empty is still a message and
+ * must be delivered exactly once with length 0. */
+TEST_F(WsBoostTest, ProcessData_EmptyFragmentedMessageIsDelivered) {
+    uvhttp_ws_connection_t* conn = uvhttp_ws_connection_create(
+        0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close, test_on_error);
+
+    uint8_t frag1[16];
+    int frag1_len = build_raw_frame(frag1, sizeof(frag1), NULL, 0,
+                                    UVHTTP_WS_OPCODE_TEXT, 0);
+    ASSERT_GT(frag1_len, 0);
+
+    uint8_t frag2[16];
+    int frag2_len = build_raw_frame(frag2, sizeof(frag2), NULL, 0,
+                                    UVHTTP_WS_OPCODE_CONTINUATION, 1);
+    ASSERT_GT(frag2_len, 0);
+
+    reset_cb_state();
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frag1, frag1_len), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frag2, frag2_len), UVHTTP_OK);
+    EXPECT_TRUE(g_cb_state.message_called);
+    EXPECT_EQ(g_cb_state.last_opcode, UVHTTP_WS_OPCODE_TEXT);
+    EXPECT_EQ(g_cb_state.last_message_len, 0u);
+
+    uvhttp_ws_connection_free(conn);
+}
+
+/* Completing a fragmented message resets the state: the next fragmented
+ * message on the same connection must be reassembled independently. */
+TEST_F(WsBoostTest, ProcessData_FragmentStateResetsAfterCompletion) {
+    uvhttp_ws_connection_t* conn = uvhttp_ws_connection_create(
+        0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close, test_on_error);
+
+    uint8_t frames[4][32];
+    int lens[4];
+    const char* pieces[2] = {"ab", "cd"};
+    for (int msg = 0; msg < 2; ++msg) {
+        lens[msg * 2] = build_raw_frame(frames[msg * 2],
+                                        sizeof(frames[msg * 2]),
+                                        (const uint8_t*)pieces[msg], 1,
+                                        UVHTTP_WS_OPCODE_TEXT, 0);
+        lens[msg * 2 + 1] = build_raw_frame(frames[msg * 2 + 1],
+                                            sizeof(frames[msg * 2 + 1]),
+                                            (const uint8_t*)pieces[msg] + 1, 1,
+                                            UVHTTP_WS_OPCODE_CONTINUATION, 1);
+        ASSERT_GT(lens[msg * 2], 0);
+        ASSERT_GT(lens[msg * 2 + 1], 0);
+    }
+
+    reset_cb_state();
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frames[0], lens[0]), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frames[1], lens[1]), UVHTTP_OK);
+    EXPECT_TRUE(g_cb_state.message_called);
+    EXPECT_EQ(g_cb_state.last_message_len, 2u);
+    EXPECT_EQ(memcmp(g_cb_state.last_message, "ab", 2), 0);
+
+    reset_cb_state();
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frames[2], lens[2]), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frames[3], lens[3]), UVHTTP_OK);
+    EXPECT_TRUE(g_cb_state.message_called);
+    EXPECT_EQ(g_cb_state.last_message_len, 2u);
+    EXPECT_EQ(memcmp(g_cb_state.last_message, "cd", 2), 0);
+
+    uvhttp_ws_connection_free(conn);
+}
+
 /* ========== uvhttp_ws_process_data: continuation without initial fragment ========== */
 
 TEST_F(WsBoostTest, ProcessData_CompleteMessage_NoFragment) {
