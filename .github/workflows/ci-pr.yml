@@ -218,6 +218,9 @@ jobs:
           - name: custom-alloc
             description: "自定义分配器接口（弱符号默认实现）"
             flags: "-DUVHTTP_ALLOCATOR_TYPE=2 -DBUILD_WITH_MIMALLOC=OFF"
+          - name: async-stop
+            description: "跨线程 stop（uv_async_t 路径，默认关闭）"
+            flags: "-DENABLE_ASYNC_STOP=ON"
 
     steps:
       - name: Checkout code

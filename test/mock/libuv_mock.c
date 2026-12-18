@@ -32,6 +32,8 @@ typedef struct {
     size_t uv_read_stop_count;
     size_t uv_write_count;
     size_t uv_close_count;
+    size_t uv_async_init_count;
+    size_t uv_async_send_count;
     size_t uv_is_active_count;
     size_t uv_is_closing_count;
     
@@ -61,6 +63,8 @@ typedef struct {
     int uv_fileno_result;
     int uv_ip4_addr_result;
     int uv_ip6_addr_result;
+    int uv_async_init_result;
+    int uv_async_send_result;
     unsigned int uv_close_delay_ms;
     
     /* 缓冲区设置 */
@@ -79,6 +83,7 @@ typedef struct {
     uv_read_cb read_cb;
     uv_write_cb write_cb;
     uv_close_cb close_cb;
+    uv_async_cb async_cb;
 
     /* 真实 libuv 的 uv_close 只登记句柄，回调在下一次 uv_run 才执行。
      * mock 之前同步调用回调，会让 server 的引用计数在 uvhttp_server_free
@@ -101,6 +106,7 @@ typedef struct {
     /* 保存的句柄 */
     uv_tcp_t* last_tcp;
     uv_stream_t* last_stream;
+    uv_async_t* last_async;
     uv_loop_t* last_loop;
     
 } libuv_mock_state_t;
@@ -133,6 +139,8 @@ static libuv_mock_state_t g_mock_state = {
     .uv_fileno_result = 0,
     .uv_ip4_addr_result = 0,
     .uv_ip6_addr_result = 0,
+    .uv_async_init_result = 0,
+    .uv_async_send_result = 0,
     .uv_close_delay_ms = 0,
     .alloc_buffer_size = 4096,
     .trigger_alloc_cb = true,
@@ -145,8 +153,10 @@ static libuv_mock_state_t g_mock_state = {
     .read_cb = NULL,
     .write_cb = NULL,
     .close_cb = NULL,
+    .async_cb = NULL,
     .last_tcp = NULL,
     .last_stream = NULL,
+    .last_async = NULL,
     .last_loop = NULL,
 };
 
@@ -671,6 +681,50 @@ void __wrap_uv_close(uv_handle_t* handle, uv_close_cb cb) {
     } else if (cb) {
         cb(handle);
     }
+}
+
+/* uv_async_t 函数（ENABLE_ASYNC_STOP 的跨线程 stop 用） */
+
+int __wrap_uv_async_init(uv_loop_t* loop, uv_async_t* handle, uv_async_cb cb) {
+    if (!g_mock_state.enabled) {
+        extern int __real_uv_async_init(uv_loop_t*, uv_async_t*, uv_async_cb);
+        return __real_uv_async_init(loop, handle, cb);
+    }
+
+    if (g_mock_state.record_calls) {
+        g_mock_state.uv_async_init_count++;
+    }
+
+    g_mock_state.last_loop = loop;
+    g_mock_state.last_async = handle;
+    g_mock_state.async_cb = cb;
+
+    if (g_mock_state.next_error != 0) {
+        int err = g_mock_state.next_error;
+        g_mock_state.next_error = 0;
+        return err;
+    }
+
+    return g_mock_state.uv_async_init_result;
+}
+
+int __wrap_uv_async_send(uv_async_t* handle) {
+    if (!g_mock_state.enabled) {
+        extern int __real_uv_async_send(uv_async_t*);
+        return __real_uv_async_send(handle);
+    }
+
+    if (g_mock_state.record_calls) {
+        g_mock_state.uv_async_send_count++;
+    }
+
+    if (g_mock_state.next_error != 0) {
+        int err = g_mock_state.next_error;
+        g_mock_state.next_error = 0;
+        return err;
+    }
+
+    return g_mock_state.uv_async_send_result;
 }
 
 int __wrap_uv_is_active(const uv_handle_t* handle) {

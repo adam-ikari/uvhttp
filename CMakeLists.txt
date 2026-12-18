@@ -928,6 +928,8 @@ foreach(test_file ${MOCK_TEST_FILES})
         -Wl,--wrap=uv_tcp_getpeername
         -Wl,--wrap=uv_idle_stop
         -Wl,--wrap=uv_tcp_getsockname
+        -Wl,--wrap=uv_async_init
+        -Wl,--wrap=uv_async_send
     )
     
     add_dependencies(${test_name} libuv xxhash gtest libuv_mock llhttp)
