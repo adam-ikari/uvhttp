@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, memory-safety, lto, test]
 created: "2026-12-19T01:51:53"
-updated: "2026-12-19T01:51:53"
+updated: "2026-12-19T02:16:58"
 ---
 
 <!-- compiled_truth -->
@@ -67,4 +67,10 @@ init 的契约不是「成功时可用」，而是「无论成败，对象都处
   kind: decision
   summary: "init 先清零再校验；0xA5 毒化测试；LTO 进 release-gate"
   source: de1c76f
+  affects: [init-failure-must-zero-object]
+
+- time: 2026-12-19T02:16:58
+  kind: decision
+  summary: "推广到 out 参数：server_new/context_create/static_create/lru_cache_create/gzip_cache_create 失败时 *out=NULL；毒化测试 + 变异负控（05ddd5e）"
+  source: 05ddd5e
   affects: [init-failure-must-zero-object]
