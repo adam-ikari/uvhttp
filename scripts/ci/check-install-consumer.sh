@@ -69,4 +69,31 @@ case "$out" in
         ;;
 esac
 
+# ---------------------------------------------------------------------------
+# pkg-config consumer (the other documented way in: INSTALL_CMAKE.md).
+# The .pc pins prefix at configure time, so `cmake --install --prefix` does
+# not rewrite it (accepted tradeoff). Override it here to the real prefix;
+# a consumer that configured CMAKE_INSTALL_PREFIX gets it for free.
+# ---------------------------------------------------------------------------
+if ! command -v pkg-config >/dev/null 2>&1; then
+    echo "check-install-consumer: pkg-config not installed" >&2
+    exit 1
+fi
+
+echo "== pkg-config consumer"
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
+pkg_cflags="$(pkg-config --define-variable=prefix="$prefix" --cflags uvhttp)"
+pkg_libs="$(pkg-config --define-variable=prefix="$prefix" --static --libs uvhttp)"
+# shellcheck disable=SC2086  # the flags must split into separate words
+"${CC:-cc}" "$consumer/main.c" $pkg_cflags $pkg_libs -o "$consumer/pkgapp"
+pkg_out="$("$consumer/pkgapp")"
+echo "$pkg_out"
+case "$pkg_out" in
+    "uvhttp "*" server_new=0") ;;
+    *)
+        echo "check-install-consumer: unexpected pkg-config consumer output" >&2
+        exit 1
+        ;;
+esac
+
 echo "check-install-consumer: OK"
