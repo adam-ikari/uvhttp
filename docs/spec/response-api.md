@@ -40,13 +40,15 @@ to build a response in one validated call and send it, or prepare it without sen
 
 2. **Content-Type**: The handler must set Content-Type explicitly. The framework does not auto-detect.
 
-3. **Content-Length**: The framework sets Content-Length from the body length. If no body is set, Content-Length is 0.
+3. **Content-Length**: The framework sets Content-Length from the body length. If no body is set, Content-Length is 0. Statuses that never carry content are the exception: 1xx, 204 and 304 omit the header entirely, and 205 advertises `Content-Length: 0`. A body set for any of those statuses is not sent.
 
 4. **Response splitting guard**: All header values are checked for control characters (`\r`, `\n`, `\0`) before emission. If detected, the header is rejected.
 
 5. **Error responses**: When an error handler is invoked, it should set an appropriate status code (4xx/5xx) and return an error body.
 
 6. **Large responses**: For large bodies (>1MB), the handler should use chunked encoding or sendfile for static files.
+
+7. **Date**: Every response except 1xx carries a `Date` header in IMF-fixdate form (`Sun, 06 Nov 1994 08:49:37 GMT`), added by the framework unless the handler set one.
 
 ## Performance Requirements
 
