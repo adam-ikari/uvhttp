@@ -26,7 +26,7 @@
 typedef struct {
     uvhttp_server_t* server;
     uvhttp_router_t* router;
-    uvhttp_context_t* uvhttp_ctx;  // 保存 uvhttp_context 引用以便释放
+    uvhttp_context_t* uvhttp_ctx;  // 非持有引用：take_context 后归 server 所有
     int request_count;
     time_t start_time;
     char server_name[64];
@@ -103,11 +103,22 @@ app_context_t* app_context_create(uv_loop_t* loop, const char* name) {
         return NULL;
     }
 
-    // 保存 uvhttp_ctx 引用以便后续释放
+    // 保存非持有引用（仅用于演示/调试，不负责释放）
     ctx->uvhttp_ctx = uvhttp_ctx;
 
-    // 将 uvhttp_context 设置到服务器
-    uvhttp_server_take_context(ctx->server, uvhttp_ctx);
+    // 将 uvhttp_context 设置到服务器：所有权移交给 server，
+    // 之后由 uvhttp_server_free() 释放，调用方不得再 destroy。
+    uvhttp_error_t take_result =
+        uvhttp_server_take_context(ctx->server, uvhttp_ctx);
+    if (take_result != UVHTTP_OK) {
+        fprintf(stderr, "错误: 无法设置 uvhttp_context: %s\n",
+                uvhttp_error_string(take_result));
+        uvhttp_context_destroy(uvhttp_ctx);
+        ctx->uvhttp_ctx = NULL;
+        uvhttp_server_free(ctx->server);
+        uvhttp_free(ctx);
+        return NULL;
+    }
 
     printf("✓ 应用上下文创建成功\n");
     printf("  服务器名称: %s\n", ctx->server_name);
@@ -129,19 +140,15 @@ void app_context_destroy(app_context_t* ctx, uv_loop_t* loop) {
     printf("  总请求数: %d\n", ctx->request_count);
     printf("  运行时间: %ld 秒\n", time(NULL) - ctx->start_time);
 
-    // 清理服务器
+    // 清理服务器：context 与 router 都已通过 take_* 交给 server，
+    // uvhttp_server_free() 会且只会释放它们一次。
     if (ctx->server) {
         uvhttp_server_free(ctx->server);
         ctx->server = NULL;
     }
+    ctx->uvhttp_ctx = NULL;
 
-    // 清理 uvhttp_context
-    if (ctx->uvhttp_ctx) {
-        uvhttp_context_destroy(ctx->uvhttp_ctx);
-        ctx->uvhttp_ctx = NULL;
-    }
-
-    free(ctx);
+    uvhttp_free(ctx);
     printf("✓ 应用上下文已销毁\n");
 }
 
