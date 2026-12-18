@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, test, e2e, curl]
 created: "2026-12-18T23:01:23"
-updated: "2026-12-18T23:01:23"
+updated: "2026-12-18T23:14:02"
 ---
 
 <!-- compiled_truth -->
@@ -18,17 +18,20 @@ TLS 的握手、加密读写在测试里没有线级覆盖：单元测试只到 
 `mbedtls_bio_recv/send`、`tls_decrypt_pending`、`on_tls_writable` 等
 都是 0。TLS 路径同时是安全关键路径。
 
-## 修复（f649944）
+## 修复
 
 `test/unit/test_e2e_automated.cpp`：
 
-- `E2ETestServer::enable_tls()`：`uvhttp_tls_context_new` +
-  `load_cert_chain(test/certs/server.crt)` +
-  `load_private_key(test/certs/server.key)`，再
-  `uvhttp_server_enable_tls`（server 接管 context 所有权，free 时释放）。
+- `E2ETestServer::enable_tls(require_client_cert = false)`：
+  `uvhttp_tls_context_new` + `load_cert_chain(test/certs/server.crt)` +
+  `load_private_key(server.key)`，再 `uvhttp_server_enable_tls`
+  （server 接管 context 所有权，free 时释放）。mTLS 时额外
+  `load_ca_file(ca.crt)` + `enable_client_auth(tls, 1)`。
 - `url()` 按是否启用 TLS 选择 `http`/`https`；curl 命令统一加 `-k`
   （自签证书；对 http 无影响）。
-- 新用例 `HttpsGetOverTls`：GET /tls-test，断言 200 与 body。
+- `HttpsGetOverTls`（f649944）：GET /tls-test，断言 200 与 body。
+- `MutualTlsRequiresClientCert`（b66d2fd）：带 `client.crt/key` 的 curl
+  得到 200；不带证书的握手必须失败（http_code != 200）。
 - `enable_tls()` 与用例都在 `#if UVHTTP_FEATURE_TLS` 内，TLS 关闭的
   配置照常编译。
 
@@ -37,6 +40,7 @@ TLS 的握手、加密读写在测试里没有线级覆盖：单元测试只到 
 - 去掉 `enable_tls()` 调用 → `is_tls_enabled` 断言红。
 - 保留 `tls_ = true` 但不调用 `uvhttp_server_enable_tls` → https 打到
   普通端口，curl 失败，用例红。
+- 去掉 `enable_client_auth(tls, 1)` → 无证书请求也得到 200，mTLS 用例红。
 
 ## 验证
 
@@ -44,8 +48,9 @@ TLS 的握手、加密读写在测试里没有线级覆盖：单元测试只到 
 
 ## 遗留
 
-只覆盖了「握手成功 + 一次 GET」。客户端证书（mTLS）、TLS 会话复用、
-握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖。
+TLS 会话复用、握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖；
+对端证书 subject 的提取（get_peer_cert/get_cert_subject）也还没在真实
+握手里断言。
 
 
 ## Timeline
@@ -66,4 +71,16 @@ TLS 的握手、加密读写在测试里没有线级覆盖：单元测试只到 
   kind: decision
   summary: "curl -k 驱动真实 TLS 握手；两条变异负控；全配置绿"
   source: f649944
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-18T23:14:01
+  kind: decision
+  summary: "真实 TLS 握手 + HTTPS；mTLS 双向都断言（b66d2fd）"
+  source: b66d2fd
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-18T23:14:02
+  kind: decision
+  summary: "mTLS 双向断言：带证书 200、不带证书失败；去掉 client auth 后用例红"
+  source: b66d2fd
   affects: [tls-wire-e2e-test]
