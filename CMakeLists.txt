@@ -1430,7 +1430,16 @@ install(
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/uvhttp
 )
 
-# Install pkg-config file
+# Install pkg-config file. The .pc must stay valid when the install tree is
+# relocated (`cmake --install --prefix`, DESTDIR staging, multiarch libdir), so
+# prefix is expressed relative to the file itself instead of baking in
+# CMAKE_INSTALL_PREFIX: pcfiledir is <prefix>/<libdir>/pkgconfig.
+string(REPLACE "/" ";" _pc_dir_parts "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+set(PC_PREFIX_REL "")
+foreach(_part IN LISTS _pc_dir_parts)
+    string(APPEND PC_PREFIX_REL "../")
+endforeach()
+string(REGEX REPLACE "/$" "" PC_PREFIX_REL "${PC_PREFIX_REL}")
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/uvhttp.pc.in"
     "${CMAKE_CURRENT_BINARY_DIR}/uvhttp.pc"

@@ -71,9 +71,9 @@ esac
 
 # ---------------------------------------------------------------------------
 # pkg-config consumer (the other documented way in: INSTALL_CMAKE.md).
-# The .pc pins prefix at configure time, so `cmake --install --prefix` does
-# not rewrite it (accepted tradeoff). Override it here to the real prefix;
-# a consumer that configured CMAKE_INSTALL_PREFIX gets it for free.
+# The .pc derives prefix from pcfiledir, so the relocated temp prefix works
+# without any override - installing elsewhere must not silently point the
+# flags at /usr/local.
 # ---------------------------------------------------------------------------
 if ! command -v pkg-config >/dev/null 2>&1; then
     echo "check-install-consumer: pkg-config not installed" >&2
@@ -82,8 +82,8 @@ fi
 
 echo "== pkg-config consumer"
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
-pkg_cflags="$(pkg-config --define-variable=prefix="$prefix" --cflags uvhttp)"
-pkg_libs="$(pkg-config --define-variable=prefix="$prefix" --static --libs uvhttp)"
+pkg_cflags="$(pkg-config --cflags uvhttp)"
+pkg_libs="$(pkg-config --static --libs uvhttp)"
 # shellcheck disable=SC2086  # the flags must split into separate words
 "${CC:-cc}" "$consumer/main.c" $pkg_cflags $pkg_libs -o "$consumer/pkgapp"
 pkg_out="$("$consumer/pkgapp")"
