@@ -48,24 +48,19 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 
 ## Open Work
 
-Remaining gaps, ordered by value. The 3.1 backlog was delivered; what is left
-is architectural.
+The 3.x backlog is delivered; the decision record lives in the project brain's
+roadmap. What remains is on-demand or external:
 
-### Performance
-
-- [ ] Connection pooling optimization
-- [ ] Memory usage reduction per request
-- [ ] CPU efficiency on the hot path
-
-### Documentation
-
-- [ ] Architecture diagrams
-- [ ] Performance tuning guide
-
-### Platform
-
-- [x] macOS (built and tested on GitHub macOS runners)
-- [ ] FreeBSD - no schedule, on demand
+- **Performance**: the same-runner paired benchmark gate guards regressions.
+  Per-request allocation reduction was measured at 0.026% (below runner noise)
+  and closed; absolute-RPS targets are deliberately not used. Connection
+  pooling is a client-side concern - this is a server library, and keep-alive
+  reuse is already on the connection path.
+- **Documentation**: architecture is in
+  [ARCHITECTURE](../dev/ARCHITECTURE.md); metrics, optimization tips and tuning
+  are in [performance](performance.md).
+- **Platform**: macOS builds on GitHub macOS runners (non-blocking gate);
+  FreeBSD is unscheduled, on demand.
 
 ## Technology Stack
 

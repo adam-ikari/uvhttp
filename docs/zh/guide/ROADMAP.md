@@ -48,23 +48,15 @@ C 写的 HTTP/1.1 服务器库，直接架在 libuv 上，中间没有隐藏的�
 
 ## 待办工作
 
-剩余缺口，按价值排序。3.1 的 backlog 已交付，剩下的是架构级项目。
+3.x 的 backlog 已交付；决策记录在项目 brain 的 roadmap 里。剩下的是按需或外部事项：
 
-### 性能
-
-- [ ] 连接池优化
-- [ ] 每请求内存占用降低
-- [ ] 热路径 CPU 效率
-
-### 文档
-
-- [ ] 架构图
-- [ ] 性能调优指南
-
-### 平台
-
-- [x] macOS（在 GitHub macOS runner 上构建与测试）
-- [ ] FreeBSD —— 无排期，按需
+- **性能**：同 runner 配对基准门禁负责防回归。每请求分配优化实测仅
+  0.026%（低于 runner 噪声），已关闭；刻意不使用绝对 RPS 目标。连接池属于
+  客户端问题——这是服务器库，keep-alive 复用已经在连接路径上。
+- **文档**：架构见 [ARCHITECTURE](../dev/ARCHITECTURE.md)，指标、优化建议与
+  调优见[性能](performance.md)。
+- **平台**：macOS 在 GitHub macOS runner 上构建（非阻塞门禁）；FreeBSD 无排期，
+  按需推进。
 
 ## 技术栈
 
