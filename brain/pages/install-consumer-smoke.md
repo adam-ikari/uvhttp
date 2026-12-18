@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [ci, install, packaging, find_package]
 created: "2026-12-19T03:36:12"
-updated: "2026-12-19T03:46:00"
+updated: "2026-12-19T03:57:16"
 ---
 
 <!-- compiled_truth -->
@@ -78,4 +78,10 @@ updated: "2026-12-19T03:46:00"
   kind: decision
   summary: "pkg-config 消费者也纳入；cflags 置空的变异使脚本失败（cabfaac）"
   source: cabfaac
+  affects: [install-consumer-smoke]
+
+- time: 2026-12-19T03:57:16
+  kind: evidence
+  summary: "pkg-config 分支去掉 --define-variable：.pc 可重定位后直接使用；模板回退的变异使脚本失败（465e991）"
+  source: 465e991
   affects: [install-consumer-smoke]
