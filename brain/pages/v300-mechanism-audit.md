@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-19T03:57:16"
+updated: "2026-12-19T07:36:46"
 ---
 
 <!-- compiled_truth -->
@@ -129,3 +129,9 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   summary: "推翻「pkg-config prefix 固定」的保留决定：prefix 改为相对 pcfiledir（465e991），--install --prefix/DESTDIR/多架构 libdir 都可重定位；安装冒烟脚本的 pkg-config 分支直接使用 .pc 验证"
   source: 465e991
   affects: [v300-mechanism-audit, install-consumer-smoke]
+
+- time: 2026-12-19T07:36:46
+  kind: evidence
+  summary: "BUILD_TESTS=OFF（嵌入者形态）进 PR build-matrix；本地库+86 个示例目标构建通过（87d6cb4）"
+  source: 87d6cb4
+  affects: [v300-mechanism-audit]
