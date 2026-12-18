@@ -90,8 +90,9 @@ int main(int argc, char** argv) {
     if (result != UVHTTP_OK) {
         fprintf(stderr, "Failed to listen: %s (error code: %d)\n",
                 uvhttp_error_string(result), result);
+        /* enable_tls transferred tls_ctx to the server: server_free releases
+         * it, freeing it here too would be a double free. */
         uvhttp_server_free(server);
-        uvhttp_tls_context_free(tls_ctx);
         return 1;
     }
     printf("Server listening successfully on %s:%d\n", host, port);
@@ -99,7 +100,6 @@ int main(int argc, char** argv) {
     /* Cleanup and exit */
     printf("Cleaning up...\n");
     uvhttp_server_free(server);
-    uvhttp_tls_context_free(tls_ctx);
     
     printf("Test completed successfully\n");
     return 0;

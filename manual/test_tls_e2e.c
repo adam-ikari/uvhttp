@@ -192,8 +192,10 @@ int main(int argc, char** argv) {
     result = uvhttp_router_new(&ctx->router);
     if (result != UVHTTP_OK) {
         fprintf(stderr, "Failed to create router: %s\n", uvhttp_error_string(result));
+        /* enable_tls transferred tls_ctx to the server: server_free releases
+         * it, do not free it a second time here. */
         uvhttp_server_free(ctx->server);
-        uvhttp_tls_context_free(ctx->tls_ctx);
+        ctx->tls_ctx = NULL;
         uvhttp_free(ctx);
         return 1;
     }
