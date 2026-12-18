@@ -603,3 +603,13 @@ TEST_F(HttpResponseSemanticsTest, InformationalResponseHasNoDate) {
     ASSERT_NE(raw.find("HTTP/1.1 101"), std::string::npos) << raw;
     EXPECT_EQ(raw.find("Date: "), std::string::npos) << raw;
 }
+
+/* RFC 9110 §9.3.7: OPTIONS * targets the server as a whole and must be
+ * answered 200 by the server, not 404 by the router. */
+TEST_F(HttpResponseSemanticsTest, OptionsAsteriskGets200Not404) {
+    std::string raw = CollectRaw(
+        loop_, port_, "OPTIONS * HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    EXPECT_NE(raw.find("HTTP/1.1 200 OK"), std::string::npos) << raw;
+    EXPECT_NE(raw.find("Allow: OPTIONS"), std::string::npos) << raw;
+    EXPECT_EQ(raw.find("HTTP/1.1 404"), std::string::npos) << raw;
+}

@@ -653,6 +653,23 @@ static int on_message_complete(llhttp_t* parser) {
         }
     }
 
+    /* RFC 9110 §9.3.7: OPTIONS * applies to the server as a whole, so the
+     * server must answer 200 itself instead of letting the router 404 a
+     * path literally named "*". Allow only lists OPTIONS: the router does
+     * not track which methods it serves, and a short true list beats an
+     * invented one. */
+    if (conn->request->method == UVHTTP_OPTIONS &&
+        strcmp(conn->request->url, "*") == 0) {
+        uvhttp_response_set_status(conn->response, UVHTTP_STATUS_OK);
+        uvhttp_response_set_header(conn->response, "Allow", "OPTIONS");
+        uvhttp_response_set_header(conn->response,
+                                   UVHTTP_HEADER_CONTENT_TYPE,
+                                   UVHTTP_CONTENT_TYPE_TEXT);
+        uvhttp_response_set_body(conn->response, "", 0);
+        uvhttp_response_send(conn->response);
+        return 0;
+    }
+
     /* routerprocess */
     if (conn->server && conn->server->router) {
         ensure_valid_url(conn->request);
