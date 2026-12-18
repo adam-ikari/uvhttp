@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, memory-safety, lto, test]
 created: "2026-12-19T01:51:53"
-updated: "2026-12-19T02:16:58"
+updated: "2026-12-19T02:29:48"
 ---
 
 <!-- compiled_truth -->
@@ -73,4 +73,10 @@ init 的契约不是「成功时可用」，而是「无论成败，对象都处
   kind: decision
   summary: "推广到 out 参数：server_new/context_create/static_create/lru_cache_create/gzip_cache_create 失败时 *out=NULL；毒化测试 + 变异负控（05ddd5e）"
   source: 05ddd5e
+  affects: [init-failure-must-zero-object]
+
+- time: 2026-12-19T02:29:48
+  kind: evidence
+  summary: "契约写进公共头文件注释（context/static/lru/gzip），request-api.md 同步 431/414/absolute-form/OPTIONS */400（1152ceb）"
+  source: 1152ceb
   affects: [init-failure-must-zero-object]
