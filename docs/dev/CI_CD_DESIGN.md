@@ -428,7 +428,7 @@ strategy:
 | Build | CMake configuration succeeds | exit code 0 |
 | Build | Compilation without warnings | no "warning:" output |
 | Testing | Tests pass | all tests pass |
-| Testing | Test skipping handling | exit code 8 indicates expected skips |
+| Testing | Test failure handling | exit code 8 means at least one test failed; skipped tests exit 0 |
 | Coverage | Coverage report generated | coverage.info exists |
 | Artifacts | Build artifacts complete | libuvhttp.a exists |
 
@@ -1393,9 +1393,8 @@ Exit code descriptions:
 
 | Exit Code | Meaning |
 |-------|------|
-| 0 | All tests passed |
-| 1-7 | Test failures |
-| 8 | Tests skipped (expected behavior) |
+| 0 | All tests passed (skipped tests also exit 0) |
+| non-zero | CTest failure bitmask; 8 means at least one test failed |
 
 ---
 
@@ -1403,15 +1402,12 @@ Exit code descriptions:
 
 ### Coverage Targets
 
-| Module | Target Coverage | Current Coverage | Status |
-|-----|-----------|-----------|------|
-| Overall | 80% | 42.9% | needs improvement |
-| uvhttp_static.c | 80% | 17.2% | severely insufficient |
-| uvhttp_router.c | 80% | 32.3% | needs improvement |
-| uvhttp_connection.c | 80% | 32.2% | needs improvement |
-| uvhttp_server.c | 80% | 38.4% | needs improvement |
-| uvhttp_request.c | 80% | 40.5% | needs improvement |
-| uvhttp_tls.c | 80% | 38.3% | needs improvement |
+| Scope | Target | Current | Gate |
+|-------|--------|---------|------|
+| Overall | 80% lines | ~82% lines (full-feature run) | Floor: 79% lines / 93% functions / 71% branches |
+
+Per-module numbers live in the nightly coverage artifact; a hand-copied
+per-module table goes stale within one release cycle.
 
 ### Coverage Report Generation
 
