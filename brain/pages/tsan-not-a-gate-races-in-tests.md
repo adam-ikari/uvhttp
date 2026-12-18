@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, tsan, threading, ci]
 created: "2026-12-17T09:58:44"
-updated: "2026-12-17T09:59:00"
+updated: "2026-12-19T05:59:25"
 ---
 
 <!-- compiled_truth -->
@@ -64,4 +64,10 @@ TSAN 只有在噪声清零后才有价值；当前先记录基线，不要贸然
   kind: decision
   summary: Rewrote compiled_truth to the new best understanding
   source: 2026-12-17 /tmp/opencode/uvhttp-tsan
+  affects: [tsan-not-a-gate-races-in-tests]
+
+- time: 2026-12-19T05:59:25
+  kind: evidence
+  summary: "2026-12-19: test_server_request_filter 已 TSAN 清零（LiveServer::on_loop 停线程再改 server/context；18/18，0 warnings，e98f3d5）；test_e2e_automated 的 fixture 竞态仍未处理"
+  source: e98f3d5
   affects: [tsan-not-a-gate-races-in-tests]
