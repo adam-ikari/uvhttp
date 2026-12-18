@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T16:01:58.068Z._
+_Auto-generated. Last updated 2026-12-18T16:27:13.356Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -53,6 +53,7 @@ _Auto-generated. Last updated 2026-12-18T16:01:58.068Z._
 - [release-v291-prep](pages/release-v291-prep.md) — category: decision | tags: [release, v2.9.1, ci, quality, pre-release] | ## 预发布转正式的条件（来源：docs/release-strategy.md）
 - [release-v300](pages/release-v300.md) — category: decision | tags: [release, versioning, api, roadmap-v2.10] | # 发布 v3.0.0
 - [request-filter-seam-replaces-rate-limiter](pages/request-filter-seam-replaces-rate-limiter.md) — category: decision | tags: [api, design, v2.10, rate-limit, roadmap-d3] | # 库不实现限流：只给分派前接缝，策略归调用方
+- [request-framing-smuggling-tests](pages/request-framing-smuggling-tests.md) — category: project | tags: [request, http, security, test] | # 歧义分帧的拒绝测试（请求走私向量）
 - [router-cache-parity](pages/router-cache-parity.md) — category: decision | tags: [router, cache, ci] | # 路由缓存实现必须与非缓存路由器行为对齐
 - [runner-toolchain-drift](pages/runner-toolchain-drift.md) — category: project | tags: [ci, cmake, cppcheck, lcov, coverage, runner] | ## 事实
 - [sanitizer-feature-blindspot](pages/sanitizer-feature-blindspot.md) — category: project | tags: [ci, asan, ubsan, coverage, static-files] | # Sanitizer 门禁的 feature 盲区
