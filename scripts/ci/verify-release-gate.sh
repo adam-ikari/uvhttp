@@ -25,6 +25,9 @@ CONFIGS=(
   "router-cache|-DBUILD_WITH_ROUTER_CACHE=ON|yes"
   "static-files|-DBUILD_WITH_STATIC_FILES=ON|yes"
   "no-compression|-DBUILD_WITH_COMPRESSION=OFF|yes"
+  "custom-alloc|-DUVHTTP_ALLOCATOR_TYPE=2 -DBUILD_WITH_MIMALLOC=OFF|yes"
+  "examples-static|-DBUILD_EXAMPLES=ON -DBUILD_WITH_STATIC_FILES=ON|no"
+  "tls-only|-DBUILD_WITH_HTTPS=ON -DBUILD_WITH_WEBSOCKET=OFF|yes"
 )
 
 mkdir -p "$BUILD_ROOT"
