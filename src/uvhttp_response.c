@@ -146,6 +146,10 @@ static const char* get_status_text(int status_code) {
     switch (status_code) {
     case UVHTTP_STATUS_CONTINUE:
         return "Continue";
+    case 102: /* Processing - WebDAV */
+        return "Processing";
+    case 103: /* Early Hints */
+        return "Early Hints";
     case UVHTTP_STATUS_SWITCHING_PROTOCOLS:
         return "Switching Protocols";
     case UVHTTP_STATUS_OK:
@@ -154,29 +158,63 @@ static const char* get_status_text(int status_code) {
         return "Created";
     case UVHTTP_STATUS_ACCEPTED:
         return "Accepted";
+    case 203: /* Non-Authoritative Information */
+        return "Non-Authoritative Information";
     case UVHTTP_STATUS_NO_CONTENT:
         return "No Content";
     case 205: /* Reset Content - no UVHTTP constant */
         return "Reset Content";
     case 206: /* Partial Content - static byte ranges */
         return "Partial Content";
+    case 207: /* Multi-Status - WebDAV */
+        return "Multi-Status";
+    case 208: /* Already Reported - WebDAV */
+        return "Already Reported";
+    case 226: /* IM Used */
+        return "IM Used";
+    case 300: /* Multiple Choices */
+        return "Multiple Choices";
+    case 301: /* Moved Permanently */
+        return "Moved Permanently";
     case 302: /* Found - examples/redirect handlers */
         return "Found";
+    case 303: /* See Other */
+        return "See Other";
     case 304: /* No UVHTTP_STATUS_NOT_MODIFIED constant; static conditional
                   responses use the literal code. */
         return "Not Modified";
+    case 305: /* Use Proxy */
+        return "Use Proxy";
+    case 307: /* Temporary Redirect */
+        return "Temporary Redirect";
+    case 308: /* Permanent Redirect */
+        return "Permanent Redirect";
     case UVHTTP_STATUS_BAD_REQUEST:
         return "Bad Request";
     case UVHTTP_STATUS_UNAUTHORIZED:
         return "Unauthorized";
+    case 402: /* Payment Required */
+        return "Payment Required";
     case UVHTTP_STATUS_FORBIDDEN:
         return "Forbidden";
     case UVHTTP_STATUS_NOT_FOUND:
         return "Not Found";
     case UVHTTP_STATUS_METHOD_NOT_ALLOWED:
         return "Method Not Allowed";
+    case 406: /* Not Acceptable */
+        return "Not Acceptable";
+    case 407: /* Proxy Authentication Required */
+        return "Proxy Authentication Required";
+    case 408: /* Request Timeout */
+        return "Request Timeout";
     case 409: /* Conflict */
         return "Conflict";
+    case 410: /* Gone */
+        return "Gone";
+    case 411: /* Length Required */
+        return "Length Required";
+    case 412: /* Precondition Failed */
+        return "Precondition Failed";
     case UVHTTP_STATUS_REQUEST_ENTITY_TOO_LARGE:
         return "Payload Too Large";
     case 414: /* URI Too Long - static path length */
@@ -185,10 +223,28 @@ static const char* get_status_text(int status_code) {
         return "Unsupported Media Type";
     case 416: /* Range Not Satisfiable - static byte ranges */
         return "Range Not Satisfiable";
+    case 417: /* Expectation Failed */
+        return "Expectation Failed";
+    case 421: /* Misdirected Request */
+        return "Misdirected Request";
+    case 422: /* Unprocessable Content */
+        return "Unprocessable Content";
+    case 423: /* Locked - WebDAV */
+        return "Locked";
+    case 424: /* Failed Dependency - WebDAV */
+        return "Failed Dependency";
+    case 425: /* Too Early */
+        return "Too Early";
+    case 426: /* Upgrade Required */
+        return "Upgrade Required";
+    case 428: /* Precondition Required */
+        return "Precondition Required";
     case 429: /* Too Many Requests - application filters */
         return "Too Many Requests";
     case 431: /* Request Header Fields Too Large - parser limits */
         return "Request Header Fields Too Large";
+    case 451: /* Unavailable For Legal Reasons */
+        return "Unavailable For Legal Reasons";
     case UVHTTP_STATUS_INTERNAL_ERROR:
         return "Internal Server Error";
     case UVHTTP_STATUS_NOT_IMPLEMENTED:
@@ -199,6 +255,18 @@ static const char* get_status_text(int status_code) {
         return "Service Unavailable";
     case 504: /* Gateway Timeout */
         return "Gateway Timeout";
+    case 505: /* HTTP Version Not Supported */
+        return "HTTP Version Not Supported";
+    case 506: /* Variant Also Negotiates */
+        return "Variant Also Negotiates";
+    case 507: /* Insufficient Storage - WebDAV */
+        return "Insufficient Storage";
+    case 508: /* Loop Detected - WebDAV */
+        return "Loop Detected";
+    case 510: /* Not Extended */
+        return "Not Extended";
+    case 511: /* Network Authentication Required */
+        return "Network Authentication Required";
     default:
         return "Unknown";
     }
