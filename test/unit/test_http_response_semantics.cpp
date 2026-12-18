@@ -282,6 +282,8 @@ class HttpResponseSemanticsTest : public ::testing::Test {
         ASSERT_EQ(uvhttp_server_new(loop_, &server_), UVHTTP_OK);
         uvhttp_router_t* router = nullptr;
         ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/", EchoHandler),
+                  UVHTTP_OK);
         ASSERT_EQ(uvhttp_router_add_route(router, "/echo", EchoHandler),
                   UVHTTP_OK);
         ASSERT_EQ(uvhttp_router_add_route(router, "/atomic", AtomicHandler),
@@ -494,4 +496,22 @@ TEST_F(HttpResponseSemanticsTest, ResetContentSendsZeroLengthNoBody) {
                           "HTTP/1.1 200 OK"),
               0)
         << raw;
+}
+
+/* RFC 9112 §3.2.2: absolute-form targets are valid and the target's host
+ * wins over Host. They must route like origin-form, with or without a path
+ * and query. */
+TEST_F(HttpResponseSemanticsTest, AbsoluteFormTargetRoutesByPath) {
+    const char* cases[] = {
+        "GET http://example.com/echo HTTP/1.1\r\nHost: other.example\r\n\r\n",
+        "GET http://example.com/echo?x=1 HTTP/1.1\r\n"
+        "Host: other.example\r\n\r\n",
+        "GET http://example.com HTTP/1.1\r\nHost: other.example\r\n\r\n",
+        "GET http://example.com?x=1 HTTP/1.1\r\nHost: other.example\r\n\r\n",
+    };
+    for (const char* req : cases) {
+        std::string raw = CollectRaw(loop_, port_, req);
+        EXPECT_NE(raw.find("HTTP/1.1 200 OK"), std::string::npos)
+            << req << " -> " << raw;
+    }
 }

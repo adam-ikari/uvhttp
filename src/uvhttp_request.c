@@ -407,6 +407,36 @@ static void ensure_valid_url(uvhttp_request_t* request) {
     }
 }
 
+/* RFC 9112 §3.2.2: a server MUST accept absolute-form request targets
+ * ("GET http://host/path HTTP/1.1", proxy-style) and MUST use the target's
+ * host, not the Host header. Rewrite in place to origin-form so the router
+ * and get_path/get_query see the path they expect; the authority is dropped
+ * because uvhttp does not proxy. */
+static void normalize_absolute_form(uvhttp_request_t* request) {
+    const char* url = request->url;
+    const char* rest;
+    if (strncasecmp(url, "http://", 7) == 0) {
+        rest = url + 7;
+    } else if (strncasecmp(url, "https://", 8) == 0) {
+        rest = url + 8;
+    } else {
+        return;
+    }
+
+    const char* path = rest + strcspn(rest, "/?");
+    char normalized[MAX_URL_LEN];
+    if (*path == '\0') {
+        normalized[0] = '/';
+        normalized[1] = '\0';
+    } else if (*path == '?') {
+        normalized[0] = '/';
+        uvhttp_safe_strncpy(normalized + 1, path, sizeof(normalized) - 1);
+    } else {
+        uvhttp_safe_strncpy(normalized, path, sizeof(normalized));
+    }
+    uvhttp_safe_strncpy(request->url, normalized, sizeof(request->url));
+}
+
 /* single-threaded event-driven HTTP request complete processing
  * executed in libuv event loop thread, process complete HTTP request
  * single-thread advantage: no race condition, request processing order is
@@ -431,6 +461,7 @@ static int on_message_complete(llhttp_t* parser) {
     /* setHTTPmethod — map llhttp's enum onto uvhttp_method_t (the two enums
      * are not aligned; a direct cast would corrupt POST/PUT/DELETE/HEAD) */
     conn->request->method = llhttp_method_to_uvhttp(llhttp_get_method(parser));
+    normalize_absolute_form(conn->request);
     conn->parsing_complete = 1;
     /* A parsed request is activity: re-arm the idle timer so a busy keep-alive
      * connection is not closed at a fixed age from accept. */
