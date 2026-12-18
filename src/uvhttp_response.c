@@ -187,6 +187,8 @@ static const char* get_status_text(int status_code) {
         return "Range Not Satisfiable";
     case 429: /* Too Many Requests - application filters */
         return "Too Many Requests";
+    case 431: /* Request Header Fields Too Large - parser limits */
+        return "Request Header Fields Too Large";
     case UVHTTP_STATUS_INTERNAL_ERROR:
         return "Internal Server Error";
     case UVHTTP_STATUS_NOT_IMPLEMENTED:

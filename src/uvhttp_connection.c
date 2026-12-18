@@ -292,9 +292,13 @@ static void process_http_buffer(uvhttp_connection_t* conn) {
              * completion close the connection: closing now would cancel
              * the pending write and drop a response the peer is waiting
              * for. */
-            int status = (err == HPE_INTERNAL)
+            int status = conn->parse_error_status;
+            conn->parse_error_status = 0;
+            if (status == 0) {
+                status = (err == HPE_INTERNAL)
                              ? UVHTTP_STATUS_INTERNAL_ERROR
                              : UVHTTP_STATUS_BAD_REQUEST;
+            }
             if (conn->response) {
                 conn->response->keepalive = 0;
                 uv_read_stop(conn->stream);
@@ -697,6 +701,7 @@ uvhttp_error_t uvhttp_connection_restart_read(uvhttp_connection_t* conn) {
     /* reset HTTP/1.1 state flags of connection */
     conn->parsing_complete = 0;
     conn->body_error_status = 0;
+    conn->parse_error_status = 0;
     conn->content_length = 0;
     conn->body_received = 0;
     conn->chunked_encoding = 0; /* reset chunked transmission encoding flag */

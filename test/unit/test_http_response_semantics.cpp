@@ -534,22 +534,33 @@ TEST_F(HttpResponseSemanticsTest, AbsoluteFormTargetRoutesByPath) {
     }
 }
 
-/* A syntactically invalid request must be answered with 400 and
- * Connection: close (RFC 9112 §9.6), not a silent TCP close. */
-TEST_F(HttpResponseSemanticsTest, MalformedRequestGets400AndClose) {
-    const std::string cases[] = {
-        "GET /" + std::string(3000, 'a') + " HTTP/1.1\r\nHost: x\r\n\r\n",
-        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
-        "Content-Length: 6\r\n\r\nhello",
-        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
-        "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
-        "GET /echo HTTP/1.1\r\nHost: x\r\nX-A: " + std::string(6000, 'b') +
-            "\r\n\r\n",
+/* A syntactically invalid request must be answered with a status and
+ * Connection: close (RFC 9112 §9.6), not a silent TCP close. Oversized
+ * parts get the specific 414/431 instead of a generic 400. */
+TEST_F(HttpResponseSemanticsTest, MalformedRequestGetsStatusAndClose) {
+    struct BadCase {
+        std::string req;
+        const char* status;
     };
-    for (const std::string& req : cases) {
-        std::string raw = CollectRaw(loop_, port_, req);
-        EXPECT_NE(raw.find("HTTP/1.1 400 Bad Request"), std::string::npos)
-            << raw;
+    const std::string long_url =
+        "GET /" + std::string(3000, 'a') + " HTTP/1.1\r\nHost: x\r\n\r\n";
+    const std::string long_header = "GET /echo HTTP/1.1\r\nHost: x\r\n"
+                                    "X-A: " + std::string(6000, 'b') +
+                                    "\r\n\r\n";
+    const BadCase cases[] = {
+        {long_url, "HTTP/1.1 414 URI Too Long"},
+        {"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
+         "Content-Length: 6\r\n\r\nhello",
+         "HTTP/1.1 400 Bad Request"},
+        {"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
+         "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+         "HTTP/1.1 400 Bad Request"},
+        {long_header, "HTTP/1.1 431 Request Header Fields Too Large"},
+    };
+    for (const BadCase& c : cases) {
+        std::string raw = CollectRaw(loop_, port_, c.req);
+        EXPECT_NE(raw.find(c.status), std::string::npos)
+            << c.status << " missing: " << raw;
         EXPECT_NE(raw.find("Connection: close"), std::string::npos) << raw;
     }
 }

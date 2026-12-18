@@ -202,6 +202,7 @@ static int on_url(llhttp_t* parser, const char* at, size_t length) {
     size_t used = strlen(conn->request->url);
     if (used + length >= sizeof(conn->request->url)) {
         UVHTTP_LOG_ERROR("on_url: URL too long: %zu\n", used + length);
+        conn->parse_error_status = 414; /* URI Too Long */
         return -1;
     }
 
@@ -232,7 +233,8 @@ static int on_header_field(llhttp_t* parser, const char* at, size_t length) {
     if (field_len + length >= UVHTTP_MAX_HEADER_NAME_SIZE) {
         UVHTTP_LOG_ERROR("on_header_field: header name too long: %zu\n",
                          field_len + length);
-        return -1; /* field name too long */
+        conn->parse_error_status = 431; /* Request Header Fields Too Large */
+        return -1;                      /* field name too long */
     }
 
     memcpy(conn->current_header_field + field_len, at, length);
@@ -268,6 +270,7 @@ static int on_header_value(llhttp_t* parser, const char* at, size_t length) {
         if (value_len + length >= sizeof(header->value)) {
             UVHTTP_LOG_ERROR("on_header_value: header value too long: %zu\n",
                              value_len + length);
+            conn->parse_error_status = 431;
             return -1;
         }
         memcpy(header->value + value_len, at, length);
@@ -286,6 +289,7 @@ static int on_header_value(llhttp_t* parser, const char* at, size_t length) {
      * oversized values instead of silently truncating them, so callers never
      * see a partial Cookie/Authorization value. */
     if (length >= UVHTTP_HEADER_VALUE_BUFFER_SIZE) {
+        conn->parse_error_status = 431;
         return -1;
     }
 
@@ -303,7 +307,16 @@ static int on_header_value(llhttp_t* parser, const char* at, size_t length) {
     memcpy(header_value, at, value_len);
     header_value[value_len] = '\0';
 
-    if (uvhttp_request_add_header(request, header_name, header_value) != 0) {
+    uvhttp_error_t add_rc =
+        uvhttp_request_add_header(request, header_name, header_value);
+    if (add_rc != UVHTTP_OK) {
+        /* The header list is full (431) or the allocation failed (500);
+         * anything else is a malformed pair (400). */
+        if (add_rc == UVHTTP_ERROR_BUFFER_TOO_SMALL) {
+            conn->parse_error_status = 431;
+        } else if (add_rc == UVHTTP_ERROR_OUT_OF_MEMORY) {
+            conn->parse_error_status = UVHTTP_STATUS_INTERNAL_ERROR;
+        }
         return -1;
     }
 

@@ -37,9 +37,9 @@ struct uvhttp_connection {
     /* Frequently accessed in on_read, on_write, connection management */
     uvhttp_connection_state_t state; /* 4 bytes - Connectionstate */
     int parsing_complete;            /* 4 bytes - parsingusecompleted */
-    int _padding_keepalive;          /* 4 bytes - former conn->keepalive,
-                                      * dead state: all decisions read
-                                      * response->keepalive instead */
+    int parse_error_status;         /* 4 bytes - HTTP status (414/431/500)
+                                      * recorded by a request parser callback
+                                      * before llhttp aborts */
     int chunked_encoding;            /* 4 bytes - useUsechunkedtransfer */
     int close_pending;               /* 4 bytes - pendingclose handle count */
     int need_restart_read;           /* 4 bytes - useneedrestartread */
