@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T14:10:18.394Z._
+_Auto-generated. Last updated 2026-12-18T14:15:01.407Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -56,6 +56,7 @@ _Auto-generated. Last updated 2026-12-18T14:10:18.394Z._
 - [sanitizer-feature-blindspot](pages/sanitizer-feature-blindspot.md) — category: project | tags: [ci, asan, ubsan, coverage, static-files] | # Sanitizer 门禁的 feature 盲区
 - [silent-skip-audit-101-to-18](pages/silent-skip-audit-101-to-18.md) — category: project | tags: [test, ci, quality, false-positive] | # 静默跳过测试治理：101→18（4 个 PR）
 - [static-off-inm-test-noop](pages/static-off-inm-test-noop.md) — category: project | tags: [test, static-files, ci, false-positive] | # static 关闭时条件请求测试恒绿（空壳）
+- [status-reason-phrases](pages/status-reason-phrases.md) — category: decision | tags: [response, http, status] | # 标准状态码的 reason phrase 表
 - [test-validity-always-green](pages/test-validity-always-green.md) — category: project | tags: [test, ci, mutation, quality] | # 测试有效性：恒绿零验证的普查与门禁
 - [tls-cert-tests-silent-skip](pages/tls-cert-tests-silent-skip.md) — category: project | tags: [test, tls, ci, false-positive] | # 证书信息测试静默跳过：if(parse==0) 改为显式断言
 - [tls-session-cache](pages/tls-session-cache.md) — category: decision | tags: [tls, performance, session-cache] | ## 决策（v2.7.0，commit aecb053，P0）
