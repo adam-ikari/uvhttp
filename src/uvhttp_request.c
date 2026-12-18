@@ -87,11 +87,17 @@ static void dispatch_handler(uvhttp_request_handler_t handler,
 
 uvhttp_error_t uvhttp_request_init(uvhttp_request_t* request,
                                    uv_stream_t* client) {
-    if (!request || !client) {
+    if (!request) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Zero before validating: uvhttp_request_cleanup must be safe on an
+     * object whose init failed (same rule as uvhttp_response_init). */
     memset(request, 0, sizeof(uvhttp_request_t));
+
+    if (!client) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
 
     request->client = client;
     request->method = UVHTTP_GET;   // defaultmethod

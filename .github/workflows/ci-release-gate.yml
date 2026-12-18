@@ -163,6 +163,10 @@ jobs:
             description: "跨线程 stop（uv_async_t 路径，默认关闭）"
             flags: "-DENABLE_ASYNC_STOP=ON"
             run-tests: true
+          - name: lto
+            description: "链接时优化（改变栈布局，暴露未初始化内存）"
+            flags: "-DENABLE_LTO=ON"
+            run-tests: true
 
     steps:
       - name: Checkout code

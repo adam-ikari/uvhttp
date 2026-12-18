@@ -814,3 +814,15 @@ TEST(UvhttpResponseTest, ResponseBuildDataLongHeaderName) {
     /* 释放数据 */
     uvhttp_free(data);
 }
+
+/* init 失败也必须留下可安全 cleanup 的对象：先填脏值，失败后 cleanup
+ * 不能去 free 栈上的垃圾指针（LTO 下曾 double free）。 */
+TEST(UvhttpResponseTest, InitNullClientLeavesCleanableObject) {
+    uvhttp_response_t response;
+    memset(&response, 0xA5, sizeof(response));
+    EXPECT_EQ(uvhttp_response_init(&response, nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+    ASSERT_EQ(response.body, nullptr);
+    ASSERT_EQ(response.headers_extra, nullptr);
+    uvhttp_response_cleanup(&response);
+}

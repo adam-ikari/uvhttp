@@ -483,11 +483,15 @@ uvhttp_error_t uvhttp_response_init(uvhttp_response_t* response, void* client) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Zero before validating: a failed init must still leave an object that
+     * uvhttp_response_cleanup can safely see (it frees body/headers_extra).
+     * Returning early left the caller's stack garbage in place and cleanup
+     * double-freed it under LTO. */
+    memset(response, 0, sizeof(uvhttp_response_t));
+
     if (!client) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
-
-    memset(response, 0, sizeof(uvhttp_response_t));
 
     // HTTP/1.1optimize: setdefaultvalue
     response->keepalive = 1;  // HTTP/1.1defaultkeepconnection
