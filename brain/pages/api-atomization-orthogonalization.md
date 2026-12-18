@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, design, roadmap, v2.10]
 created: "2026-10-09T00:27:12"
-updated: "2026-12-18T14:26:28"
+updated: "2026-12-18T15:08:19"
 ---
 
 <!-- compiled_truth -->
@@ -269,4 +269,10 @@ LRU setter 写点不变量）、#474（合并后评审修复）。
   kind: decision
   summary: "构造入口收敛：删除 uvhttp_server_new_with_loop，库不再拥有事件循环。loop 归调用方，server_new(loop, ...) 成为唯一入口；owns_loop 字段与 server_free 的关循环分支一并删除。判据是「uvhttp 是库不是框架」，不再为罕见场景增加参数。"
   source: "2026-12-18 构造入口收敛"
+  affects: [api-atomization-orthogonalization]
+
+- time: 2026-12-18T15:08:19
+  kind: decision
+  summary: "所有权进类型收口：take_router/take_context 的 take_ 前缀已是方向页允许的「明确标注」，不再改 **。理由：** 会禁止 take 之后继续用 router 注册路由的既有合法用法，也无法阻止同一对象交给两个 server（跨对象双持有不是类型能表达的）；收益小于破坏面。"
+  source: "2026-12-18 所有权进类型评估"
   affects: [api-atomization-orthogonalization]
