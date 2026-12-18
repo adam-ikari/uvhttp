@@ -62,7 +62,8 @@ typedef struct uvhttp_response uvhttp_response_t;
 uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server);
 ```
 
-Creates a new server object.
+Creates a new server object on a caller-owned event loop. The loop is
+borrowed: the server never runs, closes or frees it.
 
 **Parameters**:
 - `loop`: libuv event loop
@@ -89,7 +90,9 @@ if (result != UVHTTP_OK) {
 uvhttp_error_t uvhttp_server_free(uvhttp_server_t* server);
 ```
 
-Frees the server object.
+Frees the server object. The event loop passed to `uvhttp_server_new` is
+**not** closed or freed - it belongs to the caller and must be closed after
+this call.
 
 **Parameters**:
 - `server`: Server object
