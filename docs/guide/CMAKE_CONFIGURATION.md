@@ -59,7 +59,7 @@ set(UVHTTP_MAX_HEADER_VALUE_SIZE 8192 CACHE STRING "Max HTTP header value size")
 |----------|---------|-------------|-------------|
 | `UVHTTP_STATIC_MAX_CACHE_SIZE` | 1048576 | Static file cache size (bytes) | Adjust per memory |
 | `UVHTTP_STATIC_MAX_PATH_SIZE` | 1024 | Maximum static file path length | 512-2048 |
-| `UVHTTP_STATIC_MAX_FILE_SIZE` | 10485760 | Maximum static file size (bytes) | Adjust per requirements |
+| `UVHTTP_STATIC_MAX_FILE_SIZE` | 1073741824 | Maximum static file size (bytes, default 1 GB) | Adjust per requirements |
 | `UVHTTP_STATIC_SMALL_FILE_THRESHOLD` | 4096 | Small file threshold (bytes) | 4096-8192 |
 
 ### WebSocket
@@ -86,7 +86,7 @@ set(UVHTTP_MAX_HEADER_VALUE_SIZE 8192 CACHE STRING "Max HTTP header value size")
 |----------|---------|-------------|-------------|
 | `UVHTTP_SENDFILE_CHUNK_SIZE` | 65536 | sendfile chunk size (bytes) | 32768-131072 |
 | `UVHTTP_SENDFILE_TIMEOUT_MS` | 30000 | sendfile timeout (milliseconds) | 10000-60000 |
-| `UVHTTP_LRU_CACHE_BATCH_EVICTION_SIZE` | 2 | LRU cache batch eviction size | 1-10 |
+| `UVHTTP_LRU_CACHE_BATCH_EVICTION_SIZE` | 10 | LRU cache batch eviction size | 1-10 |
 | `UVHTTP_ZEROCOPY_MIN_BODY` | 4096 | Minimum response body size (bytes) using the zero-copy writev send path | 4096-8192 |
 
 ### Other
