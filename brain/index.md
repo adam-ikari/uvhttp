@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T23:00:51.726Z._
+_Auto-generated. Last updated 2026-12-18T23:26:33.450Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -37,6 +37,7 @@ _Auto-generated. Last updated 2026-12-18T23:00:51.726Z._
 - [lru-eviction-early-exit-tests](pages/lru-eviction-early-exit-tests.md) — category: project | tags: [test, lru_cache, eviction, mutation] | # LRU 淘汰循环两处早退：测试 + 变异负控
 - [macos-cross-platform-build](pages/macos-cross-platform-build.md) — category: decision | tags: [ci, portability, macos, build] | # macOS 跨平台编译：5 个 GNU-only 障碍与 non-blocking 门禁
 - [middleware-stop-does-not-short-circuit-handler](pages/middleware-stop-does-not-short-circuit-handler.md) — category: decision | tags: [middleware, api, defect, v2.10] | # 中间件 STOP 现已可真正短路 handler 体（2026-11-24 修复）
+- [mimalloc-config-untested](pages/mimalloc-config-untested.md) — category: project | tags: [allocator, mimalloc, ci, test] | # mimalloc 分配器配置从未进 CI，测试依赖 glibc 残留
 - [mock-tests-not-registered](pages/mock-tests-not-registered.md) — category: project | tags: [test, mock, ctest, libuv] | # mock 测试只编译不运行，已腐烂到崩溃
 - [multipart-malformed-part-tests](pages/multipart-malformed-part-tests.md) — category: project | tags: [multipart, test, security, upload] | # multipart 畸形 part 头的错误路径测试
 - [no-config-file-parsing](pages/no-config-file-parsing.md) — category: decision | tags: [config, scope, roadmap] | ## 约束（2026-10-17 用户确认，记录为项目约束）
