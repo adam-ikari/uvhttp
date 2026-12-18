@@ -1425,3 +1425,67 @@ TEST_F(E2EAutomatedTest, HttpsKeepAliveReusesConnection) {
     EXPECT_EQ(out, "200 1\n200 0\n") << out;
 }
 #endif
+
+#if UVHTTP_FEATURE_TLS && UVHTTP_FEATURE_WEBSOCKET
+static int ws_noop_connect(uvhttp_ws_connection_t* ws) {
+    (void)ws;
+    return 0;
+}
+static int ws_echo_message(uvhttp_ws_connection_t* ws, const char* data,
+                           size_t len, int opcode) {
+    if (opcode == 0x1) { /* text */
+        uvhttp_server_ws_send(ws, data, len);
+    }
+    return 0;
+}
+static int ws_noop_close(uvhttp_ws_connection_t* ws) {
+    (void)ws;
+    return 0;
+}
+static int ws_noop_error(uvhttp_ws_connection_t* ws, int code,
+                         const char* msg) {
+    (void)ws;
+    (void)code;
+    (void)msg;
+    return 0;
+}
+
+/* The WebSocket upgrade over TLS takes the TLS write path and then must NOT
+ * schedule a plain-HTTP restart (it would override the WS read callback).
+ * Only a real handshake exercises that combination. */
+TEST_F(E2EAutomatedTest, WebSocketUpgradeOverTls) {
+    uvhttp_ws_handler_t ws_handler = {};
+    ws_handler.on_connect = ws_noop_connect;
+    ws_handler.on_message = ws_echo_message;
+    ws_handler.on_close = ws_noop_close;
+    ws_handler.on_error = ws_noop_error;
+    ASSERT_EQ(uvhttp_server_register_ws_handler(server_->server(), "/ws",
+                                                &ws_handler),
+              UVHTTP_OK);
+    server_->set_router();
+    server_->enable_tls();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    /* Raw TLS + raw HTTP + one masked WS text frame ("hello", mask
+     * 01 02 03 04) in the same write: curl cannot do this. The key is the
+     * RFC 6455 example. The echoed frame is unmasked, so its payload appears
+     * literally in the decrypted output - "hello" occurs nowhere else. */
+    std::string raw = run_capture(
+        "printf 'GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n"
+        "\x81\x85\x01\x02\x03\x04igohn' | "
+        "timeout 2 openssl s_client -quiet -connect 127.0.0.1:" +
+        std::to_string(port) + " 2>/dev/null");
+    EXPECT_NE(raw.find("HTTP/1.1 101 Switching Protocols"),
+              std::string::npos)
+        << raw;
+    EXPECT_NE(raw.find("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
+              std::string::npos)
+        << raw;
+    EXPECT_NE(raw.find("hello"), std::string::npos)
+        << "WS echo over TLS missing: " << raw;
+}
+#endif
