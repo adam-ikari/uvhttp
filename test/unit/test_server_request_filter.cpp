@@ -20,6 +20,7 @@
  */
 
 extern "C" {
+#include "uvhttp_config.h"
 #include "uvhttp_context.h"
 #include "uvhttp_response_internal.h"
 #include "uvhttp_protocol_upgrade.h"
@@ -191,12 +192,20 @@ class LiveServer {
     LiveServer(const LiveServer&) = delete;
     LiveServer& operator=(const LiveServer&) = delete;
 
-    void start(bool with_router = true) {
+    void start(bool with_router = true, bool trust_proxy = false) {
         ASSERT_EQ(uv_loop_init(&loop_), 0);
         loop_ready_ = true;
         ASSERT_EQ(uvhttp_server_new(&loop_, &server_), UVHTTP_OK);
         ASSERT_NE(server_, nullptr);
         ASSERT_EQ(uvhttp_server_set_handler(server_, HandleRequest), UVHTTP_OK);
+
+        if (trust_proxy) {
+            uvhttp_config_t* cfg = nullptr;
+            ASSERT_EQ(uvhttp_config_new(&cfg), UVHTTP_OK);
+            ASSERT_NE(cfg, nullptr);
+            cfg->trust_proxy_headers = 1;
+            ASSERT_EQ(uvhttp_server_take_config(server_, cfg), UVHTTP_OK);
+        }
 
         /* empty router 用于验证 find_handler 落空后的 server->handler
          * catch-all 分支；with_router=false 则覆盖「根本没有 router」时
@@ -410,6 +419,61 @@ TEST_F(RequestFilter, FilterRunsOncePerRequestWithUsableContext) {
     EXPECT_EQ(g_filter_client_ip, "127.0.0.1");
     EXPECT_NE(g_filter_request, nullptr);
     EXPECT_NE(g_filter_response, nullptr);
+}
+
+/* trust_proxy_headers=1：代理头成为 client IP 来源。 */
+TEST_F(RequestFilter, ClientIpUsesFirstForwardedForEntryWhenTrusted) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                               nullptr),
+              UVHTTP_OK);
+
+    auto got = fetch(srv.url("/"),
+                     " -H 'X-Forwarded-For: 10.0.0.1, 10.0.0.2'");
+    EXPECT_EQ(code_of(got), "200");
+    EXPECT_EQ(g_filter_client_ip, "10.0.0.1");
+}
+
+/* 空条目不是客户端地址：跳过它们，别把空串当 IP 返回。 */
+TEST_F(RequestFilter, ClientIpSkipsEmptyForwardedForEntries) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                               nullptr),
+              UVHTTP_OK);
+
+    auto got = fetch(srv.url("/"), " -H 'X-Forwarded-For:  , 10.0.0.2'");
+    EXPECT_EQ(code_of(got), "200");
+    EXPECT_EQ(g_filter_client_ip, "10.0.0.2");
+}
+
+/* X-Forwarded-For 全为空时退到 X-Real-IP，而不是返回空串。 */
+TEST_F(RequestFilter, ClientIpFallsBackToRealIpWhenForwardedForEmpty) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                               nullptr),
+              UVHTTP_OK);
+
+    auto got = fetch(srv.url("/"),
+                     " -H 'X-Forwarded-For;' -H 'X-Real-IP: 10.0.0.3'");
+    EXPECT_EQ(code_of(got), "200");
+    EXPECT_EQ(g_filter_client_ip, "10.0.0.3");
+}
+
+/* 两个代理头都为空时仍要给出真实对端地址。 */
+TEST_F(RequestFilter, ClientIpFallsBackToPeerWhenProxyHeadersEmpty) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                               nullptr),
+              UVHTTP_OK);
+
+    auto got = fetch(srv.url("/"),
+                     " -H 'X-Forwarded-For;' -H 'X-Real-IP;'");
+    EXPECT_EQ(code_of(got), "200");
+    EXPECT_EQ(g_filter_client_ip, "127.0.0.1");
 }
 
 TEST_F(RequestFilter, DenyWithOwnResponseReachesClient) {

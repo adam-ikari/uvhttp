@@ -967,45 +967,66 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
         const char* forwarded_for =
             uvhttp_request_get_header(request, UVHTTP_HEADER_X_FORWARDED_FOR);
         if (forwarded_for) {
-            // X-Forwarded-For may contain multiple IPs, take the first one
+            /* X-Forwarded-For is a comma-separated list, first entry is the
+             * original client. Entries are OWS-delimited: trim both ends and
+             * skip empty ones (a proxy may send "", " , " or a leading
+             * comma). Returning an empty string would hide the peer address
+             * from per-client policies, so only a non-empty entry wins. */
             static char client_ip[UVHTTP_IPV6_MAX_STRING_LENGTH];
-            const char* comma = strchr(forwarded_for, ',');
-            size_t ip_len;
+            const char* p = forwarded_for;
+            while (*p) {
+                const char* comma = strchr(p, ',');
+                const char* entry = p;
+                size_t ip_len = comma ? (size_t)(comma - entry) : strlen(entry);
 
-            if (comma) {
-                ip_len = comma - forwarded_for;
-            } else {
-                ip_len = strlen(forwarded_for);
-            }
+                while (ip_len > 0 &&
+                       (entry[0] == ' ' || entry[0] == '\t')) {
+                    entry++;
+                    ip_len--;
+                }
+                while (ip_len > 0 && (entry[ip_len - 1] == ' ' ||
+                                      entry[ip_len - 1] == '\t')) {
+                    ip_len--;
+                }
 
-            /* The list is OWS-delimited around its commas, so trim both
-             * ends before the length check: untrimmed, a padded address
-             * keeps its spaces in the returned IP, and spaces count
-             * against the buffer limit. */
-            while (ip_len > 0 &&
-                   (forwarded_for[0] == ' ' || forwarded_for[0] == '\t')) {
-                forwarded_for++;
-                ip_len--;
+                if (ip_len > 0) {
+                    if (ip_len >= sizeof(client_ip)) {
+                        ip_len = sizeof(client_ip) - 1;
+                    }
+                    memcpy(client_ip, entry, ip_len);
+                    client_ip[ip_len] = '\0';
+                    return client_ip;
+                }
+                if (!comma) {
+                    break;
+                }
+                p = comma + 1;
             }
-            while (ip_len > 0 && (forwarded_for[ip_len - 1] == ' ' ||
-                                  forwarded_for[ip_len - 1] == '\t')) {
-                ip_len--;
-            }
-
-            if (ip_len >= sizeof(client_ip)) {
-                ip_len = sizeof(client_ip) - 1;
-            }
-
-            strncpy(client_ip, forwarded_for, ip_len);
-            client_ip[ip_len] = '\0';
-            return client_ip;
         }
 
         // attempt to get from X-Real-IP header
         const char* real_ip =
             uvhttp_request_get_header(request, UVHTTP_HEADER_X_REAL_IP);
         if (real_ip) {
-            return real_ip;
+            const char* entry = real_ip;
+            size_t ip_len = strlen(entry);
+            while (ip_len > 0 && (entry[0] == ' ' || entry[0] == '\t')) {
+                entry++;
+                ip_len--;
+            }
+            while (ip_len > 0 &&
+                   (entry[ip_len - 1] == ' ' || entry[ip_len - 1] == '\t')) {
+                ip_len--;
+            }
+            if (ip_len > 0) {
+                static char real_ip_buf[UVHTTP_IPV6_MAX_STRING_LENGTH];
+                if (ip_len >= sizeof(real_ip_buf)) {
+                    ip_len = sizeof(real_ip_buf) - 1;
+                }
+                memcpy(real_ip_buf, entry, ip_len);
+                real_ip_buf[ip_len] = '\0';
+                return real_ip_buf;
+            }
         }
     }
     // get real IP from TCP connection (need to access underlying socket)
