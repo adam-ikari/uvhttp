@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [router, cache, ci]
 created: "2026-08-22T16:04:28"
-updated: "2026-12-18T17:37:28"
+updated: "2026-12-18T20:19:02"
 ---
 
 <!-- compiled_truth -->
@@ -53,4 +53,10 @@ updated: "2026-12-18T17:37:28"
   kind: evidence
   summary: "通配符路由（尾随 *）在两个实现里都从未匹配：manual/test_simple 的 /* 恒 404。修复为独立 wildcard 列表（不参与 trie/hash 迁移），精确/参数路由优先，同前缀下方法专用优先；两个 router 实现同步。验证：test_router_full_coverage 新增 6 例在 ROUTER_CACHE OFF 与 ON 均过；全特性 ASan 150/150；manual/test_simple 的 / /foo /foo/bar 均为 200。"
   source: "2026-12-18 通配符路由修复"
+  affects: [router-cache-parity]
+
+- time: 2026-12-18T20:19:02
+  kind: evidence
+  summary: "uvhttp_router_match 不返回 fallback handler，而 find_handler 会；规格行为规则 7 要求 fallback 是 404 前最后一招。两个实现已补齐（param_count=0），测试 Array/Trie 两例；默认 140/140、全特性 ASan 150/150。"
+  source: 2026-12-18 router match fallback
   affects: [router-cache-parity]
