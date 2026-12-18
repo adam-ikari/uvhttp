@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-17T06:43:35.275Z._
+_Auto-generated. Last updated 2026-12-17T18:40:05.177Z._
 
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
 - [api-atomicity-audit](pages/api-atomicity-audit.md) — category: decision | tags: [api, atomicity, orthogonality, audit, v2.10] | # API 原子化审计 — 状态更新（2026-11-25）
@@ -23,6 +23,7 @@ _Auto-generated. Last updated 2026-12-17T06:43:35.275Z._
 - [docs-vitepress-ssr-event-build-fail](pages/docs-vitepress-ssr-event-build-fail.md) — category: project | tags: [docs, ci, vitepress] | # VitePress 文档构建失败（已修复）
 - [embedding-cmake-public-deps](pages/embedding-cmake-public-deps.md) — category: decision | tags: [embedding, cmake, build, add_subdirectory] | ## 发现
 - [embedding-guide-examples](pages/embedding-guide-examples.md) — category: decision | tags: [embedding, guide, examples, add_subdirectory] | ## 交付物
+- [get-path-traversal-guard](pages/get-path-traversal-guard.md) — category: project | tags: [request, path, security, defect] | # get_path 无查询串分支缺安全校验
 - [handler-ignored-without-router](pages/handler-ignored-without-router.md) — category: decision | tags: [api, defect, dispatch] | # `server->handler` 在无 router 时已真正执行（2026-10-28 修复）
 - [integration-tests-are-servers](pages/integration-tests-are-servers.md) — category: decision | tags: [test, integration, assert, ci, cleanup] | # test/integration 下 19 个文件不是测试
 - [io-uring-evaluation](pages/io-uring-evaluation.md) — category: decision | tags: [performance, architecture, io-uring, libuv, yagni] | # io_uring 评估：当前架构下不可达，待办关闭
