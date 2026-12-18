@@ -957,6 +957,11 @@ foreach(test_file ${MOCK_TEST_FILES})
             ${CMAKE_CURRENT_SOURCE_DIR}/deps/mimalloc/include
         )
     endif()
+
+    # Mock tests are tests too: without this they are compiled but never run,
+    # so a broken mock (or a real error-path regression) goes unnoticed.
+    add_test(NAME ${test_name}
+             COMMAND ${CMAKE_BINARY_DIR}/dist/bin/${test_name})
 endforeach()
 endif() # NOT APPLE (mock tests need GNU ld --wrap)
 
@@ -992,7 +997,8 @@ enable_testing()
 # cropped builds skip some targets, and registering a missing executable makes
 # ctest report "Not Run" (a failure) for tests that cannot exist in that config.
 foreach(test_name ${UVHTTP_ENABLED_TEST_TARGETS})
-    add_test(NAME ${test_name} COMMAND ${CMAKE_BINARY_DIR}/dist/bin/${test_name})
+    add_test(NAME ${test_name}
+             COMMAND ${CMAKE_BINARY_DIR}/dist/bin/${test_name})
 endforeach()
 
 # Add gtest sample test to CTest

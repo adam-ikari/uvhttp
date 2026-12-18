@@ -10,6 +10,9 @@
 #include <string.h>
 #include <stdio.h>
 
+#define LIBUV_MOCK_MAX_PENDING_CLOSES 64
+#define LIBUV_MOCK_MAX_PENDING_WRITES 64
+
 /* ========== 全局状态 ========== */
 
 typedef struct {
@@ -76,6 +79,24 @@ typedef struct {
     uv_read_cb read_cb;
     uv_write_cb write_cb;
     uv_close_cb close_cb;
+
+    /* 真实 libuv 的 uv_close 只登记句柄，回调在下一次 uv_run 才执行。
+     * mock 之前同步调用回调，会让 server 的引用计数在 uvhttp_server_free
+     * 返回前就归零、释放 server，接着 free 自己再释放一次（double free）。
+     * 这里改成排队，uv_run 时统一 drain。 */
+    struct {
+        uv_handle_t* handle;
+        uv_close_cb cb;
+    } pending_closes[LIBUV_MOCK_MAX_PENDING_CLOSES];
+    size_t pending_close_count;
+
+    /* 同理，uv_write 的完成回调也在 uv_run 里执行。同步调用会让
+     * 「写完再释放」的代码在写请求还挂在栈上时就重入。 */
+    struct {
+        uv_write_t* req;
+        uv_write_cb cb;
+    } pending_writes[LIBUV_MOCK_MAX_PENDING_WRITES];
+    size_t pending_write_count;
     
     /* 保存的句柄 */
     uv_tcp_t* last_tcp;
@@ -420,6 +441,34 @@ int __wrap_uv_run(uv_loop_t* loop, uv_run_mode mode) {
         g_mock_state.next_error = 0;
         return err;
     }
+
+    /* 真实 uv_run 会在循环里执行 uv_close 的回调；mock 的 uv_run 不跑真
+     * 循环，所以在这里补上。回调可能再 uv_close 别的句柄（server 析构就是
+     * 这样），因此按批次清空直到没有待处理项。 */
+    if (g_mock_state.pending_write_count > 0) {
+        size_t n = g_mock_state.pending_write_count;
+        g_mock_state.pending_write_count = 0;
+        for (size_t i = 0; i < n; i++) {
+            uv_write_t* req = g_mock_state.pending_writes[i].req;
+            uv_write_cb cb = g_mock_state.pending_writes[i].cb;
+            if (cb) {
+                cb(req, 0);
+            }
+        }
+    }
+
+    int guard = 0;
+    while (g_mock_state.pending_close_count > 0 && guard++ < 1000) {
+        size_t n = g_mock_state.pending_close_count;
+        g_mock_state.pending_close_count = 0;
+        for (size_t i = 0; i < n; i++) {
+            uv_handle_t* handle = g_mock_state.pending_closes[i].handle;
+            uv_close_cb cb = g_mock_state.pending_closes[i].cb;
+            if (cb) {
+                cb(handle);
+            }
+        }
+    }
     
     return g_mock_state.uv_run_result;
 }
@@ -573,7 +622,6 @@ int __wrap_uv_write(uv_write_t* req, uv_stream_t* handle, const uv_buf_t* bufs, 
     
     g_mock_state.last_stream = handle;
     g_mock_state.write_cb = cb;
-    (void)req;
     (void)bufs;
     (void)nbufs;
     
@@ -581,6 +629,19 @@ int __wrap_uv_write(uv_write_t* req, uv_stream_t* handle, const uv_buf_t* bufs, 
         int err = g_mock_state.next_error;
         g_mock_state.next_error = 0;
         return err;
+    }
+
+    /* 成功时排队完成回调，uv_run 时执行；队列满则立即回调，避免丢回调
+     * 造成写请求泄漏。 */
+    if (cb) {
+        if (g_mock_state.pending_write_count <
+            LIBUV_MOCK_MAX_PENDING_WRITES) {
+            size_t i = g_mock_state.pending_write_count++;
+            g_mock_state.pending_writes[i].req = req;
+            g_mock_state.pending_writes[i].cb = cb;
+        } else {
+            cb(req, 0);
+        }
     }
     
     return g_mock_state.uv_write_result;
@@ -600,9 +661,14 @@ void __wrap_uv_close(uv_handle_t* handle, uv_close_cb cb) {
     }
     
     g_mock_state.close_cb = cb;
-    
-    /* 立即触发回调 */
-    if (cb) {
+
+    /* 回调延迟到下一次 uv_run，与真实 libuv 一致。队列满时立即执行，
+     * 宁可语义退化也不丢回调（丢回调会泄漏句柄）。 */
+    if (g_mock_state.pending_close_count < LIBUV_MOCK_MAX_PENDING_CLOSES) {
+        size_t i = g_mock_state.pending_close_count++;
+        g_mock_state.pending_closes[i].handle = handle;
+        g_mock_state.pending_closes[i].cb = cb;
+    } else if (cb) {
         cb(handle);
     }
 }
