@@ -1363,3 +1363,43 @@ TEST_F(E2EAutomatedTest, MutualTlsRequiresClientCert) {
     EXPECT_NE(without_cert, "200") << "mTLS accepted a client without a cert";
 }
 #endif
+
+#if UVHTTP_FEATURE_TLS
+/* Echo the subject of the verified client certificate. This is the public
+ * get_peer_cert/get_cert_subject pair used from a handler during a real
+ * handshake, not just against an in-memory mbedtls context. */
+static int handler_peer_subject(uvhttp_request_t* request,
+                                uvhttp_response_t* response) {
+    char subject[256] = "(no peer)";
+    uvhttp_connection_t* conn = (uvhttp_connection_t*)request->client->data;
+    if (conn && conn->ssl) {
+        mbedtls_x509_crt* peer =
+            uvhttp_tls_get_peer_cert((mbedtls_ssl_context*)conn->ssl);
+        if (peer &&
+            uvhttp_tls_get_cert_subject(peer, subject, sizeof(subject)) <= 0) {
+            snprintf(subject, sizeof(subject), "(no subject)");
+        }
+    }
+    uvhttp_response_set_status(response, 200);
+    uvhttp_response_set_header(response, "Content-Type", "text/plain");
+    uvhttp_response_set_body(response, subject, strlen(subject));
+    uvhttp_response_send(response);
+    return 0;
+}
+
+TEST_F(E2EAutomatedTest, MutualTlsPeerCertSubjectVisible) {
+    server_->add_route_method("/peer", UVHTTP_GET, handler_peer_subject);
+    server_->set_router();
+    server_->enable_tls(/*require_client_cert=*/true);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string url =
+        "https://127.0.0.1:" + std::to_string(port) + "/peer";
+    std::string out = run_capture(
+        "curl -sk --connect-timeout 2 --max-time 5 --cert '" +
+        uvhttp_test_cert_path("client.crt") + "' --key '" +
+        uvhttp_test_cert_path("client.key") + "' '" + url + "' 2>/dev/null");
+    EXPECT_NE(out.find("Test Client"), std::string::npos) << out;
+}
+#endif
