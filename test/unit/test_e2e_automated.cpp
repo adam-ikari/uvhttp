@@ -29,6 +29,8 @@
 #include "uvhttp_router.h"
 #include "uvhttp_server.h"
 
+#include "test_cert_path.h"
+
 #include "uvhttp.h"
 
 #include <atomic>
@@ -68,7 +70,8 @@ static std::string curl_body_and_code(const std::string& method,
     std::string cmd;
     if (data.empty()) {
         cmd =
-            "curl -s --connect-timeout 2 --max-time 5 -w '\n%{http_code}' -X " +
+            "curl -sk --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "
+            "-X " +
             method + " \"" + url + "\" 2>/dev/null";
     } else {
         std::string escaped;
@@ -79,7 +82,8 @@ static std::string curl_body_and_code(const std::string& method,
                 escaped += c;
         }
         cmd =
-            "curl -s --connect-timeout 2 --max-time 5 -w '\n%{http_code}' -X " +
+            "curl -sk --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "
+            "-X " +
             method + " -d '" + escaped + "' \"" + url + "\" 2>/dev/null";
     }
     FILE* pipe = popen(cmd.c_str(), "r");
@@ -110,7 +114,7 @@ static std::string curl_body_and_code(const std::string& method,
  * =================================================================== */
 static bool wait_for_server(const std::string& url, int max_retries = 10) {
     for (int i = 0; i < max_retries; i++) {
-        std::string cmd = "curl -s --connect-timeout 2 --max-time 5 -o "
+        std::string cmd = "curl -sk --connect-timeout 2 --max-time 5 -o "
                           "/dev/null -w '%{http_code}' \"" +
                           url + "\" 2>/dev/null";
         FILE* pipe = popen(cmd.c_str(), "r");
@@ -390,8 +394,26 @@ class E2ETestServer {
     }
 
     std::string url(const std::string& path = "/") const {
-        return "http://127.0.0.1:" + std::to_string(port_) + path;
+        return std::string(tls_ ? "https" : "http") + "://127.0.0.1:" +
+               std::to_string(port_) + path;
     }
+
+#if UVHTTP_FEATURE_TLS
+    /* Hand a loaded TLS context to the server (it takes ownership). Must be
+     * called before start(): listen() decides the accept path from it. */
+    void enable_tls() {
+        uvhttp_tls_context_t* tls = nullptr;
+        ASSERT_EQ(uvhttp_tls_context_new(&tls), UVHTTP_OK);
+        ASSERT_EQ(uvhttp_tls_context_load_cert_chain(
+                      tls, uvhttp_test_cert_path("server.crt").c_str()),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_tls_context_load_private_key(
+                      tls, uvhttp_test_cert_path("server.key").c_str()),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_server_enable_tls(server_, tls), UVHTTP_OK);
+        tls_ = true;
+    }
+#endif
 
    private:
     uv_loop_t* loop_;
@@ -402,6 +424,7 @@ class E2ETestServer {
     int port_;
     bool running_;
     bool valid_;
+    bool tls_ = false;
     std::atomic<bool> loop_thread_running_;
     std::thread loop_thread_;
 };
@@ -416,7 +439,7 @@ static int static_handler_for_http_test(uvhttp_request_t* request,
 }
 
 static std::string curl_headers_and_body(const std::string& url) {
-    std::string cmd = "curl -s -i --max-time 5 '" + url + "' 2>/dev/null";
+    std::string cmd = "curl -sk -i --max-time 5 '" + url + "' 2>/dev/null";
     FILE* pipe = popen(cmd.c_str(), "r");
     if (!pipe)
         return "";
@@ -435,7 +458,7 @@ static std::string curl_headers_and_body(const std::string& url) {
  * against — this is what catches a missing uvhttp_response_send on 304. */
 static std::string curl_with_header(const std::string& url,
                                     const std::string& header) {
-    std::string cmd = "curl -s -i --max-time 5 -H '" + header + "' '" + url +
+    std::string cmd = "curl -sk -i --max-time 5 -H '" + header + "' '" + url +
                       "' -w '\\n%{http_code}' 2>/dev/null";
     FILE* pipe = popen(cmd.c_str(), "r");
     if (!pipe)
@@ -1266,3 +1289,22 @@ int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
+#if UVHTTP_FEATURE_TLS
+/* The TLS handshake / encrypted read/write paths have no other wire-level
+ * coverage: unit tests stop at the tls API. curl -k drives a real handshake
+ * against the mbedtls server in the loop thread. */
+TEST_F(E2EAutomatedTest, HttpsGetOverTls) {
+    server_->add_route_method("/tls-test", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls();
+    ASSERT_EQ(uvhttp_server_is_tls_enabled(server_->server()), 1);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+    ASSERT_TRUE(wait_for_server(server_->url("/tls-test")));
+
+    std::string code,
+        body = curl_body_and_code("GET", server_->url("/tls-test"), code);
+    EXPECT_EQ(code, "200");
+    EXPECT_EQ(body, "Hello, World!");
+}
+#endif
