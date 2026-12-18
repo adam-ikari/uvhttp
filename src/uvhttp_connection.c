@@ -1478,13 +1478,9 @@ static void on_idle_restart_read(uv_idle_t* handle) {
 
     /* A pipelined request paused the parser; its bytes were preserved in
      * read_buffer and restart_read just reset the parse state. Parse them
-     * now - no new socket data may arrive to trigger on_read. The flag lets
-     * on_message_begin tell this one-request resume apart from a client that
-     * pipelined more requests than the single request/response pair holds. */
+     * now - no new socket data may arrive to trigger on_read. */
     if (conn->read_buffer_used > 0) {
-        conn->need_restart_read = 1;
         process_http_buffer(conn);
-        conn->need_restart_read = 0;
     }
 }
 

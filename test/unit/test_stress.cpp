@@ -23,6 +23,7 @@
 
 #include <arpa/inet.h>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
@@ -277,6 +278,9 @@ TEST(StressTest, KeepAliveRequestsShareConnection) {
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         while (buffer.find("\r\n\r\nOK") == std::string::npos) {
             ssize_t n = read(fd, chunk, sizeof(chunk));
+            if (n < 0 && errno == EINTR) {
+                continue; /* a signal must not abort the response read */
+            }
             if (n <= 0) {
                 if (n == 0) {
                     fprintf(stderr, "request %d: server closed the connection\n",
@@ -299,11 +303,10 @@ TEST(StressTest, KeepAliveRequestsShareConnection) {
     EXPECT_EQ(StressServer::handled.load(), kRequests);
 }
 
-/* All requests written at once. The server holds one request/response pair
- * and allows exactly one preserved request across a keep-alive restart, so a
- * deeper pipeline is answered twice and then closed - deterministically, with
- * no partially written response. */
-TEST(StressTest, PipelinedRequestsBeyondOneAreClosed) {
+/* All requests written at once: the server serializes them through the one
+ * request/response pair, preserving the unparsed bytes across each restart.
+ * Every request must be answered, in order. */
+TEST(StressTest, PipelinedRequestsAllAnswered) {
     constexpr int kRequests = 20;
     StressServer server;
     ASSERT_NE(server.start(), 0);
@@ -332,7 +335,18 @@ TEST(StressTest, PipelinedRequestsBeyondOneAreClosed) {
     char chunk[4096];
     while (responses < kRequests) {
         ssize_t n = read(fd, chunk, sizeof(chunk));
+        if (n < 0 && errno == EINTR) {
+            continue; /* a signal must not abort the response read */
+        }
         if (n <= 0) {
+            if (n == 0) {
+                fprintf(stderr, "pipelined: server closed after %d responses\n",
+                        responses);
+            } else {
+                fprintf(stderr,
+                        "pipelined: read error errno=%d after %d responses\n",
+                        errno, responses);
+            }
             break;
         }
         buffer.append(chunk, (size_t)n);
@@ -344,8 +358,8 @@ TEST(StressTest, PipelinedRequestsBeyondOneAreClosed) {
         }
     }
     close(fd);
-    EXPECT_EQ(responses, 2);
-    EXPECT_EQ(StressServer::handled.load(), 2);
+    EXPECT_EQ(responses, kRequests);
+    EXPECT_EQ(StressServer::handled.load(), kRequests);
 }
 
 /* ========== Shutdown: the port is released after stop() ========== */

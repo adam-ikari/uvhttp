@@ -177,12 +177,6 @@ static int on_message_begin(llhttp_t* parser) {
      * on_read preserves the unconsumed bytes, and the idle restart after the
      * current response resets the parser and feeds them back. */
     if (conn->parsing_complete) {
-        if (conn->need_restart_read && conn->response) {
-            /* Already resuming one preserved request and another one follows:
-             * the client pipelined more than one pending request. Let the
-             * in-flight response finish with keep-alive off, then close. */
-            conn->response->keepalive = 0;
-        }
         return HPE_PAUSED;
     }
     // resetparsestate
