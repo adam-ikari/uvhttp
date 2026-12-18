@@ -401,7 +401,7 @@ class E2ETestServer {
 #if UVHTTP_FEATURE_TLS
     /* Hand a loaded TLS context to the server (it takes ownership). Must be
      * called before start(): listen() decides the accept path from it. */
-    void enable_tls() {
+    void enable_tls(bool require_client_cert = false) {
         uvhttp_tls_context_t* tls = nullptr;
         ASSERT_EQ(uvhttp_tls_context_new(&tls), UVHTTP_OK);
         ASSERT_EQ(uvhttp_tls_context_load_cert_chain(
@@ -410,6 +410,13 @@ class E2ETestServer {
         ASSERT_EQ(uvhttp_tls_context_load_private_key(
                       tls, uvhttp_test_cert_path("server.key").c_str()),
                   UVHTTP_OK);
+        if (require_client_cert) {
+            ASSERT_EQ(uvhttp_tls_context_load_ca_file(
+                          tls, uvhttp_test_cert_path("ca.crt").c_str()),
+                      UVHTTP_OK);
+            ASSERT_EQ(uvhttp_tls_context_enable_client_auth(tls, 1),
+                      UVHTTP_OK);
+        }
         ASSERT_EQ(uvhttp_server_enable_tls(server_, tls), UVHTTP_OK);
         tls_ = true;
     }
@@ -1306,5 +1313,53 @@ TEST_F(E2EAutomatedTest, HttpsGetOverTls) {
         body = curl_body_and_code("GET", server_->url("/tls-test"), code);
     EXPECT_EQ(code, "200");
     EXPECT_EQ(body, "Hello, World!");
+}
+#endif
+
+#if UVHTTP_FEATURE_TLS
+/* Run a shell command and return its stdout (used to read curl's
+ * -w '%{http_code}' without a body). */
+static std::string run_capture(const std::string& cmd) {
+    FILE* pipe = popen(cmd.c_str(), "r");
+    if (!pipe) {
+        return "";
+    }
+    std::string out;
+    char buf[256];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), pipe)) > 0) {
+        out.append(buf, n);
+    }
+    pclose(pipe);
+    return out;
+}
+
+/* mTLS: when the server requires a client certificate, a request with one
+ * signed by the configured CA succeeds and one without must not complete the
+ * handshake. Asserting only the success side would pass even if client auth
+ * were silently disabled. */
+TEST_F(E2EAutomatedTest, MutualTlsRequiresClientCert) {
+    server_->add_route_method("/mtls", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls(/*require_client_cert=*/true);
+    ASSERT_EQ(uvhttp_server_is_tls_enabled(server_->server()), 1);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string url =
+        "https://127.0.0.1:" + std::to_string(port) + "/mtls";
+    const std::string common =
+        "curl -sk --connect-timeout 2 --max-time 5 -o /dev/null "
+        "-w '%{http_code}' ";
+
+    std::string with_cert = run_capture(
+        common + "--cert '" + uvhttp_test_cert_path("client.crt") +
+        "' --key '" + uvhttp_test_cert_path("client.key") + "' '" + url +
+        "' 2>/dev/null");
+    EXPECT_EQ(with_cert, "200");
+
+    std::string without_cert =
+        run_capture(common + "'" + url + "' 2>/dev/null");
+    EXPECT_NE(without_cert, "200") << "mTLS accepted a client without a cert";
 }
 #endif
