@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, design, roadmap, v2.10]
 created: "2026-10-09T00:27:12"
-updated: "2026-12-18T16:36:57"
+updated: "2026-12-18T17:09:50"
 ---
 
 <!-- compiled_truth -->
@@ -281,4 +281,10 @@ LRU setter 写点不变量）、#474（合并后评审修复）。
   kind: decision
   summary: "子模块独立生命周期重新评估：TLS/WS/压缩的状态本来就是独立堆对象（uvhttp_tls_context_t、ws_connection_manager_t、uvhttp_gzip_cache_t，各有 create/free），server struct 只存指针加 tls_enabled。搬进 modules struct 只多一次间接访问、不改变生命周期；inline 的 tcp/async/unix handle 属于 server 自身。故关闭，不拆分。"
   source: "2026-12-18 d7 评估"
+  affects: [api-atomization-orthogonalization]
+
+- time: 2026-12-18T17:09:50
+  kind: decision
+  summary: "API 参考与示例同步收口（d8）：API_REFERENCE 的版本头、已删构造入口与 loop 所有权说明更新；request/error/config/build-system/test-coverage 规格对齐；README、ROADMAP、FAQ、introduction 的测试数与平台状态更新；simple_server 版本改用编译期定义。examples 在 release-gate 的 examples 配置下全部编译。历史 CHANGELOG 与 release notes 按原样保留。"
+  source: "2026-12-18 d8 收口"
   affects: [api-atomization-orthogonalization]

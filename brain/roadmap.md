@@ -2,7 +2,7 @@
 slug: roadmap
 title: Roadmap
 role: milestones
-updated: "2026-12-18T16:37:08"
+updated: "2026-12-18T17:10:05"
 ---
 
 # Roadmap
@@ -38,7 +38,7 @@ gantt
   构造/释放原子化              :done, d5, after d4, 5d
   所有权进类型 + builder 收敛   :done, d6, after d5, 5d
   子模块独立生命周期            :cancelled, d7, after d6, 7d
-  API 参考与示例同步           :pending, d8, after d7, 3d
+  API 参考与示例同步           :done, d8, after d7, 3d
 ```
 
 ### v2.7.x — 质量巩固与嵌入验证（2026 Q3）
@@ -98,7 +98,7 @@ gantt
 | 所有权进类型 + builder 收敛 | P1 | ✅ 已完成（2026-12-18） | 后半截（#479，**破坏性**移除 builder 层：`uvhttp_server_builder_t` / `server_create` / `uvhttp_get|post|put|delete|any` / `set_max_connections` / `server_run` / `stop_simple` / `simple_free` / `uvhttp_serve`，`uvhttp_delete` 的命名空间污染随之消失）。前半截已收口：`take_router` / `take_context` 的 `take_` 前缀就是方向页允许的「明确标注」；改成 `**` 会禁止 take 之后继续用 router 注册路由的既有合法用法，也防不住同一对象交给两个 server 的双持有，不改 |
 | 子模块独立生命周期 | P2 | ❌ 已关闭（2026-12-18，重新评估） | TLS / WS / 压缩的状态已是独立堆对象（`uvhttp_tls_context_t`、`ws_connection_manager_t`、`uvhttp_gzip_cache_t`，各有 create/free），`server` struct 只存指针 + `tls_enabled`；搬进 modules struct 只多一次间接访问，不改变生命周期。inline 的 tcp/async/unix handle 属 server 自身。限流已随 d3 删除 |
 | 构造入口收敛 | P2 | ✅ 已完成（2026-12-18） | 第二个入口 `uvhttp_server_new_with_loop` 已删：库不再拥有事件循环，`loop` 一律归调用方，`uvhttp_server_new(loop, ...)` 是唯一入口。依据是「uvhttp 是库不是框架」，不再为罕见场景加参数。`owns_loop` 字段（保留 4 字节 padding 维持 cache 布局）与 `server_free` 内的关循环分支一并清除；simple_server 改用 `uv_default_loop()`。docs/spec 与 API_REFERENCE 同步。验证：默认 140/140、coverage 150/150、UBSan 150/150、ASan 150/150，BUILD_EXAMPLES=ON 编译通过，`make check-docs` 通过 |
-| API 参考与示例同步 | P1 | 🔶 部分完成（2026-12-18） | 已同步：API_REFERENCE 版本头与已删构造入口、中英 ROADMAP 版本、simple_server 版本号、request-api 规格签名。剩余：其余 spec 与示例逐文件对账 |
+| API 参考与示例同步 | P1 | ✅ 已完成（2026-12-18） | API_REFERENCE 版本头/已删构造入口/loop 所有权；request、error、config、build-system、test-coverage 规格对齐；README、ROADMAP、FAQ、introduction 的数字与平台状态；simple_server 版本号。examples 在 release-gate examples 配置下全部编译。历史 CHANGELOG/release notes 保持原样 |
 
 > 完整的原子性判据、12 条违约点与清理清单见 [[api-atomicity-audit]]。
 
