@@ -22,9 +22,11 @@
 /* ========== Null-pointer safety for public APIs ========== */
 
 TEST(UvhttpNullSafetyTest, ServerNewNull) {
-    uvhttp_server_t* srv = NULL;
+    /* 失败时 out 参数必须被置 NULL：毒化后才能证明它被写过，而不是本来就空 */
+    uvhttp_server_t* srv = (uvhttp_server_t*)0x1;
     uvhttp_error_t err = uvhttp_server_new(NULL, &srv);
     EXPECT_NE(err, UVHTTP_OK);
+    EXPECT_EQ(srv, nullptr);
 }
 
 TEST(UvhttpNullSafetyTest, ConnectionNewNullServer) {
@@ -222,9 +224,10 @@ TEST(UvhttpServerBoundaryTest, ListenPortZero) {
 /* ========== Context boundary ========== */
 
 TEST(UvhttpContextBoundaryTest, CreateNullLoop) {
-    uvhttp_context_t* ctx = NULL;
+    uvhttp_context_t* ctx = (uvhttp_context_t*)0x1;
     uvhttp_error_t err = uvhttp_context_create(NULL, &ctx);
     EXPECT_NE(err, UVHTTP_OK);
+    EXPECT_EQ(ctx, nullptr);
 }
 
 TEST(UvhttpContextBoundaryTest, CreateNullOut) {

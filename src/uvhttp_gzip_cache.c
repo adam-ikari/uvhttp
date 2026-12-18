@@ -88,6 +88,8 @@ uvhttp_error_t uvhttp_gzip_cache_create(size_t max_memory_usage,
                                         uvhttp_gzip_cache_t** cache) {
     if (!cache)
         return UVHTTP_ERROR_INVALID_PARAM;
+    /* Failure must leave a defined value in the out parameter. */
+    *cache = NULL;
     if (max_entries <= 0)
         max_entries = UVHTTP_GZIP_CACHE_DEFAULT_MAX_ENTRIES;
     if (max_memory_usage == 0) {

@@ -46,7 +46,12 @@
 
 uvhttp_error_t uvhttp_context_create(uv_loop_t* loop,
                                      uvhttp_context_t** context) {
-    if (!loop || !context) {
+    if (!context) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+    /* Failure must leave a defined value in the out parameter. */
+    *context = NULL;
+    if (!loop) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 

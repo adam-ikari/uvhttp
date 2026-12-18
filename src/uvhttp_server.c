@@ -325,13 +325,15 @@ uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Clear the out parameter before any validation: on failure the caller
+     * must not be left holding an uninitialised pointer it may free. */
+    *server = NULL;
+
     if (!loop) {
         UVHTTP_LOG_ERROR("loop parameter is required - must be provided by "
                          "application layer");
         return UVHTTP_ERROR_INVALID_PARAM;
     }
-
-    *server = NULL;
 
     /* Ignore SIGPIPE: writes to a disconnected peer (e.g. sendfile to a
      * closed socket on the thread pool) must return EPIPE and be handled

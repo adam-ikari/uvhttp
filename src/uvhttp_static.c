@@ -875,7 +875,12 @@ int uvhttp_static_check_conditional_request(void* request, const char* etag,
  */
 uvhttp_error_t uvhttp_static_create(const uvhttp_static_config_t* config,
                                     uvhttp_static_context_t** context) {
-    if (!config || !context) {
+    if (!context) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+    /* Failure must leave a defined value in the out parameter. */
+    *context = NULL;
+    if (!config) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
