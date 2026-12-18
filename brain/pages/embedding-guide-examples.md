@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [embedding, guide, examples, add_subdirectory]
 created: "2026-08-27T09:52:30"
-updated: "2026-09-29T01:23:22"
+updated: "2026-12-19T07:49:57"
 ---
 
 <!-- compiled_truth -->
@@ -45,4 +45,10 @@ v2.8.x「新嵌入者接入」(P1) 交付：完整嵌入式集成文档 + 独立
   kind: decision
   summary: Rewrote compiled_truth to the new best understanding
   source: "brain 审核会话（2026-09-29）— 对照 main 现状校正过期主张"
+  affects: [embedding-guide-examples]
+
+- time: 2026-12-19T07:49:57
+  kind: evidence
+  summary: "examples/embedding 关掉 BUILD_TESTS（原会编译 3643 个目标），并在 PR ubuntu-build 里配置+构建；单独构建 29 个目标产出 embedding_server（dbae712）"
+  source: dbae712
   affects: [embedding-guide-examples]
