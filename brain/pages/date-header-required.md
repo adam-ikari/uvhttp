@@ -1,0 +1,69 @@
+---
+id: date-header-required
+title: "每个非 1xx 响应必须有 Date"
+category: decision
+status: active
+tags: [response, http, rfc9110, caching]
+created: "2026-12-18T21:54:05"
+updated: "2026-12-18T21:54:05"
+---
+
+<!-- compiled_truth -->
+# 每个非 1xx 响应必须有 Date
+
+## 问题
+
+`build_response_headers` 从不生成 `Date`，全库只有 static/conditional 用
+`Last-Modified`。RFC 9110 §6.6.1 要求 origin server 在除 1xx 外的所有响应里
+带 `Date`（有钟的前提下）。缺它影响缓存 Age 计算与启发式新鲜度，也让抓包/
+日志少一个时间基准。
+
+## 修复（a30c390）
+
+`src/uvhttp_response.c`：
+
+- header 循环里识别调用方设置的 `Date`（按名字长度 4 分派，与
+  Content-Type/Content-Length/Connection 同一套 length-first 模式）。
+- 未设置且状态不是 1xx 时追加 `Date: <IMF-fixdate>`；格式
+  `"%a, %d %b %Y %H:%M:%S GMT"` 是 RFC 9110 §5.6.7 的首选格式。
+- `gmtime_r` 失败或 `time()` 返回 -1 时静默不补（无钟场景）。
+
+## 测试
+
+`test/unit/test_http_response_semantics.cpp` 三个线级用例：
+
+- `DateHeaderIsSentOnceInImfFixdate`：长度 29、以 GMT 结尾、只出现一次。
+- `CallerDateIsKeptNotDuplicated`：handler 设固定 Date，断言原值且不重复。
+- `InformationalResponseHasNoDate`：101 响应无 Date。
+
+变异负控：删掉自动补 Date 的代码块 → 第一个用例红。
+
+## 验证
+
+默认 140/140、Release 150/150、minimal 103/103、ASan 150/150。
+
+## 遗留
+
+Date 每秒可变，当前每响应跑一次 time/gmtime_r/strftime；若基准显示成本
+可观，可按秒缓存。
+
+
+## Timeline
+
+- time: 2026-12-18T21:54:05
+  kind: decision
+  summary: "Created this page: 每个非 1xx 响应必须有 Date"
+  source: "2026-12-18 巡检：响应头合规面"
+  affects: [date-header-required]
+
+- time: 2026-12-18T21:54:05
+  kind: decision
+  summary: "自动补 IMF-fixdate Date；1xx 不补；调用方的保留"
+  source: a30c390
+  affects: [date-header-required]
+
+- time: 2026-12-18T21:54:05
+  kind: decision
+  summary: "自动补 Date（IMF-fixdate），1xx 除外，调用方优先；3 条线级测试 + 变异负控"
+  source: a30c390
+  affects: [date-header-required]
