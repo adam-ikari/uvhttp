@@ -2,7 +2,7 @@
 slug: roadmap
 title: Roadmap
 role: milestones
-updated: "2026-12-18T15:09:25"
+updated: "2026-12-18T16:37:08"
 ---
 
 # Roadmap
@@ -37,7 +37,7 @@ gantt
   set_body 原子性 + cache setter 校验 :done, d4, after d3, 2d
   构造/释放原子化              :done, d5, after d4, 5d
   所有权进类型 + builder 收敛   :done, d6, after d5, 5d
-  子模块独立生命周期            :pending, d7, after d6, 7d
+  子模块独立生命周期            :cancelled, d7, after d6, 7d
   API 参考与示例同步           :pending, d8, after d7, 3d
 ```
 
@@ -96,7 +96,7 @@ gantt
 | 限流语义修正 | P0 | ✅ 已完成（2026-10-18，走第三条路） | 原诊断成立（签名 per-client、实现 per-server 单计数，A 打满连带 429 B；白名单走 `sockaddr_in`，IPv6 进不了键），但两条预设路线都没选：真 per-client 要新增一张按 IP 的表 + 淘汰策略 + 内存上限，是**新特性**，与本轮特性冻结矛盾；改签名承认 per-server 则保留一个没人敢用的 API。改为**整块删除内置限流**（7 个 API + 8 个 server 字段 + `UVHTTP_FEATURE_RATE_LIMIT`），只留一个分派前接缝 `uvhttp_server_set_request_filter()`，窗口/维度/存储/淘汰全归调用方。原动机（全站连坐）由「按 key 计数是调用方的代码」解决。详见 [[request-filter-seam-replaces-rate-limiter]] |
 | 构造/释放原子化 | P1 | ✅ 已完成 | 原问题（`uvhttp_server_create` 错误回滚逐步手工置 `server->config/router = NULL`）先由 #475 改成「局部持有 + 单一移交点」，该入口随后被 #479 整体删除 —— 载体已不存在，范式保留在 `listen_routes` |
 | 所有权进类型 + builder 收敛 | P1 | ✅ 已完成（2026-12-18） | 后半截（#479，**破坏性**移除 builder 层：`uvhttp_server_builder_t` / `server_create` / `uvhttp_get|post|put|delete|any` / `set_max_connections` / `server_run` / `stop_simple` / `simple_free` / `uvhttp_serve`，`uvhttp_delete` 的命名空间污染随之消失）。前半截已收口：`take_router` / `take_context` 的 `take_` 前缀就是方向页允许的「明确标注」；改成 `**` 会禁止 take 之后继续用 router 注册路由的既有合法用法，也防不住同一对象交给两个 server 的双持有，不改 |
-| 子模块独立生命周期 | P2 | 📋 待办 | TLS / WS / 压缩内联在同一个 6-cache-line `server` struct 内，`#if` + `_padding` 拼布局（限流原属本条，已随 d3 整块删除，接缝只占两个指针字段） |
+| 子模块独立生命周期 | P2 | ❌ 已关闭（2026-12-18，重新评估） | TLS / WS / 压缩的状态已是独立堆对象（`uvhttp_tls_context_t`、`ws_connection_manager_t`、`uvhttp_gzip_cache_t`，各有 create/free），`server` struct 只存指针 + `tls_enabled`；搬进 modules struct 只多一次间接访问，不改变生命周期。inline 的 tcp/async/unix handle 属 server 自身。限流已随 d3 删除 |
 | 构造入口收敛 | P2 | ✅ 已完成（2026-12-18） | 第二个入口 `uvhttp_server_new_with_loop` 已删：库不再拥有事件循环，`loop` 一律归调用方，`uvhttp_server_new(loop, ...)` 是唯一入口。依据是「uvhttp 是库不是框架」，不再为罕见场景加参数。`owns_loop` 字段（保留 4 字节 padding 维持 cache 布局）与 `server_free` 内的关循环分支一并清除；simple_server 改用 `uv_default_loop()`。docs/spec 与 API_REFERENCE 同步。验证：默认 140/140、coverage 150/150、UBSan 150/150、ASan 150/150，BUILD_EXAMPLES=ON 编译通过，`make check-docs` 通过 |
 | API 参考与示例同步 | P1 | 🔶 部分完成（2026-12-18） | 已同步：API_REFERENCE 版本头与已删构造入口、中英 ROADMAP 版本、simple_server 版本号、request-api 规格签名。剩余：其余 spec 与示例逐文件对账 |
 
