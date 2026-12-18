@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-15T15:33:00"
+updated: "2026-12-18T19:19:18"
 ---
 
 <!-- compiled_truth -->
@@ -320,4 +320,16 @@ updated: "2026-12-15T15:33:00"
   kind: decision
   summary: "server_free 生命周期根因修复：引用计数延迟释放（复用 _padding5 三槽）。每个存活连接/listen/async handle 持一引用，最后一个（含哨兵）才执行 server_destroy（原 free 尾部提取）。close_listen_handle 恰好一次并报告回调在途；connection_new 登记进 server->connections（此前只有 accept 登记）；on_connection 在 free 中拒绝新连接。新增 test_server_free_lifetime 2 项断言 uv_loop_close==0；四配置退出码 0（148/149/148/148），ASan 清零"
   source: "src/uvhttp_server.c + src/uvhttp_connection.c + test_server_free_lifetime.cpp"
+  affects: [production-readiness-push]
+
+- time: 2026-12-18T19:19:18
+  kind: evidence
+  summary: "uvhttp_context_init 曾忽略 TLS/WS/config 三个子初始化器的失败并返回 OK、置 initialized=1。现按序传播（NOT_SUPPORTED 除外），失败回滚本轮 TLS/WS，全部成功才置 initialized。反例：TYPE=2 全库构建注入分配失败，修复前 OK/1，修复后错误/0；TYPE=2 全量 140/140。"
+  source: "2026-12-18 context init 错误传播"
+  affects: [production-readiness-push]
+
+- time: 2026-12-18T19:19:18
+  kind: evidence
+  summary: "keep-alive 竞态：上一响应未完成时下一请求已到，on_message_begin 暂停解析但旧代码置 keepalive=0 并丢弃字节，快速客户端随机断连。现 on_read 保存 error_pos 之后字节并停止读，写完成后 idle 重启解析；只恢复一个待处理请求，遇第三个请求则以 keepalive=0 关闭。KeepAlive 默认/TYPE=2 各 100/100，Pipelined 100/100，默认 140/140、TYPE=2 140/140、ASan 150/150。"
+  source: "2026-12-18 keep-alive 下一请求"
   affects: [production-readiness-push]
