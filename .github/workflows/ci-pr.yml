@@ -67,6 +67,11 @@ jobs:
             exit 1
           fi
       
+      - name: Package consumer smoke test
+        # installs into a throwaway prefix and builds+runs a find_package
+        # consumer: the packaging surface is otherwise only checked at release
+        run: bash scripts/ci/check-install-consumer.sh build
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7.0.2
         with:
