@@ -541,5 +541,5 @@ make build
 ## Version
 
 - **Document Version**: 1.0.0
-- **Last Updated**: 2026-10-30
-- **UVHTTP Version**: 3.0.0
+- **Last Updated**: 2026-12-18
+- **UVHTTP Version**: 3.2.0
