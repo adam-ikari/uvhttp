@@ -353,3 +353,56 @@ TEST(MultipartTest, BoundaryPrefixInDataIsNotADelimiter) {
     }
     uvhttp_multipart_cleanup(&parser);
 }
+
+/* A malformed part header block must fail with an error, not silently skip
+ * the part: missing Content-Disposition, missing name, or an oversized
+ * header block are the three ways an upload can be junk. */
+TEST(MultipartTest, PartWithoutContentDispositionFails) {
+    std::string body = std::string("--") + kBoundary +
+                       "\r\nX-Other: v\r\n\r\ndata\r\n--" + kBoundary +
+                       "--\r\n";
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    EXPECT_NE(uvhttp_multipart_feed(&parser, body.data(), body.size()), 0);
+    EXPECT_EQ(parser.state, UVHTTP_MULTIPART_STATE_ERROR);
+    EXPECT_EQ(g_error, "part without Content-Disposition");
+    uvhttp_multipart_cleanup(&parser);
+}
+
+TEST(MultipartTest, PartWithoutFormFieldNameFails) {
+    std::string body = std::string("--") + kBoundary +
+                       "\r\nContent-Disposition: form-data\r\n\r\ndata\r\n--" +
+                       kBoundary + "--\r\n";
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    EXPECT_NE(uvhttp_multipart_feed(&parser, body.data(), body.size()), 0);
+    EXPECT_EQ(parser.state, UVHTTP_MULTIPART_STATE_ERROR);
+    EXPECT_EQ(g_error, "part without a form field name");
+    uvhttp_multipart_cleanup(&parser);
+}
+
+TEST(MultipartTest, PartHeadersOverLimitFails) {
+    std::string body = std::string("--") + kBoundary + "\r\nX-Pad: ";
+    body.append(UVHTTP_MULTIPART_HEADER_MAX, 'a');
+    body += "\r\n\r\ndata\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    EXPECT_NE(uvhttp_multipart_feed(&parser, body.data(), body.size()), 0);
+    EXPECT_EQ(parser.state, UVHTTP_MULTIPART_STATE_ERROR);
+    EXPECT_EQ(g_error, "part headers too large");
+    uvhttp_multipart_cleanup(&parser);
+}
