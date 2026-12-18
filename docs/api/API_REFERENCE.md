@@ -185,19 +185,6 @@ uvhttp_server_free(server);
 
 ## Server API (reference)
 
-### uvhttp_server_new_with_loop
-
-```c
-uvhttp_error_t uvhttp_server_new_with_loop(uvhttp_server_t** server);
-```
-
-Creates a server that **owns** its event loop (released by `uvhttp_server_free`).
-Prefer `uvhttp_server_new(loop, &server)` unless the server must outlive the
-caller's loop.
-
-**Return Value**: `UVHTTP_OK`, `UVHTTP_ERROR_INVALID_PARAM` (NULL `server`), or
-`UVHTTP_ERROR_OUT_OF_MEMORY`.
-
 ### uvhttp_server_enable_tls / uvhttp_server_disable_tls
 
 ```c

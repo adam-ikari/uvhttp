@@ -308,7 +308,6 @@ int stats_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     cJSON_AddStringToObject(json_obj, "description", "使用 server->context 而非 loop->data");
     cJSON_AddNumberToObject(json_obj, "active_connections", server->active_connections);
     cJSON_AddNumberToObject(json_obj, "is_listening", server->is_listening);
-    cJSON_AddNumberToObject(json_obj, "owns_loop", server->owns_loop);
 
     char* json_string = cJSON_PrintUnformatted(json_obj);
     cJSON_Delete(json_obj);

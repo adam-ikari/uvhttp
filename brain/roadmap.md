@@ -2,7 +2,7 @@
 slug: roadmap
 title: Roadmap
 role: milestones
-updated: "2026-12-17T16:45:45"
+updated: "2026-12-18T14:27:12"
 ---
 
 # Roadmap
@@ -97,7 +97,7 @@ gantt
 | 构造/释放原子化 | P1 | ✅ 已完成 | 原问题（`uvhttp_server_create` 错误回滚逐步手工置 `server->config/router = NULL`）先由 #475 改成「局部持有 + 单一移交点」，该入口随后被 #479 整体删除 —— 载体已不存在，范式保留在 `listen_routes` |
 | 所有权进类型 + builder 收敛 | P1 | 🔶 部分完成 | 后半截已完成（#479，**破坏性**移除 builder 层：`uvhttp_server_builder_t` / `server_create` / `uvhttp_get|post|put|delete|any` / `set_max_connections` / `server_run` / `stop_simple` / `simple_free` / `uvhttp_serve`，`uvhttp_delete` 的命名空间污染随之消失）。前半截待办：`set_router`/`set_context` 接管所有权仍只写在 `@note`，未进类型 |
 | 子模块独立生命周期 | P2 | 📋 待办 | TLS / WS / 压缩内联在同一个 6-cache-line `server` struct 内，`#if` + `_padding` 拼布局（限流原属本条，已随 d3 整块删除，接缝只占两个指针字段） |
-| 构造入口收敛 | P2 | 🔶 剩两个 | #479 已删 `uvhttp_server_create`，`server_new` / `server_new_with_loop` 仍在，差别只在「谁管 loop」 |
+| 构造入口收敛 | P2 | ✅ 已完成（2026-12-18） | 第二个入口 `uvhttp_server_new_with_loop` 已删：库不再拥有事件循环，`loop` 一律归调用方，`uvhttp_server_new(loop, ...)` 是唯一入口。依据是「uvhttp 是库不是框架」，不再为罕见场景加参数。`owns_loop` 字段（保留 4 字节 padding 维持 cache 布局）与 `server_free` 内的关循环分支一并清除；simple_server 改用 `uv_default_loop()`。docs/spec 与 API_REFERENCE 同步。验证：默认 140/140、coverage 150/150、UBSan 150/150、ASan 150/150，BUILD_EXAMPLES=ON 编译通过，`make check-docs` 通过 |
 | API 参考与示例同步 | P1 | 📋 待办 | 改造后 `docs/` API 参考与 `examples/` 需同步 |
 
 > 完整的原子性判据、12 条违约点与清理清单见 [[api-atomicity-audit]]。

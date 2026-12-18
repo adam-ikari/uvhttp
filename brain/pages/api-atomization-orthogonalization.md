@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, design, roadmap, v2.10]
 created: "2026-10-09T00:27:12"
-updated: "2026-10-18T07:41:34"
+updated: "2026-12-18T14:26:28"
 ---
 
 <!-- compiled_truth -->
@@ -264,3 +264,9 @@ LRU setter 写点不变量）、#474（合并后评审修复）。
   summary: "改号：本窗口不发布为 v2.10，按 docs/release-strategy.md 的 MAJOR 判据发布为 v3.0.0（2026-10-18 用户拍板）。撤销的是「版本号留在 2.10 只为不跳号」这半截；策略 B 的另一半（不留 deprecated 兼容层、不做新旧 API 并行）仍然有效。理由：窗口内 4 次删除 + 2 次改名没有一条属于「向后兼容的新功能」，其中 uvhttp_version_info_t 删字段还是 ABI 破坏；而 2.10 从未发布（最新 tag v2.9.2），此刻改号零迁移成本，以 2.10 发出反而会让 ^2.x 依赖静默破坏。详见 [[release-v300]]"
   source: "2026-10-18 用户拍板：发布 3.0.0"
   affects: [api-atomization-orthogonalization, roadmap, request-filter-seam-replaces-rate-limiter]
+
+- time: 2026-12-18T14:26:28
+  kind: decision
+  summary: "构造入口收敛：删除 uvhttp_server_new_with_loop，库不再拥有事件循环。loop 归调用方，server_new(loop, ...) 成为唯一入口；owns_loop 字段与 server_free 的关循环分支一并删除。判据是「uvhttp 是库不是框架」，不再为罕见场景增加参数。"
+  source: "2026-12-18 构造入口收敛"
+  affects: [api-atomization-orthogonalization]

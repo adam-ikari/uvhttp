@@ -376,9 +376,8 @@ uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server) {
     s->body_consumer_user_data = NULL;
     s->request_filter_user_data = NULL;
 
-    // Loop must be provided by application layer
+    // Loop is owned by the application layer
     s->loop = loop;
-    s->owns_loop = 0;
 
     if (uv_tcp_init(s->loop, &s->tcp_handle) != 0) {
         uvhttp_free(s);
@@ -567,12 +566,7 @@ static void server_destroy(uvhttp_server_t* server) {
     }
 #endif
 
-    /* if the library owns the loop, close and free it */
-    if (server->owns_loop && server->loop) {
-        uv_loop_close(server->loop);
-        uvhttp_free(server->loop);
-        server->loop = NULL;
-    }
+    /* The loop belongs to the caller: never close or free it here. */
 
     uvhttp_free(server);
 }
@@ -588,34 +582,6 @@ void uvhttp_server_release_ref(uvhttp_server_t* server) {
 
 void uvhttp_server_release_handle_cb(uv_handle_t* handle) {
     uvhttp_server_release_ref((uvhttp_server_t*)handle->data);
-}
-
-/* create Server with internal event loop */
-uvhttp_error_t uvhttp_server_new_with_loop(uvhttp_server_t** server) {
-    if (!server) {
-        return UVHTTP_ERROR_INVALID_PARAM;
-    }
-
-    uv_loop_t* loop = uvhttp_alloc(sizeof(uv_loop_t));
-    if (!loop) {
-        return UVHTTP_ERROR_OUT_OF_MEMORY;
-    }
-
-    int ret = uv_loop_init(loop);
-    if (ret != 0) {
-        uvhttp_free(loop);
-        return UVHTTP_ERROR_IO_ERROR;
-    }
-
-    uvhttp_error_t err = uvhttp_server_new(loop, server);
-    if (err != UVHTTP_OK) {
-        uv_loop_close(loop);
-        uvhttp_free(loop);
-        return err;
-    }
-
-    (*server)->owns_loop = 1;
-    return UVHTTP_OK;
 }
 
 uvhttp_error_t uvhttp_server_listen(uvhttp_server_t* server, const char* host,

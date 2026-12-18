@@ -13,7 +13,7 @@ connection management.
 - **Signature**: `uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server)`
 - **Purpose**: Create a new HTTP server instance
 - **Preconditions**: `loop` must be a valid, initialized `uv_loop_t`. `server` must be a non-NULL pointer to a `uvhttp_server_t*` that will receive the result.
-- **Postconditions**: On success, `*server` points to a valid server with `is_listening=0`, `freed=0`, `active_connections=0`, `handler=NULL`, `router=NULL`, `config=NULL`, `context=NULL`, `tls_ctx=NULL`.
+- **Postconditions**: On success, `*server` points to a valid server with `is_listening=0`, `freed=0`, `active_connections=0`, `handler=NULL`, `router=NULL`, `config=NULL`, `context=NULL`, `tls_ctx=NULL`. The loop is borrowed: the server never closes or frees it.
 - **Error conditions**:
   - `UVHTTP_ERROR_INVALID_PARAM`: `loop` or `server` is NULL
   - `UVHTTP_ERROR_OUT_OF_MEMORY`: allocation failure
@@ -43,7 +43,7 @@ connection management.
 - **Signature**: `uvhttp_error_t uvhttp_server_free(uvhttp_server_t* server)`
 - **Purpose**: Free all server resources. Must be called after stop.
 - **Preconditions**: `server` must be valid. Should not be listening (call `stop` first).
-- **Postconditions**: All server memory is freed. The `freed` flag prevents double-free. Any remaining connections are cleaned up.
+- **Postconditions**: All server memory is freed. The `freed` flag prevents double-free. Any remaining connections are cleaned up. The caller's event loop is left open; closing it is the caller's job.
 - **Error conditions**:
   - `UVHTTP_ERROR_INVALID_PARAM`: `server` is NULL
   - Double-free is handled gracefully (returns UVHTTP_OK on second call)
@@ -88,17 +88,6 @@ connection management.
   - `UVHTTP_ERROR_OUT_OF_MEMORY`: server or router allocation failed, or a route failed to register
   - `UVHTTP_ERROR_SERVER_LISTEN`: bind or listen syscall failed
 - **Thread safety**: Not thread-safe. Must be called from the event loop thread.
-
-### uvhttp_server_new_with_loop
-- **Signature**: `uvhttp_error_t uvhttp_server_new_with_loop(uvhttp_server_t** server)`
-- **Purpose**: Create a server that **owns** its event loop (`uv_loop_new` internally; released by `uvhttp_server_free`).
-- **Preconditions**: `server` must be a non-NULL out pointer.
-- **Postconditions**: `*server` is a valid, non-listening server with `config == NULL` and `context == NULL` (no context is created).
-- **Error conditions**:
-  - `UVHTTP_ERROR_INVALID_PARAM`: `server` is NULL
-  - `UVHTTP_ERROR_OUT_OF_MEMORY`: server or loop allocation failed
-- **Thread safety**: Not thread-safe.
-- **Note**: Prefer `uvhttp_server_new(loop, &server)` - the caller-owns-the-loop shape is what most embedding code already does. This entry exists for the rare case where the server should outlive the caller's loop.
 
 ### Removed in v3.0.0: the builder layer
 

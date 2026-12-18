@@ -2,9 +2,8 @@
  * UVHTTP Simple Server Example
  *
  * This is the simplest possible HTTP server using UVHTTP.
- * It demonstrates the basic setup and routing pattern using
- * uvhttp_server_new_with_loop(), which lets the library manage
- * the libuv event loop lifecycle.
+ * It demonstrates the basic setup and routing pattern on the
+ * default libuv event loop, which the application owns.
  *
  * Build:
  *   gcc -o simple_server simple_server.c -I../include -L../build/dist/lib -luvhttp -luv
@@ -65,18 +64,20 @@ int api_data_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
 /**
  * Main function - server setup and event loop
  *
- * Uses uvhttp_server_new_with_loop() to let the library manage the
- * event loop. The loop is created internally and cleaned up when
- * uvhttp_server_free() is called.
+ * Uses the default libuv loop: the application creates, runs and closes
+ * it, and uvhttp_server_free() leaves it alone.
  */
 int main(int argc, char* argv[]) {
     /* 8080 is a common default, so let the port be overridden -- otherwise
      * this example cannot run on a machine where anything else holds it. */
     int port = argc > 1 ? atoi(argv[1]) : 8080;
 
-    // Create UVHTTP server (creates internal event loop)
+    // The event loop belongs to the application
+    uv_loop_t* loop = uv_default_loop();
+
+    // Create UVHTTP server on that loop
     uvhttp_server_t* server = NULL;
-    if (uvhttp_server_new_with_loop(&server) != UVHTTP_OK) {
+    if (uvhttp_server_new(loop, &server) != UVHTTP_OK) {
         fprintf(stderr, "Failed to create server\n");
         return 1;
     }
@@ -119,9 +120,9 @@ int main(int argc, char* argv[]) {
     // Run the event loop (blocking). uvhttp_server_listen() only binds and
     // arms the listener -- it does not run the loop -- and nothing else here
     // does, so without this the server prints its banner and exits.
-    uv_run(server->loop, UV_RUN_DEFAULT);
+    uv_run(loop, UV_RUN_DEFAULT);
 
-    // Cleanup — also closes the internal event loop
+    // Cleanup: the server releases its own resources, not the loop
     uvhttp_server_free(server);
 
     return 0;
