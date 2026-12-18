@@ -1,11 +1,12 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T16:47:57.832Z._
+_Auto-generated. Last updated 2026-12-18T17:10:24.595Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
 - [api-atomicity-audit](pages/api-atomicity-audit.md) — category: decision | tags: [api, atomicity, orthogonality, audit, v2.10] | # API 原子化审计 — 状态更新（2026-11-25）
 - [api-atomization-orthogonalization](pages/api-atomization-orthogonalization.md) — category: decision | tags: [api, design, roadmap, v2.10] | # v2.10 方向：API 原子化与正交化
+- [async-stop-untested-config](pages/async-stop-untested-config.md) — category: project | tags: [ci, test, mock, async] | # ENABLE_ASYNC_STOP 从未进 CI，mock 不支持 uv_async
 - [benchmark-thermal-throttling](pages/benchmark-thermal-throttling.md) — category: decision | tags: [performance, benchmark, methodology] | # 禁止在本机做性能测量 —— 连配对 A/B 也不行
 - [build-system-make-cmake](pages/build-system-make-cmake.md) — category: decision | tags: [build-system, cmake, make, just, embedded] | ## 决策
 - [chunked-encoding-absent](pages/chunked-encoding-absent.md) — category: decision | tags: [http, chunked, sse, rfc7230] | # 响应侧 chunked encoding 缺失：现状与判断
