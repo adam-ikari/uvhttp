@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T17:10:24.595Z._
+_Auto-generated. Last updated 2026-12-18T17:51:53.413Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -28,6 +28,7 @@ _Auto-generated. Last updated 2026-12-18T17:10:24.595Z._
 - [embedding-guide-examples](pages/embedding-guide-examples.md) — category: decision | tags: [embedding, guide, examples, add_subdirectory] | ## 交付物
 - [get-path-traversal-guard](pages/get-path-traversal-guard.md) — category: project | tags: [request, path, security, defect] | # get_path 无查询串分支缺安全校验
 - [handler-ignored-without-router](pages/handler-ignored-without-router.md) — category: decision | tags: [api, defect, dispatch] | # `server->handler` 在无 router 时已真正执行（2026-10-28 修复）
+- [init-failure-must-zero-object](pages/init-failure-must-zero-object.md) — category: decision | tags: [api, memory-safety, lto, test] | # init 失败也必须留下可安全 cleanup 的对象
 - [integration-tests-are-servers](pages/integration-tests-are-servers.md) — category: decision | tags: [test, integration, assert, ci, cleanup] | # test/integration 下 19 个文件不是测试
 - [io-uring-evaluation](pages/io-uring-evaluation.md) — category: decision | tags: [performance, architecture, io-uring, libuv, yagni] | # io_uring 评估：当前架构下不可达，待办关闭
 - [lcov-mock-aggregation-underestimate](pages/lcov-mock-aggregation-underestimate.md) — category: decision | tags: [coverage, lcov, test-infra, mock] | # lcov 聚合低估 mock 测试覆盖（connection.c 45.3% 实为 ~79.6%）
