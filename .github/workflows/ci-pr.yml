@@ -72,6 +72,15 @@ jobs:
         # consumer: the packaging surface is otherwise only checked at release
         run: bash scripts/ci/check-install-consumer.sh build
 
+      - name: Embedding example (add_subdirectory consumer)
+        # The other documented integration path: an external project that
+        # pulls the library in as a subdirectory. examples/embedding is that
+        # project; it is not part of the main build.
+        run: |
+          cmake -S examples/embedding -B build-embedding \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-embedding -j$(nproc)
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7.0.2
         with:

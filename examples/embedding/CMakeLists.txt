@@ -16,9 +16,11 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 # ---------------------------------------------------------------------------
 set(UVHTTP_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
-# 嵌入者通常不需要 uvhttp 自带的 benchmark / example 目标
+# 嵌入者通常不需要 uvhttp 自带的 benchmark / example / test 目标。
+# 不关测试会编译整套 gtest 测试（数千个目标），对一个嵌入示例毫无意义。
 set(BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
 add_subdirectory(${UVHTTP_SOURCE_DIR} uvhttp)
 
