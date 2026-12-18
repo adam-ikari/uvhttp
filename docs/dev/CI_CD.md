@@ -22,18 +22,22 @@ prereleases.
 
 ## Pull Requests (`ci-pr.yml`)
 
-Four gates run on every PR:
+Gates that run on every PR (`ci-pr.yml`):
 
 - **`ubuntu-build`** — Release build with `BUILD_EXAMPLES=ON`, zero-warning
   check, artifact upload.
+- **`macos-build`** — compile-only on `macos-latest`; non-blocking because the
+  runner queue can cancel it.
 - **`code-quality-check`** — cppcheck over `src/` with `--error-exitcode=1`,
   plus `scripts/ci/check_test_validity.py --strict` to reject always-green
   tests.
 - **`doc-sync-check`** — for EN docs changed outside `docs/zh/`, `docs/api/`,
   `docs/dev/`, and `docs/spec/`, runs `scripts/check-doc-sync.sh --check`;
   always runs `scripts/check-links.sh` and `scripts/check-brain.sh`.
-- **`build-matrix`** — compiles five configurations: `all-on`, `minimal`,
-  `router-cache`, `static-files`, and `no-compression`.
+- **`build-matrix`** — compiles six configurations: `all-on`, `minimal`,
+  `router-cache`, `static-files`, `no-compression`, and `custom-alloc`.
+- **`build-32bit`** — full i386 build of the library, vendored dependencies,
+  tests, and a minimal consumer link.
 
 Tests intentionally do not run here. Run them locally:
 
@@ -52,8 +56,10 @@ Jobs:
 
 - **`ubuntu-build`** — Release build with examples.
 - **`ubuntu-test-fast`** — fast suite through the reusable `run-tests` action.
-- **`build-matrix`** — all-on, router-cache, static-files, and no-compression
-  run fast tests; the `minimal` configuration is compile-only.
+- **`build-matrix`** — eight configurations: all-on, minimal, router-cache,
+  static-files, no-compression, custom-alloc, and tls-only run fast tests;
+  examples-static is compile-only (the default examples build skips
+  `04_static_files` behind the feature gate).
 - **`asan-gate`** — Debug + ASan with static files and router cache enabled,
   full suite, serial execution.
 - **`generate-summary`** — aggregates results.
