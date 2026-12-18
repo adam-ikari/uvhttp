@@ -13,7 +13,7 @@ access to request method, path, headers, query parameters, and body.
 - **Preconditions**: `request` must be a valid pointer to uninitialized memory. `client` must be a valid stream handle (TCP or Unix-domain pipe).
 - **Postconditions**: Request is initialized with empty state, ready for parsing.
 - **Error conditions**:
-  - `UVHTTP_ERROR_INVALID_PARAM`: request or client is NULL
+  - `UVHTTP_ERROR_INVALID_PARAM`: request or client is NULL. When request is non-NULL it has been zeroed first, so `uvhttp_request_cleanup` is safe even after a failed init.
 - **Thread safety**: Not thread-safe.
 
 ### uvhttp_request_cleanup
@@ -83,15 +83,17 @@ access to request method, path, headers, query parameters, and body.
 
 1. **Parsing**: HTTP parsing is done via llhttp callbacks. The request object is populated incrementally as data arrives.
 
-2. **Header limits**: Maximum header count is `UVHTTP_MAX_HEADERS` (64). Maximum header name length is 256 bytes. Maximum header value length is 4096 bytes.
+2. **Header limits**: Maximum header count is `UVHTTP_MAX_HEADERS` (64). Maximum header name length is 256 bytes. Maximum header value length is 4096 bytes. An over-limit header block is rejected with `431 Request Header Fields Too Large`.
 
-3. **URL limits**: Maximum URL length is 2048 bytes. Path traversal (`../`) is checked and rejected.
+3. **URL limits**: Maximum URL length is 2048 bytes; an over-long request target is rejected with `414 URI Too Long`. Path traversal (`../`) is checked and rejected. Absolute-form targets (`GET http://host/path`) are accepted and normalized to origin-form before routing (RFC 9112 §3.2.2); `OPTIONS *` is answered `200` by the server itself.
 
-4. **Body limits**: Maximum body size is the compile-time `UVHTTP_MAX_BODY_SIZE` (default 1 MB). Larger bodies are rejected.
+4. **Body limits**: Maximum body size is the compile-time `UVHTTP_MAX_BODY_SIZE` (default 1 MB). Larger bodies are rejected with `413 Payload Too Large`.
 
 5. **Query parsing**: Query parameters are parsed from the URL. Parameter names and values are validated for dangerous characters.
 
 6. **Header validation**: Header names must be alphanumeric with hyphens. Header values are checked for control characters.
+
+7. **Framing errors**: Ambiguous or invalid framing (repeated `Content-Length`, `Content-Length` together with `Transfer-Encoding`, invalid chunk sizes, obs-fold) is rejected with `400 Bad Request` and the connection is closed (RFC 9112 §9.6).
 
 ## Test Requirements
 

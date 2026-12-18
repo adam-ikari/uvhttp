@@ -86,7 +86,9 @@ typedef struct uvhttp_context {
 
 /* ============ Context Management Functions ============ */
 
-/* Create new context */
+/* Create new context.
+ * @note On failure *context is set to NULL; on success the caller owns it and
+ *       releases it with uvhttp_context_destroy. */
 uvhttp_error_t uvhttp_context_create(uv_loop_t* loop,
                                      uvhttp_context_t** context);
 

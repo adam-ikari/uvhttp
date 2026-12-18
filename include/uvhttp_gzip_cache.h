@@ -45,6 +45,8 @@ typedef struct uvhttp_gzip_cache uvhttp_gzip_cache_t;
  * @param cache_ttl Entry time-to-live in seconds (0 = never expire)
  * @param cache Output parameter, receives the created cache
  * @return UVHTTP_OK on success, otherwise an error code
+ * @note On failure *cache is NULL; on success release it with
+ *       uvhttp_gzip_cache_free.
  */
 uvhttp_error_t uvhttp_gzip_cache_create(size_t max_memory_usage,
                                         int max_entries, int cache_ttl,
