@@ -656,3 +656,65 @@ TEST_F(HttpResponseSemanticsTest, MismatchedContentLengthIsCorrected) {
               0)
         << raw;
 }
+
+/* The connection cap is enforced at accept time and tells the rejected peer
+ * why with a real 503; the mock test only proves the counter. This drives it
+ * over real sockets: one live connection, the second is rejected, and after
+ * the first closes a new one is accepted again. */
+TEST_F(HttpResponseSemanticsTest, ConnectionLimitSends503AndRecovers) {
+    uvhttp_config_t* config = nullptr;
+    ASSERT_EQ(uvhttp_config_new(&config), UVHTTP_OK);
+    config->max_connections = 1;
+    ASSERT_EQ(uvhttp_server_take_config(server_, config), UVHTTP_OK);
+
+    auto exchange = [&](int fd, const char* req, int pumps) -> std::string {
+        if (send(fd, req, strlen(req), 0) != (ssize_t)strlen(req)) {
+            return "";
+        }
+        std::string out;
+        char buf[4096];
+        for (int i = 0; i < pumps; ++i) {
+            Pump(loop_, 5);
+            struct pollfd pfd;
+            pfd.fd = fd;
+            pfd.events = POLLIN;
+            if (poll(&pfd, 1, 10) <= 0) {
+                continue;
+            }
+            ssize_t n = recv(fd, buf, sizeof(buf), 0);
+            if (n <= 0) {
+                break;
+            }
+            out.append(buf, (size_t)n);
+            if (out.find("\r\n\r\n") != std::string::npos) {
+                break;
+            }
+        }
+        return out;
+    };
+    const char req[] = "GET /echo HTTP/1.1\r\nHost: x\r\n\r\n";
+
+    int fd1 = ConnectTo(port_);
+    ASSERT_GE(fd1, 0);
+    std::string first = exchange(fd1, req, 50);
+    EXPECT_NE(first.find("HTTP/1.1 200"), std::string::npos) << first;
+
+    int fd2 = ConnectTo(port_);
+    ASSERT_GE(fd2, 0);
+    std::string second = exchange(fd2, req, 50);
+    EXPECT_NE(second.find("HTTP/1.1 503"), std::string::npos) << second;
+    EXPECT_EQ(second.find("HTTP/1.1 200"), std::string::npos) << second;
+
+    close(fd1);
+    close(fd2);
+    for (int i = 0; i < 100 && server_->active_connections != 0; ++i) {
+        Pump(loop_, 5);
+    }
+    ASSERT_EQ(server_->active_connections, 0u);
+
+    int fd3 = ConnectTo(port_);
+    ASSERT_GE(fd3, 0);
+    std::string third = exchange(fd3, req, 50);
+    EXPECT_NE(third.find("HTTP/1.1 200"), std::string::npos) << third;
+    close(fd3);
+}
