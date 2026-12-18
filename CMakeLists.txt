@@ -860,6 +860,15 @@ foreach(test_file ${GTEST_TEST_FILES})
     endif()
 endforeach()
 
+# test_custom_allocator force-selects the custom branch for its own translation
+# unit, but its fault-injection case only controls the library when the whole
+# tree was built with UVHTTP_ALLOCATOR_TYPE=2. Pass the configured value so the
+# test can guard itself instead of failing in every other allocator build.
+if(TARGET test_custom_allocator)
+    target_compile_definitions(test_custom_allocator PRIVATE
+        UVHTTP_TREE_ALLOCATOR_TYPE=${UVHTTP_ALLOCATOR_TYPE})
+endif()
+
 # ============================================================================
 # Compile mock tests with libuv mock library
 # ============================================================================
