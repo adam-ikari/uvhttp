@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T13:58:48.938Z._
+_Auto-generated. Last updated 2026-12-18T14:10:18.394Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -36,7 +36,7 @@ _Auto-generated. Last updated 2026-12-18T13:58:48.938Z._
 - [no-config-file-parsing](pages/no-config-file-parsing.md) — category: decision | tags: [config, scope, roadmap] | ## 约束（2026-10-17 用户确认，记录为项目约束）
 - [nobody-statuses-suppress-body](pages/nobody-statuses-suppress-body.md) — category: decision | tags: [response, rfc9110, content-length, keep-alive] | # 1xx/204/205/304 不许带 body 与 Content-Length
 - [options-asterisk-200](pages/options-asterisk-200.md) — category: decision | tags: [request, http, rfc9110, router] | # OPTIONS * 由服务器回 200
-- [parse-error-400-before-close](pages/parse-error-400-before-close.md) — category: decision | tags: [connection, http, rfc9112, error-handling] | # 解析错误先回 400 再关连接
+- [parse-error-400-before-close](pages/parse-error-400-before-close.md) — category: decision | tags: [connection, http, rfc9112, error-handling] | # 解析错误先回状态行再关连接
 - [perf-regression-gate](pages/perf-regression-gate.md) — category: decision | tags: [performance, benchmark, ci, gate] | ## 现状
 - [performance-benchmark-update](pages/performance-benchmark-update.md) — category: decision | tags: [performance, benchmark, release-v2.6.2] | ## 变更（v2.7.0，commit aecb053，2026-08-21）
 - [production-readiness-push](pages/production-readiness-push.md) — category: decision | tags: [production, roadmap, audit, api, ops] | # 生产级可用推进（2026-11-26）— 内部审计全部清空
