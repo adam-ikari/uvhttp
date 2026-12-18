@@ -15,6 +15,7 @@
 
 #include <limits.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -289,6 +290,7 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
     int has_content_type = 0;
     int has_content_length = 0;
     int has_connection = 0;
+    int has_date = 0;
     int body_forbidden = status_forbids_body(response->status_code);
     int content_length_forbidden =
         status_forbids_content_length(response->status_code);
@@ -336,6 +338,9 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
         case 10:
             has_connection |= strcasecmp(header->name, "Connection") == 0;
             break;
+        case 4:
+            has_date |= strcasecmp(header->name, "Date") == 0;
+            break;
         default:
             break;
         }
@@ -360,6 +365,22 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
             } else {
                 UVHTTP_APPEND_STR("0");
             }
+            UVHTTP_APPEND_STR("\r\n");
+        }
+    }
+
+    /* RFC 9110 §6.6.1: an origin server must date every response except
+     * 1xx. IMF-fixdate is the preferred format (§5.6.7). */
+    if (!has_date && !(response->status_code >= 100 &&
+                       response->status_code < 200)) {
+        time_t now = time(NULL);
+        struct tm tm_buf;
+        char date[64];
+        if (now != (time_t)-1 && gmtime_r(&now, &tm_buf) &&
+            strftime(date, sizeof(date), "%a, %d %b %Y %H:%M:%S GMT",
+                     &tm_buf) > 0) {
+            UVHTTP_APPEND_STR("Date: ");
+            UVHTTP_APPEND_STR(date);
             UVHTTP_APPEND_STR("\r\n");
         }
     }

@@ -74,6 +74,19 @@ int NotModifiedHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     return uvhttp_response_send(resp);
 }
 
+int SwitchingProtocolsHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
+    (void)req;
+    uvhttp_response_set_status(resp, 101);
+    return uvhttp_response_send(resp);
+}
+
+int DateHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
+    (void)req;
+    uvhttp_response_set_header(resp, "Date", "Sun, 06 Nov 1994 08:49:37 GMT");
+    uvhttp_response_set_body(resp, kBody, strlen(kBody));
+    return uvhttp_response_send(resp);
+}
+
 /* 205 also suppresses content but must still advertise a zero length. */
 int ResetContentHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     (void)req;
@@ -295,6 +308,11 @@ class HttpResponseSemanticsTest : public ::testing::Test {
         ASSERT_EQ(uvhttp_router_add_route(router, "/n304", NotModifiedHandler),
                   UVHTTP_OK);
         ASSERT_EQ(uvhttp_router_add_route(router, "/n205", ResetContentHandler),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/date", DateHandler),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/n101",
+                                          SwitchingProtocolsHandler),
                   UVHTTP_OK);
         uvhttp_server_take_router(server_, router);
         ASSERT_EQ(uvhttp_server_listen(server_, "127.0.0.1", 0), UVHTTP_OK);
@@ -551,4 +569,37 @@ TEST_F(HttpResponseSemanticsTest, MalformedPipelineKeepsEarlierResponses) {
     size_t bad = raw.find("HTTP/1.1 400 Bad Request");
     ASSERT_NE(bad, std::string::npos) << raw;
     EXPECT_LT(second, bad) << raw;
+}
+
+/* RFC 9110 §6.6.1: every response except 1xx carries a Date, in IMF-fixdate
+ * form. A caller-supplied Date is kept as-is and not duplicated. */
+TEST_F(HttpResponseSemanticsTest, DateHeaderIsSentOnceInImfFixdate) {
+    std::string raw =
+        CollectRaw(loop_, port_, "GET /echo HTTP/1.1\r\nHost: x\r\n\r\n");
+    size_t at = raw.find("Date: ");
+    ASSERT_NE(at, std::string::npos) << raw;
+    size_t eol = raw.find("\r\n", at);
+    ASSERT_NE(eol, std::string::npos);
+    std::string date = raw.substr(at + 6, eol - at - 6);
+    EXPECT_EQ(date.size(), 29u) << date;
+    EXPECT_EQ(date.compare(26, 3, "GMT"), 0) << date;
+    EXPECT_EQ(raw.find("Date: ", at + 1), std::string::npos) << raw;
+}
+
+TEST_F(HttpResponseSemanticsTest, CallerDateIsKeptNotDuplicated) {
+    std::string raw =
+        CollectRaw(loop_, port_, "GET /date HTTP/1.1\r\nHost: x\r\n\r\n");
+    size_t at = raw.find("Date: ");
+    ASSERT_NE(at, std::string::npos) << raw;
+    EXPECT_NE(raw.find("Date: Sun, 06 Nov 1994 08:49:37 GMT"),
+              std::string::npos)
+        << raw;
+    EXPECT_EQ(raw.find("Date: ", at + 1), std::string::npos) << raw;
+}
+
+TEST_F(HttpResponseSemanticsTest, InformationalResponseHasNoDate) {
+    std::string raw =
+        CollectRaw(loop_, port_, "GET /n101 HTTP/1.1\r\nHost: x\r\n\r\n");
+    ASSERT_NE(raw.find("HTTP/1.1 101"), std::string::npos) << raw;
+    EXPECT_EQ(raw.find("Date: "), std::string::npos) << raw;
 }
