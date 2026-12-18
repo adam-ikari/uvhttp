@@ -6,7 +6,7 @@
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)
 ![Platform](https://img.shields.io/badge/platform-linux%20%7C%2032--bit-orange.svg)
-![Tests](https://img.shields.io/badge/tests-135%2F135%20passing-success.svg)
+![Tests](https://img.shields.io/badge/tests-140%2F140%20passing-success.svg)
 [![ASan](https://img.shields.io/badge/ASan-clean-success.svg)](https://github.com/adam-ikari/uvhttp/actions/workflows/ci-nightly.yml)
 [![UBSan](https://img.shields.io/badge/UBSan-clean-success.svg)](https://github.com/adam-ikari/uvhttp/actions/workflows/ci-nightly.yml)
 ![Performance](https://img.shields.io/badge/performance-~83K%20RPS%20(CI)-brightgreen.svg)
@@ -33,14 +33,14 @@ Performance baselines are measured on **GitHub Actions `ubuntu-latest` runners**
 | **API Routing** | 81K RPS | JSON endpoint |
 | **Average Latency** | ~117µs | P50, 10 connections |
 | **Error Rate** | 0% | Zero socket errors under load (10 conn) |
-| **Test Suite** | 135/135 pass | ASan + UBSan verified clean |
+| **Test Suite** | 140/140 pass | Default build; 150/150 with all features; ASan + UBSan clean |
 
 ## 🌍 Platform Support
 
 | Platform | Status | Architecture |
 |----------|--------|--------------|
 | **Linux** | ✅ Fully Supported | x86_64, x86 (32-bit) |
-| **macOS** | 🔨 In Progress | x86_64, ARM64 |
+| **macOS** | ✅ Built on GitHub runners (non-blocking) | x86_64, ARM64 |
 | **Windows** | 📋 Planned | x86_64 |
 | **FreeBSD** | 📋 Planned | x86_64 |
 | **WebAssembly** | 📋 Planned | wasm32, wasm64 |
@@ -327,7 +327,7 @@ uvhttp/
 │   ├── uvhttp.h         # Main header file
 │   ├── uvhttp_*.h       # Module headers
 │   └── uvhttp_features.h # Feature configuration
-├── src/                 # Implementation (18 .c files)
+├── src/                 # Implementation (22 .c files)
 │   ├── uvhttp_*.c       # Core modules
 │   └── uvhttp_websocket.c # WebSocket implementation
 ├── docs/                # Documentation
@@ -339,8 +339,8 @@ uvhttp/
 │   ├── 02_routing/      # Routing examples
 │   └── 05_websocket/    # WebSocket examples
 ├── test/                # Test suite
-│   ├── unit/            # Unit tests (37 active)
-│   └── integration/     # Integration tests
+│   ├── unit/            # Unit tests (155 test files)
+│   └── fuzz/            # libFuzzer harnesses (5)
 ├── benchmark/           # Performance benchmarks
 ├── deps/                # Third-party dependencies (submodules)
 │   ├── libuv/           # Asynchronous I/O
@@ -353,7 +353,7 @@ uvhttp/
 ## 🧪 Testing & Quality Assurance
 
 ### Test Coverage
-- **Test Suite**: 101 unit/integration tests, all passing
+- **Test Suite**: 140 CTest targets in the default build (150 with all features), all passing
 - **Memory Safety**: Full suite verified clean under AddressSanitizer (no leaks, no use-after-free, no buffer overflows) and UndefinedBehaviorSanitizer (no undefined behavior)
 - **CI/CD**: Automated testing on multiple platforms; nightly ASan + UBSan jobs
 - **Code Quality**: Zero compilation warnings, strict linting (`-Werror`)

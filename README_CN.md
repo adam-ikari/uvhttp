@@ -6,7 +6,7 @@
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)
 ![Platform](https://img.shields.io/badge/platform-linux%20%7C%2032--bit-orange.svg)
-![Tests](https://img.shields.io/badge/tests-135%2F135%20passing-success.svg)
+![Tests](https://img.shields.io/badge/tests-140%2F140%20passing-success.svg)
 [![ASan](https://img.shields.io/badge/ASan-clean-success.svg)](https://github.com/adam-ikari/uvhttp/actions/workflows/ci-nightly.yml)
 [![UBSan](https://img.shields.io/badge/UBSan-clean-success.svg)](https://github.com/adam-ikari/uvhttp/actions/workflows/ci-nightly.yml)
 ![Performance](https://img.shields.io/badge/performance-~83K%20RPS%20(CI)-brightgreen.svg)
@@ -33,14 +33,14 @@ UVHTTP 是一个基于 libuv 的生产级事件驱动 HTTP 服务器库，专为
 | **API 路由** | 81K RPS | JSON 端点 |
 | **平均延迟** | ~117µs | P50，10 连接 |
 | **错误率** | 0% | 负载下零 socket 错误（10 连接） |
-| **测试套件** | 135/135 通过 | ASan + UBSan 验证通过 |
+| **测试套件** | 140/140 通过 | 默认构建；全特性 150/150；ASan + UBSan 干净 |
 
 ## 🌍 平台支持
 
 | 平台 | 状态 | 架构 |
 |----------|--------|--------------|
 | **Linux** | ✅ 完全支持 | x86_64, x86 (32 位) |
-| **macOS** | 🔨 开发中 | x86_64, ARM64 |
+| **macOS** | ✅ GitHub runner 构建通过（非阻塞） | x86_64, ARM64 |
 | **Windows** | 📋 计划中 | x86_64 |
 | **FreeBSD** | 📋 计划中 | x86_64 |
 | **WebAssembly** | 📋 计划中 | wasm32, wasm64 |
@@ -65,7 +65,7 @@ UVHTTP 完整支持 32 位架构，针对资源受限环境进行了优化，适
 ### 安全
 - 🔒 **安全优先**：全面的缓冲区溢出防护和输入验证
 - 🛡️ **TLS 1.2/1.3 支持**：通过 mbedtls 集成实现加密
-- ✅ **内存安全**：完整测试套件（101 项）在 AddressSanitizer（无泄漏、无 use-after-free、无溢出）和 UndefinedBehaviorSanitizer 下验证通过
+- ✅ **内存安全**：完整测试套件（默认 140 项）在 AddressSanitizer（无泄漏、无 use-after-free、无溢出）和 UndefinedBehaviorSanitizer 下验证通过
 - 🚨 **资源限制**：可配置的连接数、头部大小和请求体大小限制
 
 ### 开发者体验
@@ -325,7 +325,7 @@ uvhttp/
 │   ├── uvhttp.h         # 主头文件
 │   ├── uvhttp_*.h       # 模块头文件
 │   └── uvhttp_features.h # 特性配置
-├── src/                 # 实现（18 个 .c 文件）
+├── src/                 # 实现（22 个 .c 文件）
 │   ├── uvhttp_*.c       # 核心模块
 │   └── uvhttp_websocket.c # WebSocket 实现
 ├── docs/                # 文档
@@ -337,8 +337,8 @@ uvhttp/
 │   ├── 02_routing/      # 路由示例
 │   └── 05_websocket/    # WebSocket 示例
 ├── test/                # 测试套件
-│   ├── unit/            # 单元测试（37 个活跃）
-│   └── integration/     # 集成测试
+│   ├── unit/            # 单元测试（155 个测试文件）
+│   └── fuzz/            # libFuzzer harness（5 个）
 ├── benchmark/           # 性能基准测试
 ├── deps/                # 第三方依赖（子模块）
 │   ├── libuv/           # 异步 I/O
@@ -351,7 +351,7 @@ uvhttp/
 ## 🧪 测试与质量保证
 
 ### 测试覆盖
-- **测试套件**：101 个单元/集成测试，全部通过
+- **测试套件**：默认构建 140 个 CTest 目标（全特性 150），全部通过
 - **内存安全**：完整套件在 AddressSanitizer（无泄漏、无 use-after-free、无缓冲区溢出）和 UndefinedBehaviorSanitizer（无未定义行为）下验证通过
 - **CI/CD**：多平台自动化测试；每夜 ASan + UBSan 作业
 - **代码质量**：零编译警告，严格 lint（`-Werror`）
