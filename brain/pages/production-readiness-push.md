@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-18T19:19:18"
+updated: "2026-12-18T20:11:00"
 ---
 
 <!-- compiled_truth -->
@@ -332,4 +332,10 @@ updated: "2026-12-18T19:19:18"
   kind: evidence
   summary: "keep-alive 竞态：上一响应未完成时下一请求已到，on_message_begin 暂停解析但旧代码置 keepalive=0 并丢弃字节，快速客户端随机断连。现 on_read 保存 error_pos 之后字节并停止读，写完成后 idle 重启解析；只恢复一个待处理请求，遇第三个请求则以 keepalive=0 关闭。KeepAlive 默认/TYPE=2 各 100/100，Pipelined 100/100，默认 140/140、TYPE=2 140/140、ASan 150/150。"
   source: "2026-12-18 keep-alive 下一请求"
+  affects: [production-readiness-push]
+
+- time: 2026-12-18T20:11:00
+  kind: reversal
+  summary: "上一 keep-alive 记录的「只恢复一个待处理请求」作废：uv_read_stop 之后完整串行处理是稳定的（默认与 TYPE=2 各 200/200，20 个流水线请求全部应答）。此前的偶发失败来自 stress 客户端把 EINTR 当致命错误，测试已改为重试；不是服务器丢字节。"
+  source: "2026-12-18 流水线复测"
   affects: [production-readiness-push]
