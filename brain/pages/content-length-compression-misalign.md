@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [bug, compression, response, content-length]
 created: "2026-10-06T01:19:19"
-updated: "2026-10-06T02:39:07"
+updated: "2026-12-19T00:47:57"
 ---
 
 <!-- compiled_truth -->
@@ -78,4 +78,10 @@ COMPRESSION=OFF 时 unused-function，build-matrix minimal/no-compression
   kind: decision
   summary: "手动 Content-Length + 压缩导致客户端分帧错位（数据损坏级），已在 #464 修复"
   source: "#464 修复"
+  affects: [content-length-compression-misalign]
+
+- time: 2026-12-19T00:47:57
+  kind: decision
+  summary: "推广到所有响应：有 body 时调用方 CL 一律纠正为真实长度（14f90b5），不再只在压缩路径同步；无 body（sendfile/HEAD）保持调用方值"
+  source: 14f90b5
   affects: [content-length-compression-misalign]
