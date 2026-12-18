@@ -384,13 +384,15 @@ TEST_F(ResponseBoostTest, BuildData_Valid_ProducesHTTPResponse) {
     uvhttp_free(data);
 }
 
-TEST_F(ResponseBoostTest, BuildData_NoBody_IncludesContentLengthZero) {
+TEST_F(ResponseBoostTest, BuildData_204_OmitsContentLength) {
+    /* RFC 9110 §8.6: Content-Length is forbidden on a 204 response. */
     resp->status_code = 204;
     char* data = nullptr;
     size_t len = 0;
     EXPECT_EQ(uvhttp_response_build_data(resp, &data, &len), UVHTTP_OK);
     ASSERT_NE(data, nullptr);
-    EXPECT_NE(strstr(data, "Content-Length: 0"), nullptr);
+    EXPECT_NE(strstr(data, "HTTP/1.1 204 No Content"), nullptr);
+    EXPECT_EQ(strstr(data, "Content-Length"), nullptr);
     uvhttp_free(data);
 }
 

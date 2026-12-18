@@ -126,6 +126,21 @@ static uvhttp_error_t uvhttp_compress_gzip(const char* input, size_t input_len,
 /* Function declaration */
 static void uvhttp_free_write_data(uv_write_t* req, int status);
 
+/* RFC 9110 §6.4.1: 1xx, 204, 205 and 304 responses never carry content. A
+ * body on any of them desynchronises the next response on a keep-alive
+ * connection (the peer skips the body by status, so the bytes are read as the
+ * start of the next message). */
+static int status_forbids_body(int status_code) {
+    return (status_code >= 100 && status_code < 200) ||
+           status_code == 204 || status_code == 205 || status_code == 304;
+}
+
+/* Content-Length is forbidden outright on 1xx and 204 (RFC 9110 §8.6); 304
+ * may legally carry one describing the selected representation. */
+static int status_forbids_content_length(int status_code) {
+    return (status_code >= 100 && status_code < 200) || status_code == 204;
+}
+
 static const char* get_status_text(int status_code) {
     switch (status_code) {
     case UVHTTP_STATUS_CONTINUE:
@@ -140,6 +155,8 @@ static const char* get_status_text(int status_code) {
         return "Accepted";
     case UVHTTP_STATUS_NO_CONTENT:
         return "No Content";
+    case 205: /* Reset Content - no UVHTTP constant */
+        return "Reset Content";
     case 206: /* Partial Content - static byte ranges */
         return "Partial Content";
     case 302: /* Found - examples/redirect handlers */
@@ -272,6 +289,9 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
     int has_content_type = 0;
     int has_content_length = 0;
     int has_connection = 0;
+    int body_forbidden = status_forbids_body(response->status_code);
+    int content_length_forbidden =
+        status_forbids_content_length(response->status_code);
 
     // traverseexistingheaders
     for (size_t i = 0; i < response->header_count; i++) {
@@ -291,6 +311,12 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
             UVHTTP_LOG_ERROR("Invalid header detected: name '%s' or its value "
                              "contains control characters\n",
                              header->name);
+            continue;
+        }
+
+        /* 1xx/204 must not carry Content-Length even if the caller set one. */
+        if (content_length_forbidden &&
+            strcasecmp(header->name, "Content-Length") == 0) {
             continue;
         }
 
@@ -321,15 +347,21 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
     }
 
     // HTTP/1.1 requirement: must have Content-Length or use chunked encoding
-    // here we always add Content-Length to ensure protocol compliance
+    // here we always add Content-Length to ensure protocol compliance.
+    // 1xx/204/304 never carry one (RFC 9110 §8.6); 205 must advertise an
+    // empty body since it suppresses content as well.
     if (!has_content_length) {
-        UVHTTP_APPEND_STR("Content-Length: ");
-        if (response->body && response->body_length > 0) {
-            UVHTTP_APPEND_UINT(response->body_length);
-        } else {
-            UVHTTP_APPEND_STR("0");
+        if (response->status_code == 205) {
+            UVHTTP_APPEND_STR("Content-Length: 0\r\n");
+        } else if (!body_forbidden) {
+            UVHTTP_APPEND_STR("Content-Length: ");
+            if (response->body && response->body_length > 0) {
+                UVHTTP_APPEND_UINT(response->body_length);
+            } else {
+                UVHTTP_APPEND_STR("0");
+            }
+            UVHTTP_APPEND_STR("\r\n");
         }
-        UVHTTP_APPEND_STR("\r\n");
     }
 
     // HTTP/1.1 optimization: set Connection header based on keep-alive
@@ -767,6 +799,7 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
 #if UVHTTP_FEATURE_COMPRESSION
     /* Zero-overhead check: the compiler removes this branch entirely */
     if (response->compress && response->body &&
+        !status_forbids_body(response->status_code) &&
         response->body_length >= (size_t)response->compress_threshold) {
 
         /* Check the gzip LRU cache first: identical body content is compressed
@@ -884,8 +917,10 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
     *out_headers_len = headers_length;
     /* RFC 7231 §4.3.2: a HEAD response carries the same headers (including
      * Content-Length) as the GET would, but no body bytes. Suppress here so
-     * both the copy and the zero-copy send paths share the rule. */
-    if (response->head_request) {
+     * both the copy and the zero-copy send paths share the rule. The same
+     * applies to 1xx/204/205/304, which never carry content. */
+    if (response->head_request ||
+        status_forbids_body(response->status_code)) {
         body_to_send = NULL;
         body_length = 0;
     }

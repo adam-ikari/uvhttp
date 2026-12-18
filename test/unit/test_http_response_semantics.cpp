@@ -57,6 +57,31 @@ int AtomicHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
                           strlen(kAtomicBody));
 }
 
+/* Statuses that never carry content (RFC 9110 §6.4.1). A body set by the
+ * handler must not reach the wire, or the next keep-alive response is read
+ * as part of this one's body. */
+int NoContentHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
+    (void)req;
+    uvhttp_response_set_status(resp, 204);
+    uvhttp_response_set_body(resp, kBody, strlen(kBody));
+    return uvhttp_response_send(resp);
+}
+
+int NotModifiedHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
+    (void)req;
+    uvhttp_response_set_status(resp, 304);
+    uvhttp_response_set_body(resp, kBody, strlen(kBody));
+    return uvhttp_response_send(resp);
+}
+
+/* 205 also suppresses content but must still advertise a zero length. */
+int ResetContentHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
+    (void)req;
+    uvhttp_response_set_status(resp, 205);
+    uvhttp_response_set_body(resp, kBody, strlen(kBody));
+    return uvhttp_response_send(resp);
+}
+
 int ConnectTo(int port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {
@@ -214,6 +239,39 @@ bool Exchange(uv_loop_t* loop, int port, const std::string& request,
     return true;
 }
 
+/* Send one request (or a pipelined pair) and collect every byte the server
+ * writes until it goes quiet. No Content-Length parsing: the point is to see
+ * exactly what follows the first header block. */
+std::string CollectRaw(uv_loop_t* loop, int port, const std::string& request) {
+    int fd = ConnectTo(port);
+    if (fd < 0) {
+        return "";
+    }
+    if (send(fd, request.data(), request.size(), 0) !=
+        (ssize_t)request.size()) {
+        close(fd);
+        return "";
+    }
+    std::string raw;
+    char buf[4096];
+    for (int i = 0; i < 100; ++i) {
+        Pump(loop, 5);
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        if (poll(&pfd, 1, 10) <= 0) {
+            continue;
+        }
+        ssize_t n = recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) {
+            break;
+        }
+        raw.append(buf, (size_t)n);
+    }
+    close(fd);
+    return raw;
+}
+
 }  // namespace
 
 class HttpResponseSemanticsTest : public ::testing::Test {
@@ -229,6 +287,12 @@ class HttpResponseSemanticsTest : public ::testing::Test {
         ASSERT_EQ(uvhttp_router_add_route(router, "/atomic", AtomicHandler),
                   UVHTTP_OK);
         ASSERT_EQ(uvhttp_router_add_route(router, "/multi", MultiHeaderHandler),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/n204", NoContentHandler),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/n304", NotModifiedHandler),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/n205", ResetContentHandler),
                   UVHTTP_OK);
         uvhttp_server_take_router(server_, router);
         ASSERT_EQ(uvhttp_server_listen(server_, "127.0.0.1", 0), UVHTTP_OK);
@@ -374,4 +438,60 @@ TEST_F(HttpResponseSemanticsTest, Http10KeepAliveSubstringStaysClosed) {
                          "Connection: keep-alive-x\r\n\r\n",
                          /*expect_body=*/true, &resp));
     EXPECT_TRUE(resp.closed) << resp.headers;
+}
+
+/* 204 and 304 never carry content. If the handler sets a body anyway it must
+ * be dropped, along with the auto-generated Content-Length, or a pipelined
+ * next response is swallowed as body bytes. The second status line appearing
+ * immediately after the first header block is the observable proof. */
+TEST_F(HttpResponseSemanticsTest, NoContentSendsNoBodyOrContentLength) {
+    const std::string two =
+        "GET /n204 HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        "GET /echo HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    std::string raw = CollectRaw(loop_, port_, two);
+    ASSERT_NE(raw.find("HTTP/1.1 204 No Content\r\n"), std::string::npos)
+        << raw;
+    size_t hdr_end = raw.find("\r\n\r\n");
+    ASSERT_NE(hdr_end, std::string::npos) << raw;
+    EXPECT_EQ(raw.substr(0, hdr_end).find("Content-Length"), std::string::npos)
+        << raw;
+    EXPECT_EQ(raw.compare(hdr_end + 4, strlen("HTTP/1.1 200 OK"),
+                          "HTTP/1.1 200 OK"),
+              0)
+        << raw;
+}
+
+TEST_F(HttpResponseSemanticsTest, NotModifiedSendsNoBody) {
+    const std::string two =
+        "GET /n304 HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        "GET /echo HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    std::string raw = CollectRaw(loop_, port_, two);
+    ASSERT_NE(raw.find("HTTP/1.1 304 Not Modified\r\n"), std::string::npos)
+        << raw;
+    size_t hdr_end = raw.find("\r\n\r\n");
+    ASSERT_NE(hdr_end, std::string::npos) << raw;
+    EXPECT_EQ(raw.compare(hdr_end + 4, strlen("HTTP/1.1 200 OK"),
+                          "HTTP/1.1 200 OK"),
+              0)
+        << raw;
+}
+
+/* 205 is the odd one out: content is suppressed but RFC 9110 §15.3.6 requires
+ * the response to advertise an empty body, so Content-Length: 0 stays. */
+TEST_F(HttpResponseSemanticsTest, ResetContentSendsZeroLengthNoBody) {
+    const std::string two =
+        "GET /n205 HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        "GET /echo HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    std::string raw = CollectRaw(loop_, port_, two);
+    ASSERT_NE(raw.find("HTTP/1.1 205 Reset Content\r\n"), std::string::npos)
+        << raw;
+    size_t hdr_end = raw.find("\r\n\r\n");
+    ASSERT_NE(hdr_end, std::string::npos) << raw;
+    EXPECT_NE(raw.substr(0, hdr_end).find("Content-Length: 0"),
+              std::string::npos)
+        << raw;
+    EXPECT_EQ(raw.compare(hdr_end + 4, strlen("HTTP/1.1 200 OK"),
+                          "HTTP/1.1 200 OK"),
+              0)
+        << raw;
 }

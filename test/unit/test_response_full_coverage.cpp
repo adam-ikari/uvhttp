@@ -281,8 +281,9 @@ TEST(UvhttpResponseTest, ResponseBuildDataNoBody) {
     EXPECT_NE(data, nullptr);
     EXPECT_GT(length, 0);
     
-    /* 验证响应数据包含 Content-Length: 0 */
-    EXPECT_NE(strstr(data, "Content-Length: 0"), nullptr);
+    /* 验证 204 不带 Content-Length（RFC 9110 §8.6 禁止） */
+    EXPECT_EQ(strstr(data, "Content-Length"), nullptr);
+    EXPECT_NE(strstr(data, "HTTP/1.1 204 No Content"), nullptr);
     
     /* 释放数据 */
     uvhttp_free(data);
