@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T14:29:40.466Z._
+_Auto-generated. Last updated 2026-12-18T15:01:23.140Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -62,6 +62,7 @@ _Auto-generated. Last updated 2026-12-18T14:29:40.466Z._
 - [tls-cert-tests-silent-skip](pages/tls-cert-tests-silent-skip.md) — category: project | tags: [test, tls, ci, false-positive] | # 证书信息测试静默跳过：if(parse==0) 改为显式断言
 - [tls-session-cache](pages/tls-session-cache.md) — category: decision | tags: [tls, performance, session-cache] | ## 决策（v2.7.0，commit aecb053，P0）
 - [tls-sni-out-of-tree-segv](pages/tls-sni-out-of-tree-segv.md) — category: project | tags: [test, tls, portability, asan] | # test_tls_sni：相对证书路径 + 未初始化 TearDown 导致 SEGV
+- [tls-wire-e2e-test](pages/tls-wire-e2e-test.md) — category: decision | tags: [tls, test, e2e, curl] | # 真实 TLS 握手与 HTTPS 请求的线级测试
 - [tsan-not-a-gate-races-in-tests](pages/tsan-not-a-gate-races-in-tests.md) — category: project | tags: [test, tsan, threading, ci] | # TSAN 从不进 CI：本地跑出的竞态都在测试脚手架
 - [v300-mechanism-audit](pages/v300-mechanism-audit.md) — category: decision | tags: [audit, cmake, packaging, api, docs] | # v3.0.0 后机制有效性审计
 - [version-310-decision](pages/version-310-decision.md) — category: decision | tags: [version, semver, release, decision] | # 版本决策（2026-11-26）— 3.1.1
