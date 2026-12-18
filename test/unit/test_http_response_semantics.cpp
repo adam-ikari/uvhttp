@@ -17,6 +17,7 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
+#include <errno.h>
 #include <poll.h>
 #include <stdio.h>
 #include <string.h>
@@ -702,8 +703,37 @@ TEST_F(HttpResponseSemanticsTest, ConnectionLimitSends503AndRecovers) {
     int fd2 = ConnectTo(port_);
     ASSERT_GE(fd2, 0);
     std::string second = exchange(fd2, req, 50);
-    EXPECT_NE(second.find("HTTP/1.1 503"), std::string::npos) << second;
+    /* Complete rejection, not just the status line. */
+    EXPECT_NE(second.find("HTTP/1.1 503 Service Unavailable"),
+              std::string::npos)
+        << second;
+    EXPECT_NE(second.find("Content-Length: 19"), std::string::npos) << second;
+    EXPECT_NE(second.find("Connection: close"), std::string::npos) << second;
+    EXPECT_NE(second.find("\r\n\r\nService Unavailable"), std::string::npos)
+        << second;
     EXPECT_EQ(second.find("HTTP/1.1 200"), std::string::npos) << second;
+
+    /* The connection must end (not hang). It ends with RST rather than FIN
+     * because the server never reads the request bytes sitting in its receive
+     * queue; the full 503 above has already been delivered at that point. */
+    bool rejected_ended = false;
+    char buf[256];
+    for (int i = 0; i < 100 && !rejected_ended; ++i) {
+        Pump(loop_, 5);
+        struct pollfd pfd;
+        pfd.fd = fd2;
+        pfd.events = POLLIN;
+        if (poll(&pfd, 1, 10) <= 0) {
+            continue;
+        }
+        ssize_t n = recv(fd2, buf, sizeof(buf), 0);
+        if (n == 0 || (n < 0 && errno == ECONNRESET)) {
+            rejected_ended = true;
+        } else if (n < 0) {
+            break;
+        }
+    }
+    EXPECT_TRUE(rejected_ended) << "503 后连接应结束";
 
     close(fd1);
     close(fd2);
