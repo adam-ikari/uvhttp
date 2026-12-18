@@ -231,3 +231,15 @@ TEST_F(UvhttpServerApiTest, ServerFreeNullIsNoOp) {
     EXPECT_EQ(uvhttp_server_free(NULL), UVHTTP_OK);
 }
 
+/* The event loop belongs to the caller: server_free must leave it open and
+ * closable by its owner (the second constructor was removed for this). */
+TEST_F(UvhttpServerApiTest, ServerFreeLeavesCallerLoopOpen) {
+    ASSERT_EQ(create_server(), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_server_free(server), UVHTTP_OK);
+    server = nullptr;
+
+    EXPECT_EQ(uv_loop_close(loop), 0);
+    uvhttp_free(loop);
+    loop = nullptr;
+}
+
