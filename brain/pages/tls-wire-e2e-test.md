@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, test, e2e, curl]
 created: "2026-12-18T23:01:23"
-updated: "2026-12-18T23:23:08"
+updated: "2026-12-19T02:48:48"
 ---
 
 <!-- compiled_truth -->
@@ -95,4 +95,10 @@ TLS 会话复用、握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖
   kind: evidence
   summary: "handler 在真实 mTLS 握手里读对端 subject；get_peer_cert 变异后用例红"
   source: e637ac4
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-19T02:48:48
+  kind: evidence
+  summary: "HTTPS keep-alive 复用钉住：两次请求 num_connects 为 1、0；强制 TLS 响应 keepalive=0 后用例红（a1eda4b）"
+  source: a1eda4b
   affects: [tls-wire-e2e-test]
