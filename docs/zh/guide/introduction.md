@@ -243,10 +243,10 @@ MIT 许可证，详见 [LICENSE](https://github.com/adam-ikari/uvhttp/blob/main/
 
 | 平台 | 版本 | 状态 |
 |----------|---------|--------|
-| Linux x86_64 | 3.0.0 | ✅ 稳定 |
-| Linux i386 | 3.0.0 | ✅ 稳定 |
-| macOS x86_64 | — | 已规划 |
-| macOS ARM64 | — | 已规划 |
+| Linux x86_64 | 3.2.0 | ✅ 稳定 |
+| Linux i386 | 3.2.0 | ✅ 稳定 |
+| macOS x86_64 | 3.2.0 | ✅ CI 构建通过（非阻塞） |
+| macOS ARM64 | 3.2.0 | ✅ CI 构建通过（非阻塞） |
 | Windows x86_64 | — | 已规划 |
 
 ### 编译器支持
