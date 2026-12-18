@@ -1403,3 +1403,25 @@ TEST_F(E2EAutomatedTest, MutualTlsPeerCertSubjectVisible) {
     EXPECT_NE(out.find("Test Client"), std::string::npos) << out;
 }
 #endif
+
+#if UVHTTP_FEATURE_TLS
+/* HTTPS keep-alive: the second request must reuse the TLS connection
+ * (num_connects 0), not open a new one. This is the regression pin for the
+ * historical "second request on a TLS connection never parsed" bug. */
+TEST_F(E2EAutomatedTest, HttpsKeepAliveReusesConnection) {
+    server_->add_route_method("/ka", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls();
+    ASSERT_EQ(uvhttp_server_is_tls_enabled(server_->server()), 1);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string url =
+        "https://127.0.0.1:" + std::to_string(port) + "/ka";
+    std::string out = run_capture(
+        "curl -sk --connect-timeout 2 --max-time 5 -o /dev/null -o /dev/null "
+        "-w '%{http_code} %{num_connects}\\n' '" +
+        url + "' '" + url + "' 2>/dev/null");
+    EXPECT_EQ(out, "200 1\n200 0\n") << out;
+}
+#endif
