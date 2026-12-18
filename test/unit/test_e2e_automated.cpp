@@ -35,6 +35,7 @@
 
 #include <atomic>
 #include <fcntl.h>
+#include <functional>
 #include <gtest/gtest.h>
 #include <sstream>
 #include <stdio.h>
@@ -396,6 +397,28 @@ class E2ETestServer {
     std::string url(const std::string& path = "/") const {
         return std::string(tls_ ? "https" : "http") + "://127.0.0.1:" +
                std::to_string(port_) + path;
+    }
+
+    /* Run fn with the loop thread stopped: server and static-cache fields are
+     * not thread-safe, and the loop thread reads them concurrently otherwise.
+     * Keep fn to quick field operations - the server does not serve during it. */
+    void on_loop(const std::function<void()>& fn) {
+        bool was_running = loop_thread_running_.load();
+        if (loop_thread_.joinable()) {
+            loop_thread_running_ = false;
+            loop_thread_.join();
+        }
+        fn();
+        if (was_running) {
+            loop_thread_running_ = true;
+            loop_thread_ = std::thread([this]() {
+                while (loop_thread_running_) {
+                    uv_run(loop_, UV_RUN_NOWAIT);
+                    usleep(1000);
+                }
+                uv_run(loop_, UV_RUN_NOWAIT);
+            });
+        }
     }
 
 #if UVHTTP_FEATURE_TLS
@@ -780,8 +803,10 @@ TEST_F(E2EAutomatedTest, StaticFileCustomHeadersOverHttp) {
         EXPECT_NE(raw.find("static body"), std::string::npos) << raw;
     }
 
-    g_static_ctx_for_http_test = nullptr;
-    uvhttp_static_free(static_ctx);
+    server_->on_loop([&] {
+        g_static_ctx_for_http_test = nullptr;
+        uvhttp_static_free(static_ctx);
+    });
     unlink(filepath.c_str());
     rmdir(dir);
 }
@@ -852,12 +877,14 @@ TEST_F(E2EAutomatedTest, StaticConditionalRequestReturns304OverHttp) {
      * conditional request takes the disk read branch. */
     EXPECT_NE(curl_headers_and_body(server_->url("/small.txt")).find("200 OK"),
               std::string::npos);
-    uvhttp_static_clear_cache(static_ctx);
+    server_->on_loop([&] { uvhttp_static_clear_cache(static_ctx); });
     expect304(curl_with_header(server_->url("/small.txt"), "If-None-Match: *"),
               "cold-cache path");
 
-    g_static_ctx_for_http_test = nullptr;
-    uvhttp_static_free(static_ctx);
+    server_->on_loop([&] {
+        g_static_ctx_for_http_test = nullptr;
+        uvhttp_static_free(static_ctx);
+    });
     unlink(big.c_str());
     unlink(small.c_str());
     rmdir(dir);
@@ -902,24 +929,30 @@ TEST_F(E2EAutomatedTest, StaticSetCacheTtlZeroKeepsEntries) {
               std::string::npos);
     sleep(2);
 
-    ASSERT_EQ(uvhttp_static_set_cache_config(static_ctx, 0, 0, 0), UVHTTP_OK);
-
     int hits_before = -1;
-    uvhttp_static_get_cache_stats(static_ctx, nullptr, nullptr, &hits_before,
-                                  nullptr, nullptr);
+    server_->on_loop([&] {
+        ASSERT_EQ(uvhttp_static_set_cache_config(static_ctx, 0, 0, 0),
+                  UVHTTP_OK);
+        uvhttp_static_get_cache_stats(static_ctx, nullptr, nullptr,
+                                      &hits_before, nullptr, nullptr);
+    });
 
     EXPECT_NE(curl_headers_and_body(server_->url("/keep.txt"))
                   .find("keep me"),
               std::string::npos);
 
     int hits_after = -1;
-    uvhttp_static_get_cache_stats(static_ctx, nullptr, nullptr, &hits_after,
-                                  nullptr, nullptr);
+    server_->on_loop([&] {
+        uvhttp_static_get_cache_stats(static_ctx, nullptr, nullptr,
+                                      &hits_after, nullptr, nullptr);
+    });
     EXPECT_EQ(hits_after, hits_before + 1)
         << "TTL 0 must mean never expire: the aged entry is served from cache";
 
-    g_static_ctx_for_http_test = nullptr;
-    uvhttp_static_free(static_ctx);
+    server_->on_loop([&] {
+        g_static_ctx_for_http_test = nullptr;
+        uvhttp_static_free(static_ctx);
+    });
     unlink(filepath.c_str());
     rmdir(dir);
 }
@@ -980,8 +1013,10 @@ TEST_F(E2EAutomatedTest, StaticFileOverBodyLimitFailsLoudly) {
     EXPECT_EQ(raw.find("200 OK"), std::string::npos) << raw.substr(0, 200);
     EXPECT_NE(raw.find("500"), std::string::npos) << raw.substr(0, 200);
 
-    g_static_ctx_for_http_test = nullptr;
-    uvhttp_static_free(static_ctx);
+    server_->on_loop([&] {
+        g_static_ctx_for_http_test = nullptr;
+        uvhttp_static_free(static_ctx);
+    });
     unlink(filepath.c_str());
     rmdir(dir);
 }
@@ -1024,20 +1059,28 @@ TEST_F(E2EAutomatedTest, StaticMaxFileSizeRuntimeChangeApplies) {
 
     /* Lower the limit below the file size and drop the cache entry so the
      * request has to go through the size check again. */
-    ASSERT_EQ(uvhttp_static_set_max_file_size(static_ctx, 1024), UVHTTP_OK);
-    uvhttp_static_clear_cache(static_ctx);
+    server_->on_loop([&] {
+        ASSERT_EQ(uvhttp_static_set_max_file_size(static_ctx, 1024),
+                  UVHTTP_OK);
+        uvhttp_static_clear_cache(static_ctx);
+    });
 
     std::string raw = curl_headers_and_body(server_->url("/medium.bin"));
     EXPECT_NE(raw.find("413"), std::string::npos) << raw.substr(0, 200);
 
     /* Restoring 0 means the built-in default, which accepts it again. */
-    ASSERT_EQ(uvhttp_static_set_max_file_size(static_ctx, 0), UVHTTP_OK);
-    uvhttp_static_clear_cache(static_ctx);
+    server_->on_loop([&] {
+        ASSERT_EQ(uvhttp_static_set_max_file_size(static_ctx, 0),
+                  UVHTTP_OK);
+        uvhttp_static_clear_cache(static_ctx);
+    });
     raw = curl_headers_and_body(server_->url("/medium.bin"));
     EXPECT_NE(raw.find("200 OK"), std::string::npos) << raw.substr(0, 200);
 
-    g_static_ctx_for_http_test = nullptr;
-    uvhttp_static_free(static_ctx);
+    server_->on_loop([&] {
+        g_static_ctx_for_http_test = nullptr;
+        uvhttp_static_free(static_ctx);
+    });
     unlink(filepath.c_str());
     rmdir(dir);
 }
@@ -1078,8 +1121,10 @@ TEST_F(E2EAutomatedTest, StaticPayloadTooLargeStatusOverHttp) {
     EXPECT_NE(raw.find("413"), std::string::npos) << raw;
     EXPECT_EQ(raw.find("404 Not Found"), std::string::npos) << raw;
 
-    g_static_ctx_for_http_test = nullptr;
-    uvhttp_static_free(static_ctx);
+    server_->on_loop([&] {
+        g_static_ctx_for_http_test = nullptr;
+        uvhttp_static_free(static_ctx);
+    });
     unlink(big.c_str());
     rmdir(dir);
 }
@@ -1136,8 +1181,10 @@ TEST_F(E2EAutomatedTest, StaticRootDirectoryListingOverHttp) {
     curl_body_and_code("GET", server_->url("/missing.txt"), code);
     EXPECT_EQ(code, "404");
 
-    g_static_ctx_for_http_test = nullptr;
-    uvhttp_static_free(static_ctx);
+    server_->on_loop([&] {
+        g_static_ctx_for_http_test = nullptr;
+        uvhttp_static_free(static_ctx);
+    });
     unlink(plain.c_str());
     unlink(odd.c_str());
     rmdir((std::string(dir) + "/sub").c_str());
@@ -1176,8 +1223,10 @@ TEST_F(E2EAutomatedTest, StaticRootServesIndexOverHttp) {
     EXPECT_NE(raw.find("200 OK"), std::string::npos) << raw;
     EXPECT_NE(raw.find("root index body"), std::string::npos) << raw;
 
-    g_static_ctx_for_http_test = nullptr;
-    uvhttp_static_free(static_ctx);
+    server_->on_loop([&] {
+        g_static_ctx_for_http_test = nullptr;
+        uvhttp_static_free(static_ctx);
+    });
     unlink(filepath.c_str());
     rmdir(dir);
 }
