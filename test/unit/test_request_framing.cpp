@@ -1,0 +1,177 @@
+/*
+ * Request framing (RFC 9112 §6): ambiguous Content-Length / Transfer-Encoding
+ * combinations are the classic request-smuggling vectors. A server must
+ * reject them, never pick one interpretation silently. These run against a
+ * real listening server so the decision is observed on the wire.
+ */
+
+#include "uvhttp_error.h"
+#include "uvhttp_request.h"
+#include "uvhttp_response.h"
+#include "uvhttp_response_internal.h"
+#include "uvhttp_router.h"
+#include "uvhttp_server.h"
+
+#include <arpa/inet.h>
+#include <gtest/gtest.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <string.h>
+#include <string>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <uv.h>
+
+namespace {
+
+int EchoHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
+    (void)req;
+    const char* body = "ok";
+    uvhttp_response_set_status(resp, 200);
+    uvhttp_response_set_header(resp, "Content-Type", "text/plain");
+    uvhttp_response_set_body(resp, body, strlen(body));
+    return uvhttp_response_send(resp);
+}
+
+void Pump(uv_loop_t* loop, int ms) {
+    uv_timer_t timer;
+    uv_timer_init(loop, &timer);
+    timer.data = loop;
+    uv_timer_start(
+        &timer, [](uv_timer_t* t) { uv_stop((uv_loop_t*)t->data); }, ms, 0);
+    uv_run(loop, UV_RUN_DEFAULT);
+    uv_close((uv_handle_t*)&timer, NULL);
+    uv_run(loop, UV_RUN_NOWAIT);
+}
+
+int ConnectTo(int port) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+/* Send the raw bytes and collect everything the server writes until it goes
+ * quiet or closes. */
+std::string Exchange(uv_loop_t* loop, int port, const std::string& request) {
+    int fd = ConnectTo(port);
+    if (fd < 0) {
+        return "";
+    }
+    if (send(fd, request.data(), request.size(), 0) !=
+        (ssize_t)request.size()) {
+        close(fd);
+        return "";
+    }
+    std::string raw;
+    char buf[4096];
+    for (int i = 0; i < 100; ++i) {
+        Pump(loop, 5);
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        if (poll(&pfd, 1, 10) <= 0) {
+            continue;
+        }
+        ssize_t n = recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) {
+            break;
+        }
+        raw.append(buf, (size_t)n);
+    }
+    close(fd);
+    return raw;
+}
+
+}  // namespace
+
+class RequestFramingTest : public ::testing::Test {
+   protected:
+    void SetUp() override {
+        loop_ = uv_loop_new();
+        ASSERT_NE(loop_, nullptr);
+        ASSERT_EQ(uvhttp_server_new(loop_, &server_), UVHTTP_OK);
+        uvhttp_router_t* router = nullptr;
+        ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/echo", EchoHandler),
+                  UVHTTP_OK);
+        uvhttp_server_take_router(server_, router);
+        ASSERT_EQ(uvhttp_server_listen(server_, "127.0.0.1", 0), UVHTTP_OK);
+        struct sockaddr_in addr;
+        int len = sizeof(addr);
+        memset(&addr, 0, sizeof(addr));
+        ASSERT_EQ(uv_tcp_getsockname(&server_->tcp_handle,
+                                     (struct sockaddr*)&addr, &len),
+                  0);
+        port_ = ntohs(addr.sin_port);
+    }
+    void TearDown() override {
+        if (server_) {
+            uvhttp_server_free(server_);
+            server_ = nullptr;
+        }
+        uv_run(loop_, UV_RUN_NOWAIT);
+        uv_loop_close(loop_);
+        uvhttp_free(loop_);
+    }
+    uv_loop_t* loop_ = nullptr;
+    uvhttp_server_t* server_ = nullptr;
+    int port_ = 0;
+};
+
+/* Each of these is a request whose framing two HTTP implementations could
+ * disagree on. The server must answer 400 and close, never 200. */
+TEST_F(RequestFramingTest, AmbiguousFramingIsRejected) {
+    const std::string follow = "GET /echo HTTP/1.1\r\nHost: x\r\n\r\n";
+    const std::string cases[] = {
+        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5, 5\r\n\r\nhello",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: +5\r\n\r\nhello",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 0x5\r\n\r\nhello",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\nhello",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: identity\r\n\r\nhello",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked, "
+        "chunked\r\n\r\n0\r\n\r\n",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n"
+        "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n"
+        "Content-Length: 0\r\n\r\n0\r\n\r\n",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n"
+        "Transfer-Encoding: gzip\r\n\r\n",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
+        "Content-Length: 5\r\n\r\nhello",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nX-A: v\r\n folded\r\n\r\n",
+    };
+    for (const std::string& req : cases) {
+        std::string raw = Exchange(loop_, port_, req + follow);
+        EXPECT_NE(raw.find("HTTP/1.1 400 Bad Request"), std::string::npos)
+            << req << " -> " << raw;
+        EXPECT_NE(raw.find("Connection: close"), std::string::npos) << raw;
+        EXPECT_EQ(raw.find("HTTP/1.1 200"), std::string::npos)
+            << "ambiguous framing was accepted: " << req << " -> " << raw;
+    }
+}
+
+/* Positive control: a well-formed chunked body is accepted and the next
+ * pipelined request is still framed correctly. Without this the rejection
+ * test above could pass by rejecting everything. */
+TEST_F(RequestFramingTest, ValidChunkedBodyIsAccepted) {
+    std::string raw = Exchange(
+        loop_, port_,
+        "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "5\r\nhello\r\n0\r\n\r\n"
+        "GET /echo HTTP/1.1\r\nHost: x\r\n\r\n");
+    EXPECT_EQ(raw.find("HTTP/1.1 200 OK"), 0u) << raw;
+    size_t second = raw.find("HTTP/1.1 200 OK", 1);
+    EXPECT_NE(second, std::string::npos) << raw;
+    EXPECT_EQ(raw.find("HTTP/1.1 400"), std::string::npos) << raw;
+}
