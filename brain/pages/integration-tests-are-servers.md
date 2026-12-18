@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [test, integration, assert, ci, cleanup]
 created: "2026-09-30T16:31:48"
-updated: "2026-12-18T21:31:35"
+updated: "2026-12-19T00:01:58"
 ---
 
 <!-- compiled_truth -->
@@ -81,4 +81,10 @@ Release 定义 `NDEBUG`，断言全部展开为 no-op（`nm ... | grep -c __asse
   kind: evidence
   summary: "compiled truth 与已执行的处置对齐：test/integration 已删除，15 个 server 在 manual/，4 个 assert 文件已删"
   source: 61dbd69
+  affects: [integration-tests-are-servers]
+
+- time: 2026-12-19T00:01:58
+  kind: evidence
+  summary: "manual TLS 工具按 README 从仓库根目录运行时找不到 test/certs：改为根目录优先、build/ 兜底（efed5d9）"
+  source: efed5d9
   affects: [integration-tests-are-servers]
