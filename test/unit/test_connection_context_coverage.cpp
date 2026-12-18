@@ -931,12 +931,14 @@ TEST(ConnectionContextCoverage, ContextFullTlsWorkflow) {
     EXPECT_NE(ctx->tls_entropy, nullptr);
     EXPECT_NE(ctx->tls_drbg, nullptr);
 
+#if UVHTTP_FEATURE_WEBSOCKET
     /* Initialize WebSocket */
     err = uvhttp_context_init_websocket(ctx);
     EXPECT_EQ(err, UVHTTP_OK);
     EXPECT_EQ(ctx->ws_drbg_initialized, 1);
     EXPECT_NE(ctx->ws_entropy, nullptr);
     EXPECT_NE(ctx->ws_drbg, nullptr);
+#endif
 
     /* Initialize config */
     err = uvhttp_context_init_config(ctx);
@@ -946,8 +948,10 @@ TEST(ConnectionContextCoverage, ContextFullTlsWorkflow) {
     /* All idempotent */
     err = uvhttp_context_init_tls(ctx);
     EXPECT_EQ(err, UVHTTP_OK);
+#if UVHTTP_FEATURE_WEBSOCKET
     err = uvhttp_context_init_websocket(ctx);
     EXPECT_EQ(err, UVHTTP_OK);
+#endif
     err = uvhttp_context_init_config(ctx);
     EXPECT_EQ(err, UVHTTP_OK);
 
@@ -955,10 +959,12 @@ TEST(ConnectionContextCoverage, ContextFullTlsWorkflow) {
     uvhttp_context_cleanup_config(ctx);
     EXPECT_EQ(ctx->current_config, nullptr);
 
+#if UVHTTP_FEATURE_WEBSOCKET
     uvhttp_context_cleanup_websocket(ctx);
     EXPECT_EQ(ctx->ws_drbg_initialized, 0);
     EXPECT_EQ(ctx->ws_entropy, nullptr);
     EXPECT_EQ(ctx->ws_drbg, nullptr);
+#endif
 
     uvhttp_context_cleanup_tls(ctx);
     EXPECT_EQ(ctx->tls_initialized, 0);
@@ -1023,6 +1029,7 @@ TEST(ConnectionContextCoverage, ContextTlsPartialCleanup_DrbgOnly) {
 }
 
 /* Context: WebSocket partial cleanup - entropy freed, drbg NULL */
+#if UVHTTP_FEATURE_WEBSOCKET
 TEST(ConnectionContextCoverage, ContextWsPartialCleanup_EntropyOnly) {
     uv_loop_t loop;
     ASSERT_EQ(uv_loop_init(&loop), 0);
@@ -1047,8 +1054,10 @@ TEST(ConnectionContextCoverage, ContextWsPartialCleanup_EntropyOnly) {
     uvhttp_context_destroy(ctx);
     uv_loop_close(&loop);
 }
+#endif /* UVHTTP_FEATURE_WEBSOCKET */
 
 /* Context: WebSocket partial cleanup - drbg freed, entropy NULL */
+#if UVHTTP_FEATURE_WEBSOCKET
 TEST(ConnectionContextCoverage, ContextWsPartialCleanup_DrbgOnly) {
     uv_loop_t loop;
     ASSERT_EQ(uv_loop_init(&loop), 0);
@@ -1073,6 +1082,7 @@ TEST(ConnectionContextCoverage, ContextWsPartialCleanup_DrbgOnly) {
     uvhttp_context_destroy(ctx);
     uv_loop_close(&loop);
 }
+#endif /* UVHTTP_FEATURE_WEBSOCKET */
 
 #endif /* UVHTTP_FEATURE_TLS */
 

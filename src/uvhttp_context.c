@@ -190,8 +190,10 @@ void uvhttp_context_cleanup_tls(uvhttp_context_t* context) {
 }
 #endif
 
-/* Initialize WebSocket module state */
-#if UVHTTP_FEATURE_TLS
+/* Initialize WebSocket module state. WebSocket needs mbedtls, so it is only
+ * compiled when both features are on - but the guard is the WebSocket flag:
+ * a TLS-only build must not allocate WebSocket DRBG state. */
+#if UVHTTP_FEATURE_WEBSOCKET && UVHTTP_FEATURE_TLS
 uvhttp_error_t uvhttp_context_init_websocket(uvhttp_context_t* context) {
     if (!context) {
         return UVHTTP_ERROR_INVALID_PARAM;
