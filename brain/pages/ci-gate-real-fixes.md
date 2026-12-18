@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [ci, gate, format, clang-format, cppcheck, dead-code, trend]
 created: "2026-10-01T06:57:34"
-updated: "2026-10-01T06:57:34"
+updated: "2026-12-19T04:37:18"
 ---
 
 <!-- compiled_truth -->
@@ -64,4 +64,10 @@ v2.9.0 pre-release 首次真正触发 trend job 即失败：`git push origin HEA
   kind: decision
   summary: "三个真实门禁缺口已修：format-check base 引用空转（原门禁完全不工作）、clang-format 版本漂移（v14 判0/v18判424，改为钉 18.1.8）、trend 直推 main 被 GH013 拒（改推分支+PR）；另删死代码 chunked_transfer_context_t"
   source: "确保生产级质量（2026-10-01）"
+  affects: [ci-gate-real-fixes]
+
+- time: 2026-12-19T04:37:18
+  kind: evidence
+  summary: "2026-12-19: 未改动的 src/uvhttp_router.c 在 clang-format 14 与 18 下都报违规（NDK 18.0.3 同样），仓库存在全树格式漂移；release_checklist 的 changed-files 检查因此对任何 C 改动都会红。无可用基线版本，未动代码格式（7b683fe）"
+  source: 7b683fe
   affects: [ci-gate-real-fixes]
