@@ -96,12 +96,11 @@ TEST_F(ResponseBoostExtraTest, BuildData_StatusCode101_SwitchingProtocols) {
         << output.substr(0, 80);
 }
 
-TEST_F(ResponseBoostExtraTest, BuildData_StatusCode202_ReturnsUnknown) {
-    // 202 (Accepted) is in valid range but not in the switch
+TEST_F(ResponseBoostExtraTest, BuildData_StatusCode202_ReturnsAccepted) {
     resp->status_code = 202;
     std::string output = build_and_get();
-    EXPECT_NE(output.find("HTTP/1.1 202 Unknown\r\n"), std::string::npos)
-        << "Expected 'Unknown' status text for code 202, got: "
+    EXPECT_NE(output.find("HTTP/1.1 202 Accepted\r\n"), std::string::npos)
+        << "Expected 'Accepted' status text for code 202, got: "
         << output.substr(0, 80);
 }
 

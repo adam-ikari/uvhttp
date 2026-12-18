@@ -136,8 +136,14 @@ static const char* get_status_text(int status_code) {
         return "OK";
     case UVHTTP_STATUS_CREATED:
         return "Created";
+    case UVHTTP_STATUS_ACCEPTED:
+        return "Accepted";
     case UVHTTP_STATUS_NO_CONTENT:
         return "No Content";
+    case 206: /* Partial Content - static byte ranges */
+        return "Partial Content";
+    case 302: /* Found - examples/redirect handlers */
+        return "Found";
     case 304: /* No UVHTTP_STATUS_NOT_MODIFIED constant; static conditional
                   responses use the literal code. */
         return "Not Modified";
@@ -151,6 +157,18 @@ static const char* get_status_text(int status_code) {
         return "Not Found";
     case UVHTTP_STATUS_METHOD_NOT_ALLOWED:
         return "Method Not Allowed";
+    case 409: /* Conflict */
+        return "Conflict";
+    case UVHTTP_STATUS_REQUEST_ENTITY_TOO_LARGE:
+        return "Payload Too Large";
+    case 414: /* URI Too Long - static path length */
+        return "URI Too Long";
+    case 415: /* Unsupported Media Type */
+        return "Unsupported Media Type";
+    case 416: /* Range Not Satisfiable - static byte ranges */
+        return "Range Not Satisfiable";
+    case 429: /* Too Many Requests - application filters */
+        return "Too Many Requests";
     case UVHTTP_STATUS_INTERNAL_ERROR:
         return "Internal Server Error";
     case UVHTTP_STATUS_NOT_IMPLEMENTED:
@@ -159,6 +177,8 @@ static const char* get_status_text(int status_code) {
         return "Bad Gateway";
     case UVHTTP_STATUS_SERVICE_UNAVAILABLE:
         return "Service Unavailable";
+    case 504: /* Gateway Timeout */
+        return "Gateway Timeout";
     default:
         return "Unknown";
     }
