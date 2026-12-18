@@ -7,43 +7,36 @@ criteria for the UVHTTP test suite.
 
 ## Test Suite
 
-The suite uses Google Test (C++) for unit tests, with some C integration
-tests. It holds 119 unit tests, 20 standalone C integration programs, and 1
-fuzz harness for the router.
+The suite uses Google Test (C++) for unit tests, plus standalone C programs
+under `manual/` and libFuzzer harnesses. CTest registers 140 targets in the
+default build (150 with all features, 103 in the minimal cut). `test/unit`
+holds 155 test files, `manual/` 14 long-running programs, and `test/fuzz/`
+5 harnesses.
 
 ## Coverage Targets
 
-| Module | Current | Target | Priority |
-|--------|---------|--------|----------|
-| uvhttp_version.c | 98.3% | 95% | Low |
-| uvhttp_error.c | 98.8% | 95% | Low |
-| uvhttp_utils.c | 100.0% | 95% | Low |
-| uvhttp_router.c | 62.9% | 80% | High |
-| uvhttp_connection.c | 42.8% | 70% | High |
-| uvhttp_server.c | ~50% | 70% | High |
-| uvhttp_request.c | ~60% | 70% | High |
-| uvhttp_response.c | ~60% | 70% | High |
-| uvhttp_static.c | ~40% | 60% | Medium |
-| uvhttp_websocket.c | ~50% | 60% | Medium |
-| uvhttp_tls.c | ~40% | 60% | Medium |
-| **Overall** | **~50%** | **80%** | **High** |
+CI enforces a floor of **79% lines / 93% functions / 71% branches** (baseline
+at v3.1.2: 80.4 / 94.8 / 72.5; a recent full-feature run measured 82% lines).
+The long-term target is 80% overall. Per-module numbers live in the nightly
+coverage artifact instead of a hand-copied table here, which goes stale within
+one release.
 
 ## Test Categories
 
-### Unit Tests (119 files)
+### Unit Tests (155 files)
 Unit tests call one module in isolation under Google Test, with the libuv mock
-standing in for the event loop. Each file corresponds to one source module and
-covers normal paths, error paths, and boundary conditions.
+standing in for the event loop. They cover normal paths, error paths, and
+boundary conditions.
 
-### Integration Tests (20 files)
-Integration tests start a real server on real libuv and exercise it end to
-end. The standalone C programs cover HTTP methods, TLS, WebSocket, the
-request filter, and static files. CTest does not register them; run them by
-hand.
+### Manual Tests (14 programs)
+Standalone C servers under `manual/` start a real server on real libuv and
+exercise it end to end: HTTP methods, TLS, WebSocket, the request filter, and
+static files. CTest does not register them; run them by hand.
 
-### Fuzz Tests (1 harness)
-The libFuzzer harness targets router path matching and runs under ASan. CI
-gives each target 60 seconds and caps input at 256 byte.
+### Fuzz Tests (5 harnesses)
+`fuzz_router`, `fuzz_request`, `fuzz_websocket`, `fuzz_static_path` and
+`fuzz_multipart` run under ASan in `ci-fuzz.yml`. Each target gets 60 seconds;
+input caps are 256 bytes for the parsers and 4096 for request/multipart.
 
 ## Test Quality Criteria
 
