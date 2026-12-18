@@ -24,6 +24,12 @@
 #include <uvhttp.h>
 #include <uv.h>
 
+/* The CMake build defines the real version; the fallback keeps the example
+ * compilable when it is copied out and built by hand. */
+#ifndef UVHTTP_VERSION_STRING
+#    define UVHTTP_VERSION_STRING "dev"
+#endif
+
 /**
  * Handler for the root path "/"
  */
@@ -34,7 +40,7 @@ int root_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     return uvhttp_respond_with_headers(
         res, 200,
         (uvhttp_header_view_t[]){{"Content-Type", "text/plain"},
-                                 {"X-Powered-By", "UVHTTP/2.5.0"}},
+                                 {"X-Powered-By", "UVHTTP/" UVHTTP_VERSION_STRING}},
         2, body, strlen(body));
 }
 
@@ -55,7 +61,7 @@ int api_data_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     const char* body =
         "{"
         "  \"message\": \"Hello from UVHTTP\","
-        "  \"version\": \"2.5.0\","
+        "  \"version\": \"" UVHTTP_VERSION_STRING "\","
         "  \"status\": \"success\""
         "}";
     return uvhttp_respond(res, 200, "application/json", body, strlen(body));
