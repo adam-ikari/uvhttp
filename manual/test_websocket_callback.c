@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 /* 测试状态 */
+static int g_port = 8080;
 static int g_connect_called = 0;
 static int g_message_count = 0;
 static int g_close_called = 0;
@@ -68,7 +69,7 @@ static int http_handler(uvhttp_request_t* request, uvhttp_response_t* response) 
         "<li>最后一条消息: %s</li>"
         "</ul>"
         "<script>"
-        "var ws = new WebSocket('ws://localhost:8080/ws');"
+        "var ws = new WebSocket('ws://localhost:%d/ws');"
         "ws.onopen = function() { console.log('WebSocket 连接已建立'); ws.send('Hello from client!'); };"
         "ws.onmessage = function(e) { console.log('收到消息:', e.data); };"
         "ws.onclose = function() { console.log('WebSocket 连接已关闭'); };"
@@ -76,7 +77,7 @@ static int http_handler(uvhttp_request_t* request, uvhttp_response_t* response) 
         "</body>"
         "</html>",
         g_connect_called, g_message_count, g_close_called,
-        g_last_message[0] ? g_last_message : "(无)");
+        g_last_message[0] ? g_last_message : "(无)", g_port);
 
     uvhttp_response_set_status(response, 200);
     uvhttp_response_set_header(response, "Content-Type", "text/html; charset=utf-8");
@@ -86,9 +87,13 @@ static int http_handler(uvhttp_request_t* request, uvhttp_response_t* response) 
 }
 
 int main(int argc, char** argv) {
-    (void)argc;
-    (void)argv;
-
+    if (argc > 1) {
+        g_port = atoi(argv[1]);
+        if (g_port <= 0 || g_port > 65535) {
+            fprintf(stderr, "无效的端口号: %s\n", argv[1]);
+            return 1;
+        }
+    }
 
     /* 创建事件循环 */
     uv_loop_t* loop = uv_default_loop();
@@ -124,7 +129,7 @@ int main(int argc, char** argv) {
     }
 
     /* 启动服务器 */
-    result = uvhttp_server_listen(server, "0.0.0.0", 8080);
+    result = uvhttp_server_listen(server, "0.0.0.0", g_port);
     if (result != UVHTTP_OK) {
         fprintf(stderr, "无法启动服务器: %s\n", uvhttp_error_string(result));
         return 1;
