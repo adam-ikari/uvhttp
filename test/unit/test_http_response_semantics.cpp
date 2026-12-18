@@ -515,3 +515,40 @@ TEST_F(HttpResponseSemanticsTest, AbsoluteFormTargetRoutesByPath) {
             << req << " -> " << raw;
     }
 }
+
+/* A syntactically invalid request must be answered with 400 and
+ * Connection: close (RFC 9112 §9.6), not a silent TCP close. */
+TEST_F(HttpResponseSemanticsTest, MalformedRequestGets400AndClose) {
+    const std::string cases[] = {
+        "GET /" + std::string(3000, 'a') + " HTTP/1.1\r\nHost: x\r\n\r\n",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
+        "Content-Length: 6\r\n\r\nhello",
+        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
+        "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+        "GET /echo HTTP/1.1\r\nHost: x\r\nX-A: " + std::string(6000, 'b') +
+            "\r\n\r\n",
+    };
+    for (const std::string& req : cases) {
+        std::string raw = CollectRaw(loop_, port_, req);
+        EXPECT_NE(raw.find("HTTP/1.1 400 Bad Request"), std::string::npos)
+            << raw;
+        EXPECT_NE(raw.find("Connection: close"), std::string::npos) << raw;
+    }
+}
+
+/* Pipelined requests are serialised one response at a time; the malformed
+ * tail gets its own 400 after both valid responses, in order. */
+TEST_F(HttpResponseSemanticsTest, MalformedPipelineKeepsEarlierResponses) {
+    std::string raw = CollectRaw(
+        loop_, port_,
+        "GET /echo HTTP/1.1\r\nHost: x\r\n\r\n"
+        "GET /echo HTTP/1.1\r\nHost: x\r\n\r\n"
+        "BOGUS\r\n\r\n");
+    size_t first = raw.find("HTTP/1.1 200 OK");
+    ASSERT_NE(first, std::string::npos) << raw;
+    size_t second = raw.find("HTTP/1.1 200 OK", first + 1);
+    ASSERT_NE(second, std::string::npos) << raw;
+    size_t bad = raw.find("HTTP/1.1 400 Bad Request");
+    ASSERT_NE(bad, std::string::npos) << raw;
+    EXPECT_LT(second, bad) << raw;
+}

@@ -284,7 +284,36 @@ static void process_http_buffer(uvhttp_connection_t* conn) {
                     conn->server, UVHTTP_ERROR_INVALID_PARAM, conn,
                     conn->server->error_callback_user_data);
             }
-            /* async close connection on parse error */
+            /* RFC 9112 §9.6: an invalid request gets a 400 before the
+             * connection is closed. The response object is single-use, so
+             * that is only possible while no earlier response on this
+             * connection is in flight. In the pipelined case mark the
+             * in-flight response as the last one and let its write
+             * completion close the connection: closing now would cancel
+             * the pending write and drop a response the peer is waiting
+             * for. */
+            int status = (err == HPE_INTERNAL)
+                             ? UVHTTP_STATUS_INTERNAL_ERROR
+                             : UVHTTP_STATUS_BAD_REQUEST;
+            if (conn->response) {
+                conn->response->keepalive = 0;
+                uv_read_stop(conn->stream);
+                if (!conn->response->sent) {
+                    const char* body =
+                        (status == UVHTTP_STATUS_BAD_REQUEST)
+                            ? "Bad Request"
+                            : "Internal Server Error";
+                    uvhttp_response_set_status(conn->response, status);
+                    uvhttp_response_set_header(conn->response,
+                                               UVHTTP_HEADER_CONTENT_TYPE,
+                                               UVHTTP_CONTENT_TYPE_TEXT);
+                    uvhttp_response_set_body(conn->response, body,
+                                             strlen(body));
+                    uvhttp_response_send(conn->response);
+                    conn->read_buffer_used = 0;
+                }
+                return;
+            }
             uvhttp_connection_close(conn);
             return;
         }
