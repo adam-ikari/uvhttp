@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-18T20:11:00"
+updated: "2026-12-18T20:28:22"
 ---
 
 <!-- compiled_truth -->
@@ -338,4 +338,10 @@ updated: "2026-12-18T20:11:00"
   kind: reversal
   summary: "上一 keep-alive 记录的「只恢复一个待处理请求」作废：uv_read_stop 之后完整串行处理是稳定的（默认与 TYPE=2 各 200/200，20 个流水线请求全部应答）。此前的偶发失败来自 stress 客户端把 EINTR 当致命错误，测试已改为重试；不是服务器丢字节。"
   source: "2026-12-18 流水线复测"
+  affects: [production-readiness-push]
+
+- time: 2026-12-18T20:28:22
+  kind: evidence
+  summary: "状态行 reason phrase 不全：206/416/302/409/413/414/415/429/504/202 等都输出 Unknown（范围响应是 HTTP/1.1 206 Unknown）。已补全库与示例实际使用的码，未知码仍 Unknown；新增 25 码测试，静态范围实测 206 Partial Content / 416 Range Not Satisfiable，默认 140/140、ASan 150/150。"
+  source: "2026-12-18 状态行 reason phrase"
   affects: [production-readiness-push]
