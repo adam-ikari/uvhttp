@@ -221,6 +221,35 @@ TEST_F(RouterExtraTest, RouterMatch_TrieMode_ParamRoute) {
     EXPECT_EQ(match.handler, dummy_handler);
 }
 
+/* Behavior rule 7: the fallback handler is the last resort before 404, for
+ * find_handler and match alike. */
+TEST_F(RouterExtraTest, RouterMatch_FallbackContext_ArrayMode) {
+    int ctx = 1;
+    ASSERT_EQ(uvhttp_router_add_fallback_route(router, &ctx), UVHTTP_OK);
+    EXPECT_EQ(router->use_trie, 0);
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(router, "/nonexistent", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_NE(match.handler, nullptr);
+    EXPECT_EQ(match.param_count, 0);
+}
+
+TEST_F(RouterExtraTest, RouterMatch_FallbackContext_TrieMode) {
+    int ctx = 1;
+    ASSERT_EQ(uvhttp_router_add_fallback_route(router, &ctx), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/users/:id", UVHTTP_GET,
+                                            dummy_handler),
+              UVHTTP_OK);
+    EXPECT_EQ(router->use_trie, 1);
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(router, "/nonexistent", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_NE(match.handler, nullptr);
+    EXPECT_EQ(match.param_count, 0);
+}
+
 /* ========== parameterized routes in trie ========== */
 
 TEST_F(RouterExtraTest, TrieParamRoute_Match) {

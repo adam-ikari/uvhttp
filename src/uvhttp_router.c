@@ -979,6 +979,10 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
             match->handler = wildcard;
             return UVHTTP_OK;
         }
+        if (router->fallback_context) {
+            match->handler = static_file_handler_wrapper;
+            return UVHTTP_OK;
+        }
         return UVHTTP_ERROR_NOT_FOUND;
     }
 
@@ -1006,6 +1010,10 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
         find_wildcard_route(router, path, method_enum);
     if (wildcard) {
         match->handler = wildcard;
+        return UVHTTP_OK;
+    }
+    if (router->fallback_context) {
+        match->handler = static_file_handler_wrapper;
         return UVHTTP_OK;
     }
     return UVHTTP_ERROR_NOT_FOUND;

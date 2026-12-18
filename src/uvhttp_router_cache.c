@@ -854,6 +854,11 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
             match->param_count = 0;
             return UVHTTP_OK;
         }
+        if (router->fallback_context) {
+            match->handler = static_file_handler_wrapper;
+            match->param_count = 0;
+            return UVHTTP_OK;
+        }
         return UVHTTP_ERROR_NOT_FOUND;
     }
 
