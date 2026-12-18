@@ -229,6 +229,9 @@ jobs:
           - name: dev-mode
             description: "开发模式（日志代码真实编译，默认关闭）"
             flags: "-DENABLE_DEV_MODE=ON"
+          - name: mimalloc
+            description: "mimalloc 分配器（UVHTTP_ALLOCATOR_TYPE=1，默认关闭）"
+            flags: "-DUVHTTP_ALLOCATOR_TYPE=1 -DBUILD_WITH_MIMALLOC=ON"
 
     steps:
       - name: Checkout code

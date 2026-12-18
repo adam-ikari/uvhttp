@@ -119,7 +119,15 @@ TEST_F(ConnectionClose, RepeatedCloseDoesNotChangePending) {
  * other two handles are counted normally. */
 TEST_F(ConnectionClose, AlreadyClosingHandleIsCountedSeparately) {
     ASSERT_FALSE(uv_is_closing((uv_handle_t*)&conn_->timeout_timer));
-    uv_close((uv_handle_t*)&conn_->timeout_timer, nullptr);
+    /* This manual close is outside the library's accounting: its completion
+     * must decrement close_pending, otherwise the connection is freed by the
+     * other handles' callbacks while this one is still in libuv's closing
+     * queue - an allocator-dependent use-after-free (mimalloc crashes,
+     * glibc's tcache happens to keep the queue links intact). */
+    uv_close((uv_handle_t*)&conn_->timeout_timer, [](uv_handle_t* h) {
+        ((uvhttp_connection_t*)h->data)->close_pending--;
+    });
+
     ASSERT_TRUE(uv_is_closing((uv_handle_t*)&conn_->timeout_timer))
         << "precondition: timeout_timer should be mid-close";
 
@@ -129,6 +137,8 @@ TEST_F(ConnectionClose, AlreadyClosingHandleIsCountedSeparately) {
     EXPECT_EQ(conn_->close_pending, 2)
         << "a timer already mid-close must not be counted in close_pending";
 
+    /* Now account for the manual close so the drain can complete safely. */
+    conn_->close_pending++;
     Drain();
 }
 
