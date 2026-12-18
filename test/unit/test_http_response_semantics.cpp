@@ -709,6 +709,9 @@ TEST_F(HttpResponseSemanticsTest, ConnectionLimitSends503AndRecovers) {
         << second;
     EXPECT_NE(second.find("Content-Length: 19"), std::string::npos) << second;
     EXPECT_NE(second.find("Connection: close"), std::string::npos) << second;
+    /* RFC 9110 §6.6.1: this response is built outside the response builder,
+     * but it is still an origin-server response. */
+    EXPECT_NE(second.find("Date: "), std::string::npos) << second;
     EXPECT_NE(second.find("\r\n\r\nService Unavailable"), std::string::npos)
         << second;
     EXPECT_EQ(second.find("HTTP/1.1 200"), std::string::npos) << second;

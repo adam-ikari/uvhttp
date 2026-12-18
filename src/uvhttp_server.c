@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <uv.h>
 
 #if UVHTTP_FEATURE_WEBSOCKET
@@ -61,6 +62,14 @@ typedef struct ws_route_entry {
  * @param req write request object
  * @param status write operation state
  */
+/* The 503 body is built per rejection (it carries a Date), so the buffer must
+ * outlive on_connection: it lives in the same allocation as the write request
+ * and is released with it in the completion callback. */
+typedef struct {
+    uv_write_t req;
+    char data[256];
+} uvhttp_503_write_t;
+
 static void write_503_response_cb(uv_write_t* req, int status) {
     /* The temp_client uv_tcp_t that received this 503 response is stashed in
      * req->data by on_connection. It is not tracked anywhere else, so we must
@@ -189,27 +198,51 @@ static void on_connection(uv_stream_t* server_handle, int status) {
         if (uv_accept(server_handle, temp_client) == 0) {
             /* Send HTTP 503 response - use static constants to avoid repeated
              * allocation */
-            static const char response_503[] = UVHTTP_VERSION_1_1
-                " 503 Service Unavailable\r\n"
-                "Content-Type: text/plain\r\n"
-                "Content-Length: " UVHTTP_STRINGIFY(
-                    UVHTTP_503_RESPONSE_CONTENT_LENGTH) "\r\n"
-                                                        "Connection: close\r\n"
-                                                        "\r\n"
-                                                        "Service Unavailable";
-
-            uv_write_t* write_req = uvhttp_alloc(sizeof(uv_write_t));
-            if (write_req) {
-                uv_buf_t buf =
-                    uv_buf_init((char*)response_503, sizeof(response_503) - 1);
+                /* RFC 9110 §6.6.1: an origin server must date every response
+                 * except 1xx, and this one is generated outside the response
+                 * builder. */
+                char date[64] = "";
+                time_t now = time(NULL);
+                struct tm tm_buf;
+                if (now != (time_t)-1 && gmtime_r(&now, &tm_buf)) {
+                    strftime(date, sizeof(date), "%a, %d %b %Y %H:%M:%S GMT",
+                             &tm_buf);
+                }
+                uvhttp_503_write_t* w = uvhttp_alloc(sizeof(*w));
+                if (!w) {
+                    UVHTTP_LOG_ERROR(
+                        "Failed to allocate write request for 503 response\n");
+                    uv_close((uv_handle_t*)temp_client,
+                             (uv_close_cb)uvhttp_free);
+                    return;
+                }
+                int n = snprintf(w->data, sizeof(w->data),
+                                 UVHTTP_VERSION_1_1
+                                 " 503 Service Unavailable\r\n"
+                                 "Date: %s\r\n"
+                                 "Content-Type: text/plain\r\n"
+                                 "Content-Length: " UVHTTP_STRINGIFY(
+                                     UVHTTP_503_RESPONSE_CONTENT_LENGTH)
+                                 "\r\n"
+                                 "Connection: close\r\n"
+                                 "\r\n"
+                                 "Service Unavailable",
+                                 date);
+                if (n < 0 || (size_t)n >= sizeof(w->data)) {
+                    uvhttp_free(w);
+                    uv_close((uv_handle_t*)temp_client,
+                             (uv_close_cb)uvhttp_free);
+                    return;
+                }
+                uv_buf_t buf = uv_buf_init(w->data, (unsigned int)n);
 
                 /* Stash temp_client on the write request so
                  * write_503_response_cb can close+free it after the response is
                  * flushed. */
-                write_req->data = temp_client;
+                w->req.data = temp_client;
 
                 int write_result =
-                    uv_write(write_req, (uv_stream_t*)temp_client, &buf, 1,
+                    uv_write(&w->req, (uv_stream_t*)temp_client, &buf, 1,
                              write_503_response_cb);
                 if (write_result < 0) {
                     /* Use uv_strerror_r, not uv_strerror: consistent with
@@ -221,19 +254,13 @@ static void on_connection(uv_stream_t* server_handle, int status) {
                     uv_strerror_r(write_result, err_desc, sizeof(err_desc));
                     UVHTTP_LOG_ERROR("Failed to send 503 response: %s\n",
                                      err_desc);
-                    // If write failure, immediately release write_req and close
-                    // connection
-                    uvhttp_free(write_req);
+                    // If write failure, immediately release the request and
+                    // close connection
+                    uvhttp_free(w);
                     uv_close((uv_handle_t*)temp_client,
                              (uv_close_cb)uvhttp_free);
                     return;
                 }
-            } else {
-                UVHTTP_LOG_ERROR(
-                    "Failed to allocate write request for 503 response\n");
-                uv_close((uv_handle_t*)temp_client, (uv_close_cb)uvhttp_free);
-                return;
-            }
         } else {
             UVHTTP_LOG_ERROR("Failed to accept temporary connection\n");
             /* uv_close, not uvhttp_free: temp_client was initialized via
