@@ -851,14 +851,12 @@ static void uvhttp_free_write_data(uv_write_t* req, int status) {
  *
  * response->body_length is restored to its original value on every path.
  */
-#if UVHTTP_FEATURE_COMPRESSION
-/* After compression, a caller-set Content-Length no longer matches the bytes
- * actually sent (the body is now gzip). Update it in place to the compressed
- * length: build_response_headers' has_content_length gate then keeps the
- * caller's header position but with the correct value. Without this, a manual
- * Content-Length combined with compression advertises the pre-compression
- * size while sending the compressed body — clients frame-misalign (data
- * corruption). */
+/* A caller-set Content-Length that disagrees with the bytes actually queued
+ * desynchronises keep-alive framing: the peer reads the declared count and
+ * mistakes the rest for the next response. The framework owns framing, so
+ * rewrite the header to the real length whenever a body is present (a
+ * body-less response such as sendfile keeps the caller's value). Compression
+ * rewrites it again to the compressed size. */
 static void uvhttp_response_sync_content_length(uvhttp_response_t* response,
                                                 size_t new_len) {
     for (size_t i = 0; i < response->header_count; i++) {
@@ -869,7 +867,7 @@ static void uvhttp_response_sync_content_length(uvhttp_response_t* response,
         }
     }
 }
-#endif /* UVHTTP_FEATURE_COMPRESSION */
+
 static uvhttp_error_t uvhttp_response_prepare_wire(
     uvhttp_response_t* response, char** out_headers, size_t* out_headers_len,
     const char** out_body, size_t* out_body_len, char** out_owned) {
@@ -878,6 +876,12 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
     *out_body = NULL;
     *out_body_len = 0;
     *out_owned = NULL;
+
+    /* Framing comes before compression: fix a caller-set Content-Length that
+     * does not match the queued body, then let compression update it again. */
+    if (response->body) {
+        uvhttp_response_sync_content_length(response, response->body_length);
+    }
 
     /* ========== Step 1: Compress body first (before building headers)
      * ========== */

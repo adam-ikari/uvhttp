@@ -40,7 +40,7 @@ to build a response in one validated call and send it, or prepare it without sen
 
 2. **Content-Type**: The handler must set Content-Type explicitly. The framework does not auto-detect.
 
-3. **Content-Length**: The framework sets Content-Length from the body length. If no body is set, Content-Length is 0. Statuses that never carry content are the exception: 1xx, 204 and 304 omit the header entirely, and 205 advertises `Content-Length: 0`. A body set for any of those statuses is not sent.
+3. **Content-Length**: The framework sets Content-Length from the body length. If no body is set, Content-Length is 0. A caller-set Content-Length is corrected to the real body length when a body is present (a mismatched value would desynchronise the next keep-alive response); without a body it is left as-is (sendfile, HEAD). Statuses that never carry content are the exception: 1xx, 204 and 304 omit the header entirely, and 205 advertises `Content-Length: 0`. A body set for any of those statuses is not sent.
 
 4. **Response splitting guard**: All header values are checked for control characters (`\r`, `\n`, `\0`) before emission. If detected, the header is rejected.
 

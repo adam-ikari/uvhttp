@@ -80,6 +80,14 @@ int SwitchingProtocolsHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     return uvhttp_response_send(resp);
 }
 
+/* Deliberately wrong caller-set Content-Length; the framework must fix it. */
+int MismatchedLengthHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
+    (void)req;
+    uvhttp_response_set_header(resp, "Content-Length", "3");
+    uvhttp_response_set_body(resp, kBody, strlen(kBody));
+    return uvhttp_response_send(resp);
+}
+
 int DateHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     (void)req;
     uvhttp_response_set_header(resp, "Date", "Sun, 06 Nov 1994 08:49:37 GMT");
@@ -310,6 +318,9 @@ class HttpResponseSemanticsTest : public ::testing::Test {
         ASSERT_EQ(uvhttp_router_add_route(router, "/n205", ResetContentHandler),
                   UVHTTP_OK);
         ASSERT_EQ(uvhttp_router_add_route(router, "/date", DateHandler),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/badlen",
+                                          MismatchedLengthHandler),
                   UVHTTP_OK);
         ASSERT_EQ(uvhttp_router_add_route(router, "/n101",
                                           SwitchingProtocolsHandler),
@@ -623,4 +634,25 @@ TEST_F(HttpResponseSemanticsTest, OptionsAsteriskGets200Not404) {
     EXPECT_NE(raw.find("HTTP/1.1 200 OK"), std::string::npos) << raw;
     EXPECT_NE(raw.find("Allow: OPTIONS"), std::string::npos) << raw;
     EXPECT_EQ(raw.find("HTTP/1.1 404"), std::string::npos) << raw;
+}
+
+/* A caller-set Content-Length that disagrees with the body must be corrected
+ * before it reaches the wire, or the next pipelined response is read as body
+ * bytes. */
+TEST_F(HttpResponseSemanticsTest, MismatchedContentLengthIsCorrected) {
+    std::string raw = CollectRaw(loop_, port_,
+                                 "GET /badlen HTTP/1.1\r\nHost: x\r\n\r\n"
+                                 "GET /echo HTTP/1.1\r\nHost: x\r\n\r\n");
+    size_t hdr_end = raw.find("\r\n\r\n");
+    ASSERT_NE(hdr_end, std::string::npos) << raw;
+    std::string first = raw.substr(0, hdr_end);
+    EXPECT_NE(first.find("Content-Length: 21"), std::string::npos) << first;
+    EXPECT_EQ(first.find("Content-Length: 3\r"), std::string::npos) << first;
+    size_t body_len = strlen(kBody);
+    ASSERT_GE(raw.size(), hdr_end + 4 + body_len);
+    EXPECT_EQ(raw.compare(hdr_end + 4, body_len, kBody), 0) << raw;
+    EXPECT_EQ(raw.compare(hdr_end + 4 + body_len, strlen("HTTP/1.1 200 OK"),
+                          "HTTP/1.1 200 OK"),
+              0)
+        << raw;
 }
