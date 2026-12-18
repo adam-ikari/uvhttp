@@ -41,7 +41,7 @@ C 写的 HTTP/1.1 服务器库，直接架在 libuv 上，中间没有隐藏的�
 - ASan 在预发布门禁中运行；UBSan、压力测试与覆盖率夜间跑
 - 覆盖率地板门禁（79% 行 / 93% 函数 / 71% 分支；基线 80.4 / 94.8 / 72.5）
 - `make verify-release-gate` 本地镜像发布门禁的六个配置
-- 4 个 libFuzzer harness（router / request / websocket / static-path）
+- 5 个 libFuzzer harness（router / request / websocket / static-path / multipart）
 - 同 runner 配对性能门禁：head vs base，10% 阈值，fail-closed
 - cppcheck 静态分析，零告警
 - CI `GITHUB_TOKEN` 最小化为 `contents: read`

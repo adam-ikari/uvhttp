@@ -1,0 +1,10 @@
+BOUNDARY--obhaqnel
+Content-Disposition: form-data; name="a"
+
+value
+--obhaqnel
+Content-Disposition: form-data; name="b"; filename="f.txt"
+Content-Type: text/plain
+
+second
+--obhaqnel--

@@ -41,7 +41,7 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 - ASan runs in the pre-release gate; UBSan, stress, and coverage run nightly
 - Coverage floor enforced (79% lines / 93% functions / 71% branches; baseline 80.4 / 94.8 / 72.5)
 - `make verify-release-gate` mirrors the six release-gate configurations locally
-- 4 libFuzzer harnesses (router / request / websocket / static-path)
+- 5 libFuzzer harnesses (router / request / websocket / static-path / multipart)
 - Same-runner paired performance gate: head vs base, 10% threshold, fail-closed
 - cppcheck static analysis, zero warnings
 - CI `GITHUB_TOKEN` scoped to `contents: read`
