@@ -1,7 +1,7 @@
 # UVHTTP API Reference
 
-**Version**: v3.1.2
-**Updated**: 2026-11-27
+**Version**: v3.2.0
+**Updated**: 2026-12-18
 **C Standard**: C99
 
 ## Overview

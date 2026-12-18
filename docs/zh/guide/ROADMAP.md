@@ -20,7 +20,7 @@ C 写的 HTTP/1.1 服务器库，直接架在 libuv 上，中间没有隐藏的�
 | 插件系统、微服务、云原生、serverless | 基础设施。能力需求由编译期裁剪（27 个 CMake 选项）覆盖 |
 | 热重载 | 进程 / 监管者职责 |
 
-## 当前状态（v3.1.2）
+## 当前状态（v3.2.0）
 
 ### 已交付
 
@@ -33,7 +33,7 @@ C 写的 HTTP/1.1 服务器库，直接架在 libuv 上，中间没有隐藏的�
 - **中间件** —— 编译期实现，零运行时开销
 - **32 位嵌入式**支持
 - **27 个编译期选项**用于能力裁剪
-- **3.1 API**：原子响应（`uvhttp_respond` 系列）、配置单通道、统计/排水/错误观测器、`Expect: 100-continue`、Cookie 助手、条件响应助手、流式请求体与 multipart 解析、SO_REUSEPORT 监听、Unix domain socket 监听、多证书 TLS SNI、静态字节范围、WebSocket 子协议协商
+- **3.x API**：原子响应（`uvhttp_respond` 系列）、配置单通道、统计/排水/错误观测器、`Expect: 100-continue`、Cookie 助手、条件响应助手、流式请求体与 multipart 解析、SO_REUSEPORT 监听、Unix domain socket 监听、多证书 TLS SNI、静态字节范围、WebSocket 子协议协商
 
 ### 质量基础设施
 
