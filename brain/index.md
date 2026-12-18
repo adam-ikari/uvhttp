@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T14:15:01.407Z._
+_Auto-generated. Last updated 2026-12-18T14:29:40.466Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -33,6 +33,7 @@ _Auto-generated. Last updated 2026-12-18T14:15:01.407Z._
 - [lru-eviction-early-exit-tests](pages/lru-eviction-early-exit-tests.md) — category: project | tags: [test, lru_cache, eviction, mutation] | # LRU 淘汰循环两处早退：测试 + 变异负控
 - [macos-cross-platform-build](pages/macos-cross-platform-build.md) — category: decision | tags: [ci, portability, macos, build] | # macOS 跨平台编译：5 个 GNU-only 障碍与 non-blocking 门禁
 - [middleware-stop-does-not-short-circuit-handler](pages/middleware-stop-does-not-short-circuit-handler.md) — category: decision | tags: [middleware, api, defect, v2.10] | # 中间件 STOP 现已可真正短路 handler 体（2026-11-24 修复）
+- [mock-tests-not-registered](pages/mock-tests-not-registered.md) — category: project | tags: [test, mock, ctest, libuv] | # mock 测试只编译不运行，已腐烂到崩溃
 - [no-config-file-parsing](pages/no-config-file-parsing.md) — category: decision | tags: [config, scope, roadmap] | ## 约束（2026-10-17 用户确认，记录为项目约束）
 - [nobody-statuses-suppress-body](pages/nobody-statuses-suppress-body.md) — category: decision | tags: [response, rfc9110, content-length, keep-alive] | # 1xx/204/205/304 不许带 body 与 Content-Length
 - [options-asterisk-200](pages/options-asterisk-200.md) — category: decision | tags: [request, http, rfc9110, router] | # OPTIONS * 由服务器回 200
