@@ -94,6 +94,13 @@ struct uvhttp_router {
     /* Fallback routing support (8-byte aligned) */
     void* fallback_context;                    /* 8 bytes */
     uvhttp_request_handler_t fallback_handler; /* 8 bytes */
+
+    /* Wildcard (trailing '*') routes. Kept out of the array/trie tables so a
+     * migration cannot turn '*' into a literal segment; matched last, longest
+     * prefix first. */
+    array_route_t* wildcard_routes;
+    size_t wildcard_route_count;
+    size_t wildcard_capacity;
 };
 
 typedef struct uvhttp_router uvhttp_router_t;

@@ -488,6 +488,74 @@ static uvhttp_request_handler_t static_prefix_handler(
     return NULL;
 }
 
+/* Wildcard (trailing '*') routes: mirrors uvhttp_router.c. They live in their
+ * own list, have the lowest route priority, and are never inserted into the
+ * hash table as literal paths. */
+static uvhttp_error_t add_wildcard_route(uvhttp_router_t* router,
+                                         const char* path,
+                                         uvhttp_method_t method,
+                                         uvhttp_request_handler_t handler) {
+    for (size_t i = 0; i < router->wildcard_route_count; i++) {
+        if (router->wildcard_routes[i].method == method &&
+            strcmp(router->wildcard_routes[i].path, path) == 0) {
+            return UVHTTP_ERROR_ALREADY_EXISTS;
+        }
+    }
+
+    if (router->wildcard_route_count >= router->wildcard_capacity) {
+        size_t new_capacity =
+            router->wildcard_capacity ? router->wildcard_capacity * 2 : 4;
+        array_route_t* new_routes = uvhttp_realloc(
+            router->wildcard_routes, new_capacity * sizeof(array_route_t));
+        if (!new_routes) {
+            return UVHTTP_ERROR_OUT_OF_MEMORY;
+        }
+        router->wildcard_routes = new_routes;
+        router->wildcard_capacity = new_capacity;
+    }
+
+    array_route_t* route =
+        &router->wildcard_routes[router->wildcard_route_count];
+    strncpy(route->path, path, sizeof(route->path) - 1);
+    route->path[sizeof(route->path) - 1] = '\0';
+    route->method = method;
+    route->handler = handler;
+    router->wildcard_route_count++;
+    router->route_count++;
+
+    return UVHTTP_OK;
+}
+
+/* Longest matching prefix wins; on equal prefixes a method-specific route
+ * beats UVHTTP_ANY. */
+static uvhttp_request_handler_t find_wildcard_route(
+    const uvhttp_router_t* router, const char* path, uvhttp_method_t method) {
+    uvhttp_request_handler_t best = NULL;
+    size_t best_prefix = 0;
+    int best_specific = 0;
+    size_t path_len = strlen(path);
+
+    for (size_t i = 0; i < router->wildcard_route_count; i++) {
+        const array_route_t* route = &router->wildcard_routes[i];
+        if (route->method != method && route->method != UVHTTP_ANY) {
+            continue;
+        }
+        size_t prefix_len = strlen(route->path) - 1;
+        if (prefix_len > path_len ||
+            strncmp(path, route->path, prefix_len) != 0) {
+            continue;
+        }
+        int specific = route->method != UVHTTP_ANY;
+        if (!best || prefix_len > best_prefix ||
+            (prefix_len == best_prefix && specific && !best_specific)) {
+            best = route->handler;
+            best_prefix = prefix_len;
+            best_specific = specific;
+        }
+    }
+    return best;
+}
+
 uvhttp_error_t uvhttp_router_new(uvhttp_router_t** router) {
     if (!router) {
         return UVHTTP_ERROR_INVALID_PARAM;
@@ -533,6 +601,11 @@ void uvhttp_router_free(uvhttp_router_t* router) {
     if (router->static_prefix) {
         uvhttp_free(router->static_prefix);
         router->static_prefix = NULL;
+    }
+
+    if (router->wildcard_routes) {
+        uvhttp_free(router->wildcard_routes);
+        router->wildcard_routes = NULL;
     }
 
     uvhttp_free(cr);
@@ -635,6 +708,15 @@ uvhttp_error_t uvhttp_router_add_route_method(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Trailing '*' is the prefix wildcard; mirrors uvhttp_router.c. */
+    const char* star = strchr(path, '*');
+    if (star) {
+        if (star[1] != '\0' || strchr(path, ':') != NULL) {
+            return UVHTTP_ERROR_INVALID_PARAM;
+        }
+        return add_wildcard_route(router, path, method, handler);
+    }
+
     /* a route with more param segments than MAX_PARAMS could never report
      * them all in uvhttp_route_match_t::params - reject it up front. Same for
      * a param name or a static segment longer than the trie node stores. */
@@ -717,6 +799,13 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
         return handler;
     }
 
+    /* wildcard routes are the lowest-priority route match */
+    uvhttp_request_handler_t wildcard =
+        find_wildcard_route(router, path, method_enum);
+    if (wildcard) {
+        return wildcard;
+    }
+
     /* fallback router (mirrors uvhttp_router.c) */
     if (router->fallback_context) {
         return static_file_handler_wrapper;
@@ -758,6 +847,13 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
         find_in_hash_table_ex(cr, path, method_enum, &route_path);
 
     if (!handler) {
+        uvhttp_request_handler_t wildcard =
+            find_wildcard_route(router, path, method_enum);
+        if (wildcard) {
+            match->handler = wildcard;
+            match->param_count = 0;
+            return UVHTTP_OK;
+        }
         return UVHTTP_ERROR_NOT_FOUND;
     }
 
