@@ -71,7 +71,10 @@ int main(int argc, char** argv) {
     
     const char* host = "127.0.0.1";
     int port = 8443;
-    const char* cert_dir = "../test/certs";
+    /* Repo-root runs (README) and build-dir runs both work. */
+    const char* cert_dir =
+        access("test/certs/server.crt", R_OK) == 0 ? "test/certs"
+                                                   : "../test/certs";
     
     if (argc > 1) {
         port = atoi(argv[1]);

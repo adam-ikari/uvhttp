@@ -7,6 +7,15 @@
 #include "uvhttp_error.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
+
+/* The README runs these tools from the repository root, while a build-dir
+ * invocation sits in build/. Pick whichever certificate directory exists so
+ * both work; an explicit path is only available in test_tls_e2e. */
+static const char* cert_dir(void) {
+    return access("test/certs/server.crt", R_OK) == 0 ? "test/certs"
+                                                      : "../test/certs";
+}
 
 int main(int argc, char** argv) {
     const char* host = "127.0.0.1";
@@ -43,7 +52,14 @@ int main(int argc, char** argv) {
     printf("TLS context created successfully\n");
     
     /* Load certificates */
-    result = uvhttp_tls_context_load_cert_chain(tls_ctx, "../test/certs/server.crt");
+    char cert_path[512];
+    char key_path[512];
+    char ca_path[512];
+    snprintf(cert_path, sizeof(cert_path), "%s/server.crt", cert_dir());
+    snprintf(key_path, sizeof(key_path), "%s/server.key", cert_dir());
+    snprintf(ca_path, sizeof(ca_path), "%s/ca.crt", cert_dir());
+
+    result = uvhttp_tls_context_load_cert_chain(tls_ctx, cert_path);
     if (result != UVHTTP_OK) {
         fprintf(stderr, "Failed to load certificate: %s (error code: %d)\n",
                 uvhttp_error_string(result), result);
@@ -53,7 +69,7 @@ int main(int argc, char** argv) {
     }
     printf("Certificate loaded successfully\n");
     
-    result = uvhttp_tls_context_load_private_key(tls_ctx, "../test/certs/server.key");
+    result = uvhttp_tls_context_load_private_key(tls_ctx, key_path);
     if (result != UVHTTP_OK) {
         fprintf(stderr, "Failed to load private key: %s (error code: %d)\n",
                 uvhttp_error_string(result), result);
@@ -63,7 +79,7 @@ int main(int argc, char** argv) {
     }
     printf("Private key loaded successfully\n");
     
-    result = uvhttp_tls_context_load_ca_file(tls_ctx, "../test/certs/ca.crt");
+    result = uvhttp_tls_context_load_ca_file(tls_ctx, ca_path);
     if (result != UVHTTP_OK) {
         fprintf(stderr, "Failed to load CA certificate: %s (error code: %d)\n",
                 uvhttp_error_string(result), result);
