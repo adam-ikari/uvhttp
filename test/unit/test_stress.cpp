@@ -278,6 +278,13 @@ TEST(StressTest, KeepAliveRequestsShareConnection) {
         while (buffer.find("\r\n\r\nOK") == std::string::npos) {
             ssize_t n = read(fd, chunk, sizeof(chunk));
             if (n <= 0) {
+                if (n == 0) {
+                    fprintf(stderr, "request %d: server closed the connection\n",
+                            i);
+                } else {
+                    fprintf(stderr, "request %d: read error errno=%d\n", i,
+                            errno);
+                }
                 break;
             }
             buffer.append(chunk, (size_t)n);
@@ -290,6 +297,55 @@ TEST(StressTest, KeepAliveRequestsShareConnection) {
     close(fd);
     EXPECT_EQ(completed, kRequests);
     EXPECT_EQ(StressServer::handled.load(), kRequests);
+}
+
+/* All requests written at once. The server holds one request/response pair
+ * and allows exactly one preserved request across a keep-alive restart, so a
+ * deeper pipeline is answered twice and then closed - deterministically, with
+ * no partially written response. */
+TEST(StressTest, PipelinedRequestsBeyondOneAreClosed) {
+    constexpr int kRequests = 20;
+    StressServer server;
+    ASSERT_NE(server.start(), 0);
+    wait_until_listening(server.port());
+    StressServer::handled = 0;
+
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(fd, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons((uint16_t)server.port());
+    ASSERT_EQ(connect(fd, (sockaddr*)&addr, sizeof(addr)), 0);
+
+    static const char req[] = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+    std::string all;
+    for (int i = 0; i < kRequests; i++) {
+        all.append(req, sizeof(req) - 1);
+    }
+    ASSERT_EQ(write(fd, all.data(), all.size()), (ssize_t)all.size());
+
+    struct timeval tv{2, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    std::string buffer;
+    int responses = 0;
+    char chunk[4096];
+    while (responses < kRequests) {
+        ssize_t n = read(fd, chunk, sizeof(chunk));
+        if (n <= 0) {
+            break;
+        }
+        buffer.append(chunk, (size_t)n);
+        size_t pos;
+        while (responses < kRequests &&
+               (pos = buffer.find("\r\n\r\nOK")) != std::string::npos) {
+            buffer.erase(0, pos + 6);
+            responses++;
+        }
+    }
+    close(fd);
+    EXPECT_EQ(responses, 2);
+    EXPECT_EQ(StressServer::handled.load(), 2);
 }
 
 /* ========== Shutdown: the port is released after stop() ========== */

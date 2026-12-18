@@ -243,6 +243,155 @@ static int tls_decrypt_pending(uvhttp_connection_t* conn, size_t start) {
 static void arm_tls_writable_poll(uvhttp_connection_t* conn);
 #endif
 
+/* Parse the plaintext currently in read_buffer. Called from on_read and,
+ * after a keep-alive restart, from the idle callback that re-parses bytes
+ * preserved when a pipelined message paused the parser. */
+static void process_http_buffer(uvhttp_connection_t* conn) {
+    /* single-threaded HTTP parse - no synchronization needed */
+    llhttp_t* parser = (llhttp_t*)conn->request->parser;
+    enum llhttp_errno parse_err = HPE_OK;
+    if (parser) {
+        UVHTTP_LOG_DEBUG("on_read: Parsing %zu bytes\n",
+                         conn->read_buffer_used);
+        UVHTTP_LOG_DEBUG("on_read: parser->data = %p, conn = %p\n",
+                         parser->data, conn);
+        parse_err =
+            llhttp_execute(parser, conn->read_buffer, conn->read_buffer_used);
+        enum llhttp_errno err = parse_err;
+        /* HPE_PAUSED_UPGRADE is the normal result for Upgrade requests
+         * (WebSocket handshake): the request was fully parsed and the
+         * connection is being handed over to the upgraded protocol.
+         * HPE_PAUSED is returned when a pipelined second request is refused
+         * (on_message_begin pauses); the first response is still in flight.
+         * Neither is a parse error. */
+        if (err != HPE_OK && err != HPE_PAUSED_UPGRADE &&
+            err != HPE_PAUSED) {
+            const char* err_name = llhttp_errno_name(err);
+            UVHTTP_LOG_ERROR("HTTP parse error: %d (%s)\n", err,
+                             err_name ? err_name : "unknown");
+            UVHTTP_LOG_ERROR("HTTP parse error reason: %s\n",
+                             llhttp_get_error_reason(parser));
+            uvhttp_log_safe_error(err, "http_parse", err_name);
+            /* Parse failures have no caller to return to — report them
+             * through the server's observer seam before closing. */
+            if (conn->server && conn->server->error_callback) {
+                /* llhttp_errno values are small positive integers; casting
+                 * them to uvhttp_error_t produced codes outside the enum and
+                 * uvhttp_error_string returned "Unknown error". Map to the
+                 * library's protocol-level error instead; the raw errno is
+                 * already in the log line above. */
+                conn->server->error_callback(
+                    conn->server, UVHTTP_ERROR_INVALID_PARAM, conn,
+                    conn->server->error_callback_user_data);
+            }
+            /* async close connection on parse error */
+            uvhttp_connection_close(conn);
+            return;
+        }
+
+        /* on_body paused because the request body exceeded the configured
+         * limit (or allocation failed). Send a real status before closing so
+         * the peer can distinguish 413 from a dropped connection. */
+        if (conn->body_error_status && conn->response) {
+            int status = conn->body_error_status;
+            conn->body_error_status = 0;
+            conn->response->keepalive = 0;
+            uvhttp_response_set_status(conn->response, status);
+            uvhttp_response_set_header(conn->response,
+                                       UVHTTP_HEADER_CONTENT_TYPE,
+                                       UVHTTP_CONTENT_TYPE_TEXT);
+            const char* body = (status == UVHTTP_STATUS_REQUEST_ENTITY_TOO_LARGE)
+                                   ? "Payload Too Large"
+                                   : "Internal Server Error";
+            uvhttp_response_set_body(conn->response, body, strlen(body));
+            uvhttp_response_send(conn->response);
+            conn->read_buffer_used = 0;
+            return;
+        }
+
+        /* on_message_begin paused because the client pipelined the next
+         * request while the current response was still in flight. Keep the
+         * unconsumed bytes: the idle restart after the response resets the
+         * parser and feeds them back through process_http_buffer. Dropping
+         * them (the old behaviour) closed the connection and also lost the
+         * next request of a fast sequential keep-alive client, which sends
+         * only after it has read the previous response. */
+        if (parse_err == HPE_PAUSED) {
+            /* Do not read more until the in-flight response is done: a
+             * second on_read would append to a buffer the paused parser is
+             * not allowed to consume yet. restart_read starts the read
+             * again after resetting the parse state. */
+            uv_read_stop(conn->stream);
+            const char* stop = llhttp_get_error_pos(parser);
+            if (stop && stop >= conn->read_buffer &&
+                stop <= conn->read_buffer + conn->read_buffer_used) {
+                size_t consumed = (size_t)(stop - conn->read_buffer);
+                size_t remaining = conn->read_buffer_used - consumed;
+                if (remaining > 0) {
+                    memmove(conn->read_buffer, conn->read_buffer + consumed,
+                            remaining);
+                }
+                conn->read_buffer_used = remaining;
+            } else {
+                conn->read_buffer_used = 0;
+            }
+            return;
+        }
+
+        UVHTTP_LOG_DEBUG(
+            "on_read: llhttp_execute success, parsing_complete = %d\n",
+            conn->parsing_complete);
+    } else {
+        UVHTTP_LOG_ERROR("on_read: parser is NULL\n");
+    }
+
+#if UVHTTP_FEATURE_WEBSOCKET
+    /* A client may write its first WebSocket frame in the same TCP write (or
+     * TLS record batch) as the upgrade request. llhttp stops at the upgrade
+     * boundary and leaves those bytes unconsumed; switch_to_websocket has
+     * already installed the WS read callback on an empty buffer, so without
+     * this hand-off the first frame is silently dropped. error_pos for
+     * HPE_PAUSED_UPGRADE is exactly the byte after the request headers. */
+    if (parse_err == HPE_PAUSED_UPGRADE && conn->ws_connection) {
+        const char* stop = llhttp_get_error_pos(parser);
+        if (stop && stop >= conn->read_buffer &&
+            stop <= conn->read_buffer + conn->read_buffer_used) {
+            size_t consumed = (size_t)(stop - conn->read_buffer);
+            size_t remaining = conn->read_buffer_used - consumed;
+            if (remaining > 0) {
+                int ws_rc = uvhttp_ws_process_data(
+                    (uvhttp_ws_connection_t*)conn->ws_connection,
+                    (const uint8_t*)(conn->read_buffer + consumed), remaining);
+                if (ws_rc != 0) {
+                    /* Same RFC 6455 §7.1.7 response as the normal WS read
+                     * path: a malformed first frame still gets a 1002 Close
+                     * before the connection is torn down. */
+                    uvhttp_ws_close(NULL,
+                                    (uvhttp_ws_connection_t*)conn->ws_connection,
+                                    1002, "protocol error");
+                    uvhttp_connection_websocket_close(conn);
+                    return;
+                }
+            }
+        }
+    }
+#endif
+
+    /* Backpressure: if queued writes are large, stop reading until the write
+     * completion callback drains the queue. Explicitly passing the queue size
+     * keeps the decision testable without a real backlog. */
+    uvhttp_connection_apply_backpressure(
+        conn, uv_stream_get_write_queue_size(conn->stream));
+
+    /* Clear read buffer after parsing */
+    conn->read_buffer_used = 0;
+#if UVHTTP_FEATURE_TLS
+    /* Ciphertext buffer is drained by mbedtls; any remainder waits for the
+     * next read callback. */
+    (void)0;
+#endif
+}
+
 static void on_read(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf) {
     uvhttp_connection_t* conn = (uvhttp_connection_t*)stream->data;
     if (!conn || !conn->request) {
@@ -371,120 +520,7 @@ static void on_read(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf) {
     }
 #endif
 
-    /* single-threaded HTTP parse - no synchronization needed */
-    llhttp_t* parser = (llhttp_t*)conn->request->parser;
-    enum llhttp_errno parse_err = HPE_OK;
-    if (parser) {
-        UVHTTP_LOG_DEBUG("on_read: Parsing %zu bytes\n",
-                         conn->read_buffer_used);
-        UVHTTP_LOG_DEBUG("on_read: parser->data = %p, conn = %p\n",
-                         parser->data, conn);
-        parse_err =
-            llhttp_execute(parser, conn->read_buffer, conn->read_buffer_used);
-        enum llhttp_errno err = parse_err;
-        /* HPE_PAUSED_UPGRADE is the normal result for Upgrade requests
-         * (WebSocket handshake): the request was fully parsed and the
-         * connection is being handed over to the upgraded protocol.
-         * HPE_PAUSED is returned when a pipelined second request is refused
-         * (on_message_begin pauses); the first response is still in flight.
-         * Neither is a parse error. */
-        if (err != HPE_OK && err != HPE_PAUSED_UPGRADE &&
-            err != HPE_PAUSED) {
-            const char* err_name = llhttp_errno_name(err);
-            UVHTTP_LOG_ERROR("HTTP parse error: %d (%s)\n", err,
-                             err_name ? err_name : "unknown");
-            UVHTTP_LOG_ERROR("HTTP parse error reason: %s\n",
-                             llhttp_get_error_reason(parser));
-            uvhttp_log_safe_error(err, "http_parse", err_name);
-            /* Parse failures have no caller to return to — report them
-             * through the server's observer seam before closing. */
-            if (conn->server && conn->server->error_callback) {
-                /* llhttp_errno values are small positive integers; casting
-                 * them to uvhttp_error_t produced codes outside the enum and
-                 * uvhttp_error_string returned "Unknown error". Map to the
-                 * library's protocol-level error instead; the raw errno is
-                 * already in the log line above. */
-                conn->server->error_callback(
-                    conn->server, UVHTTP_ERROR_INVALID_PARAM, conn,
-                    conn->server->error_callback_user_data);
-            }
-            /* async close connection on parse error */
-            uvhttp_connection_close(conn);
-            return;
-        }
-
-        /* on_body paused because the request body exceeded the configured
-         * limit (or allocation failed). Send a real status before closing so
-         * the peer can distinguish 413 from a dropped connection. */
-        if (conn->body_error_status && conn->response) {
-            int status = conn->body_error_status;
-            conn->body_error_status = 0;
-            conn->response->keepalive = 0;
-            uvhttp_response_set_status(conn->response, status);
-            uvhttp_response_set_header(conn->response,
-                                       UVHTTP_HEADER_CONTENT_TYPE,
-                                       UVHTTP_CONTENT_TYPE_TEXT);
-            const char* body = (status == UVHTTP_STATUS_REQUEST_ENTITY_TOO_LARGE)
-                                   ? "Payload Too Large"
-                                   : "Internal Server Error";
-            uvhttp_response_set_body(conn->response, body, strlen(body));
-            uvhttp_response_send(conn->response);
-            conn->read_buffer_used = 0;
-            return;
-        }
-
-        UVHTTP_LOG_DEBUG(
-            "on_read: llhttp_execute success, parsing_complete = %d\n",
-            conn->parsing_complete);
-    } else {
-        UVHTTP_LOG_ERROR("on_read: parser is NULL\n");
-    }
-
-#if UVHTTP_FEATURE_WEBSOCKET
-    /* A client may write its first WebSocket frame in the same TCP write (or
-     * TLS record batch) as the upgrade request. llhttp stops at the upgrade
-     * boundary and leaves those bytes unconsumed; switch_to_websocket has
-     * already installed the WS read callback on an empty buffer, so without
-     * this hand-off the first frame is silently dropped. error_pos for
-     * HPE_PAUSED_UPGRADE is exactly the byte after the request headers. */
-    if (parse_err == HPE_PAUSED_UPGRADE && conn->ws_connection) {
-        const char* stop = llhttp_get_error_pos(parser);
-        if (stop && stop >= conn->read_buffer &&
-            stop <= conn->read_buffer + conn->read_buffer_used) {
-            size_t consumed = (size_t)(stop - conn->read_buffer);
-            size_t remaining = conn->read_buffer_used - consumed;
-            if (remaining > 0) {
-                int ws_rc = uvhttp_ws_process_data(
-                    (uvhttp_ws_connection_t*)conn->ws_connection,
-                    (const uint8_t*)(conn->read_buffer + consumed), remaining);
-                if (ws_rc != 0) {
-                    /* Same RFC 6455 §7.1.7 response as the normal WS read
-                     * path: a malformed first frame still gets a 1002 Close
-                     * before the connection is torn down. */
-                    uvhttp_ws_close(NULL,
-                                    (uvhttp_ws_connection_t*)conn->ws_connection,
-                                    1002, "protocol error");
-                    uvhttp_connection_websocket_close(conn);
-                    return;
-                }
-            }
-        }
-    }
-#endif
-
-    /* Backpressure: if queued writes are large, stop reading until the write
-     * completion callback drains the queue. Explicitly passing the queue size
-     * keeps the decision testable without a real backlog. */
-    uvhttp_connection_apply_backpressure(
-        conn, uv_stream_get_write_queue_size(conn->stream));
-
-    /* Clear read buffer after parsing */
-    conn->read_buffer_used = 0;
-#if UVHTTP_FEATURE_TLS
-    /* Ciphertext buffer is drained by mbedtls; any remainder waits for the
-     * next read callback. */
-    (void)0;
-#endif
+    process_http_buffer(conn);
 }
 
 void uvhttp_connection_apply_backpressure(uvhttp_connection_t* conn,
@@ -1437,6 +1473,18 @@ static void on_idle_restart_read(uv_idle_t* handle) {
     if (uvhttp_connection_restart_read(conn) != 0) {
         // restart failed, close connection
         uvhttp_connection_close(conn);
+        return;
+    }
+
+    /* A pipelined request paused the parser; its bytes were preserved in
+     * read_buffer and restart_read just reset the parse state. Parse them
+     * now - no new socket data may arrive to trigger on_read. The flag lets
+     * on_message_begin tell this one-request resume apart from a client that
+     * pipelined more requests than the single request/response pair holds. */
+    if (conn->read_buffer_used > 0) {
+        conn->need_restart_read = 1;
+        process_http_buffer(conn);
+        conn->need_restart_read = 0;
     }
 }
 

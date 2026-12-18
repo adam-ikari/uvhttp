@@ -173,11 +173,14 @@ static int on_message_begin(llhttp_t* parser) {
      * the client pipelined two requests in one read window. This server
      * holds a single request/response pair per connection and has no
      * response queue, so continuing would overwrite the in-flight response
-     * (and can free the body its uv_write still references). Pause parsing
-     * and close after the current response; the remaining bytes are dropped
-     * rather than answered out of order. */
+     * (and can free the body its uv_write still references). Pause parsing:
+     * on_read preserves the unconsumed bytes, and the idle restart after the
+     * current response resets the parser and feeds them back. */
     if (conn->parsing_complete) {
-        if (conn->response) {
+        if (conn->need_restart_read && conn->response) {
+            /* Already resuming one preserved request and another one follows:
+             * the client pipelined more than one pending request. Let the
+             * in-flight response finish with keep-alive off, then close. */
             conn->response->keepalive = 0;
         }
         return HPE_PAUSED;
