@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-18T12:48:21.736Z._
+_Auto-generated. Last updated 2026-12-18T13:31:35.114Z._
 
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
 - [api-atomicity-audit](pages/api-atomicity-audit.md) — category: decision | tags: [api, atomicity, orthogonality, audit, v2.10] | # API 原子化审计 — 状态更新（2026-11-25）
@@ -32,6 +32,7 @@ _Auto-generated. Last updated 2026-12-18T12:48:21.736Z._
 - [macos-cross-platform-build](pages/macos-cross-platform-build.md) — category: decision | tags: [ci, portability, macos, build] | # macOS 跨平台编译：5 个 GNU-only 障碍与 non-blocking 门禁
 - [middleware-stop-does-not-short-circuit-handler](pages/middleware-stop-does-not-short-circuit-handler.md) — category: decision | tags: [middleware, api, defect, v2.10] | # 中间件 STOP 现已可真正短路 handler 体（2026-11-24 修复）
 - [no-config-file-parsing](pages/no-config-file-parsing.md) — category: decision | tags: [config, scope, roadmap] | ## 约束（2026-10-17 用户确认，记录为项目约束）
+- [nobody-statuses-suppress-body](pages/nobody-statuses-suppress-body.md) — category: decision | tags: [response, rfc9110, content-length, keep-alive] | # 1xx/204/205/304 不许带 body 与 Content-Length
 - [perf-regression-gate](pages/perf-regression-gate.md) — category: decision | tags: [performance, benchmark, ci, gate] | ## 现状
 - [performance-benchmark-update](pages/performance-benchmark-update.md) — category: decision | tags: [performance, benchmark, release-v2.6.2] | ## 变更（v2.7.0，commit aecb053，2026-08-21）
 - [production-readiness-push](pages/production-readiness-push.md) — category: decision | tags: [production, roadmap, audit, api, ops] | # 生产级可用推进（2026-11-26）— 内部审计全部清空

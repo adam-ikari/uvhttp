@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [test, integration, assert, ci, cleanup]
 created: "2026-09-30T16:31:48"
-updated: "2026-10-01T01:40:43"
+updated: "2026-12-18T21:31:35"
 ---
 
 <!-- compiled_truth -->
@@ -13,79 +13,42 @@ updated: "2026-10-01T01:40:43"
 
 ## 结论
 
-`test/integration/*.c` 的 19 个文件**没有一个是自动化测试**。它们全部是「启动一个长驻 HTTP server，等外部 curl/wrk 驱动，靠人看输出或计数」的手动工具。
-
-CMake 的 `add_test` 只注册 `test/unit/*.cpp`（gtest）。integration 目录的
-文件被 `file(GLOB INTEGRATION_TEST_FILES ...)` 编译进 `dist/bin/`，但**从不注册
-进 ctest**——这是有意的：它们跑 `uv_run(loop, UV_RUN_DEFAULT)` 永不返回，
-注册进去会撞 `ctest --timeout 90` 被杀。
-
-所以 CI 一次都不执行它们。这本身不算错（它们是工具），**但放在 `test/` 目录
-下会让人误以为 CI 在跑**。
+`test/integration/*.c` 的 19 个文件**没有一个是自动化测试**。它们全部是
+「启动一个长驻 HTTP server，等外部 curl/wrk 驱动，靠人看输出或计数」的手动
+工具。CMake 的 `add_test` 只注册 `test/unit/*.cpp`（gtest），integration 目录
+仅被编译、从不进入 ctest——这是有意的：它们跑
+`uv_run(loop, UV_RUN_DEFAULT)` 永不返回，注册进去会撞 `ctest --timeout 90`。
 
 ## 更严重的一类：assert 在 Release 下全部失效
 
-其中 4 个文件（42 处）只依赖 `assert()` 做验证：
+其中 4 个文件（42 处）只依赖 `assert()`：`test_middleware_compile_time.c`(15)、
+`test_e2e_real.c`(14)、`test_https_e2e.c`(11)、`test_e2e_simple.c`(2)。
+Release 定义 `NDEBUG`，断言全部展开为 no-op（`nm ... | grep -c __assert_fail`
+= 0）。exit=0 不是「通过」，是「什么都没检查」——比没有测试更糟，因为它伪装成
+验证。
 
-| 文件 | assert 数 |
-|---|---|
-| `test_middleware_compile_time.c` | 15 |
-| `test_e2e_real.c` | 14 |
-| `test_https_e2e.c` | 11 |
-| `test_e2e_simple.c` | 2 |
+## 处置（已执行，61dbd69 / #411）
 
-CI 与本地都用 `-DCMAKE_BUILD_TYPE=Release`，而 Release 定义 `NDEBUG`，
-`assert()` 全部展开为 no-op。验证：
+1. 删除 4 个纯 assert 文件（Release 下无验证能力）。
+2. 其余 15 个长驻 server + `test_static/` + `websocket_test.html` 移到仓库根
+   `manual/`；`manual/README.md` 写明非自动化、需手动启动、assert 无效。
+3. CMake glob 从 `test/integration/*.c` 改为 `manual/*.c`（仍编译，仍不注册
+   ctest），`test/integration` 目录删除。
+4. 文档同步：CONTRIBUTING「选择测试形态」明确 `manual/*.c` 不注册 ctest，
+   要进 CI 必须放 `test/unit/`；TESTING_STANDARDS（EN/ZH）与 test/README 同步。
 
-    nm build/dist/bin/test_middleware_compile_time | grep -c __assert_fail
-    0
+## 判据（保留）
 
-**这 4 个文件在 Release 下一个断言都不执行**。它们 exit=0 不是"通过"，是
-"什么都没检查"。人手动跑它们时会得到虚假的绿灯——这比"没有测试"更糟，
-因为它伪装成验证。
+- 名字（`_e2e`、`_integration`）不改变「需要外部驱动」的事实，分类按结构。
+- 验证手段在目标构建类型下必须真实存在：Release + assert = 恒真。
+- 目录位置本身就是信号：放在 `test/` 下会让人以为 CI 在跑。
 
-## 分类（按实际结构，不是按文件名）
+## 顺带：本地构建的盲区
 
-读 `test_rate_limit_e2e.c` 等文件确认：全部是
-
-```c
-uvhttp_server_listen(...);
-printf("按 Ctrl+C 停止服务器\n");
-uv_run(loop, UV_RUN_DEFAULT);   /* 永不返回 */
-```
-
-无论它叫 `_e2e`、`_integration` 还是 `test_route`，结构完全一样。**"e2e"
-这个名字不改变它需要外部驱动的事实**。
-
-## 处置建议（未执行，待决策）
-
-删除/移动属于破坏性操作，且这些文件不是本会话写的，所以只记录不执行。
-
-1. **4 个纯 assert 文件**：断言在 Release 下不存在，留着只会给人虚假绿灯。
-   删掉，或改写成 gtest（放 `test/unit/`，那样才会被 CI 跑）。
-2. **其余 15 个长驻 server**：移到 `examples/` 或新目录 `manual/`，并在该
-   目录 README 写明"这些不是 CI 测试，需手动启动 + curl"。留在 `test/` 下
-   是持续误导。
-3. 无论怎么处置，CMake 的 `INTEGRATION_TEST_FILES` glob 与
-   `add_test` 的缺口值得在 CONTRIBUTING 里写清（已有一节「选择测试形态」，
-   应补充"integration 目录的文件不会被执行"这一点，见下）。
-
-## 顺带：本地构建的盲区（本次实际踩到）
-
-`src/uvhttp_lru_cache.c` 的**整个内容**被 `#if UVHTTP_FEATURE_STATIC_FILES` 包裹。
-本地默认 `build/` 是 `STATIC_FILES=OFF`，所以**这个文件在本地根本不编译**——
-在本地 build/ 下做任何验证都碰不到它。只有 `build-matrix` 的 `static-files`
-条目会编它。
-
-后果实测（#409）：给该文件加 `UVHTTP_UNUSED` 后，本地 `make uvhttp` 通过
-（因为文件没编），CI 的 static-files 矩阵立刻报 `UVHTTP_UNUSED undeclared`
-（该文件没 include `uvhttp_features.h`，靠间接包含拿到 `UVHTTP_FEATURE_STATIC_FILES`
-却拿不到 `UVHTTP_UNUSED`）。
-
-**判据**：改某个 `.c` 之前先确认它在**哪些配置下会被编译**。
-`grep -rn 'if UVHTTP_FEATURE' src/<file>.c` 就能看出来。若被 feature 宏
-整体包裹，本地默认构建的通过**不构成任何证据**，必须用该 feature 开启的
-配置单独构建一次。
+`src/uvhttp_lru_cache.c` 整个内容被 `#if UVHTTP_FEATURE_STATIC_FILES` 包裹，
+默认构建根本不编译它。改 `.c` 前先
+`grep -rn 'if UVHTTP_FEATURE' src/<file>.c` 确认它在哪些配置下被编译；
+被整体包裹时，本地默认构建的通过不构成证据。
 
 
 ## Timeline
@@ -106,4 +69,16 @@ uv_run(loop, UV_RUN_DEFAULT);   /* 永不返回 */
   kind: decision
   summary: "19 个 integration 文件处置完毕：删 4 个纯 assert + 移 15 个长驻 server 到 manual/，test/integration 目录删除，全部文档同步"
   source: "处置执行（2026-09-30）"
+  affects: [integration-tests-are-servers]
+
+- time: 2026-12-18T21:31:35
+  kind: decision
+  summary: "已处置：4 个纯 assert 文件删除，15 个长驻 server 移到 manual/，test/integration 删除"
+  source: "61dbd69 (#411)"
+  affects: [integration-tests-are-servers]
+
+- time: 2026-12-18T21:31:35
+  kind: evidence
+  summary: "compiled truth 与已执行的处置对齐：test/integration 已删除，15 个 server 在 manual/，4 个 assert 文件已删"
+  source: 61dbd69
   affects: [integration-tests-are-servers]
