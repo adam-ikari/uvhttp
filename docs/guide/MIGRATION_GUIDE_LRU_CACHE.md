@@ -85,7 +85,7 @@ The cache now uses a single threshold (90%) instead of dual thresholds (80%/95%)
 
 **After:**
 - Eviction starts at 90% capacity
-- Batch size: 2 entries (configurable via `uvhttp_lru_cache_set_batch_eviction_size()`)
+- Batch size: 10 entries by default (configurable via `uvhttp_lru_cache_set_batch_eviction_size()`)
 
 ### Synchronous Eviction
 
@@ -126,7 +126,7 @@ uvhttp_lru_cache_create(1024 * 1024, 1000, 3600, &cache);
 You can configure the number of entries to evict per batch:
 
 ```c
-// Set batch eviction size (default: 2)
+// Set batch eviction size (default: 10)
 uvhttp_lru_cache_set_batch_eviction_size(cache, 5);
 ```
 
