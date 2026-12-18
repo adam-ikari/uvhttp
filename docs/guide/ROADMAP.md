@@ -37,7 +37,7 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 
 ### Quality Infrastructure
 
-- 147 unit tests in the default configuration (148 with static files, 100 in the minimal cut), all green
+- 140 CTest targets in the default configuration (150 with all features, 103 in the minimal cut), all green
 - ASan runs in the pre-release gate; UBSan, stress, and coverage run nightly
 - Coverage floor enforced (79% lines / 93% functions / 71% branches; baseline 80.4 / 94.8 / 72.5)
 - `make verify-release-gate` mirrors the six release-gate configurations locally
