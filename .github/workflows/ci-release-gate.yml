@@ -167,6 +167,10 @@ jobs:
             description: "链接时优化（改变栈布局，暴露未初始化内存）"
             flags: "-DENABLE_LTO=ON"
             run-tests: true
+          - name: dev-mode
+            description: "开发模式（日志代码真实编译，默认关闭）"
+            flags: "-DENABLE_DEV_MODE=ON"
+            run-tests: true
 
     steps:
       - name: Checkout code

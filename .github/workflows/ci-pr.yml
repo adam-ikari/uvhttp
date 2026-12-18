@@ -226,6 +226,9 @@ jobs:
           - name: async-stop
             description: "跨线程 stop（uv_async_t 路径，默认关闭）"
             flags: "-DENABLE_ASYNC_STOP=ON"
+          - name: dev-mode
+            description: "开发模式（日志代码真实编译，默认关闭）"
+            flags: "-DENABLE_DEV_MODE=ON"
 
     steps:
       - name: Checkout code
