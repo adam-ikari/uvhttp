@@ -33,9 +33,13 @@
 
 #include "uvhttp.h"
 
+#include <arpa/inet.h>
 #include <atomic>
 #include <fcntl.h>
 #include <functional>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
 #include <gtest/gtest.h>
 #include <sstream>
 #include <stdio.h>
@@ -1549,6 +1553,96 @@ TEST_F(E2EAutomatedTest, WebSocketUpgradeOverTls) {
         << raw;
     EXPECT_NE(raw.find("hello"), std::string::npos)
         << "WS echo over TLS missing: " << raw;
+}
+#endif
+
+#if UVHTTP_FEATURE_WEBSOCKET
+static std::atomic<int> g_ws_error_calls{0};
+static std::atomic<int> g_ws_error_code{0};
+
+static int ws_count_error(uvhttp_ws_connection_t* ws, int code,
+                          const char* msg) {
+    (void)ws;
+    (void)msg;
+    g_ws_error_code.store(code);
+    g_ws_error_calls.fetch_add(1);
+    return 0;
+}
+
+static int ws_raw_connect(int port) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static bool ws_read_until_header(int fd, std::string* out, int ms) {
+    char buf[4096];
+    for (int waited = 0; waited < ms; waited += 20) {
+        struct pollfd pfd = {fd, POLLIN, 0};
+        if (poll(&pfd, 1, 20) <= 0) {
+            continue;
+        }
+        ssize_t n = recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) {
+            return false;
+        }
+        out->append(buf, (size_t)n);
+        if (out->find("\r\n\r\n") != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* A malformed frame after the upgrade must reach the embedder's on_error,
+ * not just tear the connection down. */
+TEST_F(E2EAutomatedTest, WebSocketProtocolErrorInvokesUserErrorHandler) {
+    g_ws_error_calls = 0;
+    g_ws_error_code = 0;
+    uvhttp_ws_handler_t ws_handler = {};
+    ws_handler.on_error = ws_count_error;
+    ASSERT_EQ(uvhttp_server_register_ws_handler(server_->server(), "/wserr",
+                                                &ws_handler),
+              UVHTTP_OK);
+    server_->set_router();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    int fd = ws_raw_connect(port);
+    ASSERT_GE(fd, 0);
+    std::string msg =
+        "GET /wserr HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n";
+    /* Masked frame with reserved opcode 0x3: a protocol error. */
+    const unsigned char frame[] = {0x83, 0x81, 0x01, 0x02, 0x03, 0x04, 'A'};
+    msg.append((const char*)frame, sizeof(frame));
+    ASSERT_EQ(send(fd, msg.data(), msg.size(), 0), (ssize_t)msg.size());
+
+    std::string raw;
+    bool upgraded = ws_read_until_header(fd, &raw, 2000);
+    EXPECT_TRUE(upgraded) << raw;
+    EXPECT_NE(raw.find("101"), std::string::npos) << raw;
+
+    for (int i = 0; i < 200 && g_ws_error_calls.load() == 0; ++i) {
+        usleep(5000);
+    }
+    close(fd);
+    EXPECT_GE(g_ws_error_calls.load(), 1)
+        << "user on_error was never invoked for a protocol error";
+    EXPECT_NE(g_ws_error_code.load(), 0);
 }
 #endif
 

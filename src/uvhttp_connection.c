@@ -243,6 +243,11 @@ static int tls_decrypt_pending(uvhttp_connection_t* conn, size_t start) {
 static void arm_tls_writable_poll(uvhttp_connection_t* conn);
 #endif
 
+#if UVHTTP_FEATURE_WEBSOCKET
+static int on_websocket_error(uvhttp_ws_connection_t* ws_conn, int error_code,
+                              const char* error_msg);
+#endif
+
 /* Parse the plaintext currently in read_buffer. Called from on_read and,
  * after a keep-alive restart, from the idle callback that re-parses bytes
  * preserved when a pipelined message paused the parser. */
@@ -399,6 +404,9 @@ static void process_http_buffer(uvhttp_connection_t* conn) {
                     /* Same RFC 6455 §7.1.7 response as the normal WS read
                      * path: a malformed first frame still gets a 1002 Close
                      * before the connection is torn down. */
+                    on_websocket_error(
+                        (uvhttp_ws_connection_t*)conn->ws_connection, ws_rc,
+                        uvhttp_error_string((uvhttp_error_t)ws_rc));
                     uvhttp_ws_close(NULL,
                                     (uvhttp_ws_connection_t*)conn->ws_connection,
                                     1002, "protocol error");
@@ -1644,6 +1652,10 @@ static void on_websocket_read(uv_stream_t* stream, ssize_t nread,
     }
     if (result != 0) {
         UVHTTP_LOG_ERROR("WebSocket data processing failed: %d\n", result);
+        /* Give the embedder's error handler the reason before the close
+         * callback runs. */
+        on_websocket_error(ws_conn, (int)result,
+                           uvhttp_error_string((uvhttp_error_t)result));
         /* RFC 6455 §7.1.7: on a protocol error, send a Close frame with
          * status 1002 (protocol error) before tearing down the TCP
          * connection (review M5). Best effort — send_frame may itself
