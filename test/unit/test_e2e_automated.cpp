@@ -1557,3 +1557,31 @@ TEST_F(E2EAutomatedTest, TlsSessionIsReused) {
     EXPECT_NE(out.find("Reused"), std::string::npos) << out;
 }
 #endif
+
+#if UVHTTP_FEATURE_TLS
+/* Two pipelined requests in one TLS record batch: the first response's TLS
+ * write is synchronous, so the library must schedule the read restart itself
+ * (no uv_write completion fires). If it does not, the second request is
+ * never parsed and only one response comes back. */
+TEST_F(E2EAutomatedTest, TlsPipelinedRequestsBothAnswered) {
+    server_->add_route_method("/p1", UVHTTP_GET, handler_hello);
+    server_->add_route_method("/p2", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    std::string out = run_capture(
+        "printf 'GET /p1 HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n"
+        "GET /p2 HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n' | "
+        "timeout 2 openssl s_client -quiet -connect 127.0.0.1:" +
+        std::to_string(port) + " 2>/dev/null");
+    size_t n = 0;
+    for (size_t pos = out.find("HTTP/1.1 200");
+         pos != std::string::npos;
+         pos = out.find("HTTP/1.1 200", pos + 9)) {
+        n++;
+    }
+    EXPECT_EQ(n, 2u) << out;
+}
+#endif
