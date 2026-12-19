@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, tsan, threading, ci]
 created: "2026-12-17T09:58:44"
-updated: "2026-12-19T09:07:29"
+updated: "2026-12-19T10:12:26"
 ---
 
 <!-- compiled_truth -->
@@ -81,4 +81,10 @@ TSAN 只有在噪声清零后才有价值；先修脚手架，再把门禁接进
   kind: evidence
   summary: "2026-12-19 当前树复核：TSAN 全量 153/153、0 warnings（含新增 TLS/wss/Date/400 等用例），nightly test-tsan 门禁有依据"
   source: cfdc3e6
+  affects: [tsan-not-a-gate-races-in-tests]
+
+- time: 2026-12-19T10:12:26
+  kind: evidence
+  summary: "docs/dev/CI_CD.md 同步：PR matrix 10 个配置、release-gate 12 个、nightly 含 TSAN、ubuntu-build 含安装消费者冒烟与嵌入示例运行（709f247）"
+  source: 709f247
   affects: [tsan-not-a-gate-races-in-tests]
