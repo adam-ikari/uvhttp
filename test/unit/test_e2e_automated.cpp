@@ -390,6 +390,10 @@ class E2ETestServer {
     uvhttp_server_t* server() {
         return server_;
     }
+    /* Borrowed while the server is alive (it owns the context). */
+    uvhttp_tls_context_t* tls_context() {
+        return tls_ctx_;
+    }
     uvhttp_router_t* router() {
         return router_;
     }
@@ -449,6 +453,7 @@ class E2ETestServer {
         }
         ASSERT_EQ(uvhttp_server_enable_tls(server_, tls), UVHTTP_OK);
         tls_ = true;
+        tls_ctx_ = tls; /* borrowed: server_ owns it until stop() */
     }
 #endif
 
@@ -462,6 +467,7 @@ class E2ETestServer {
     bool running_;
     bool valid_;
     bool tls_ = false;
+    uvhttp_tls_context_t* tls_ctx_ = nullptr;
     std::atomic<bool> loop_thread_running_;
     std::thread loop_thread_;
 };
@@ -1725,5 +1731,32 @@ TEST_F(E2EAutomatedTest, TlsSniSelectsCertificate) {
     std::string without_sni = run_capture(base + " 2>&1");
     EXPECT_NE(without_sni.find("CN = localhost"), std::string::npos)
         << without_sni;
+}
+#endif
+
+#if UVHTTP_FEATURE_TLS
+/* A failed key load must not destroy the working key: the next handshake
+ * still succeeds. */
+TEST_F(E2EAutomatedTest, FailedKeyLoadKeepsWorkingTls) {
+    server_->add_route_method("/kk", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+    const std::string url = "https://127.0.0.1:" + std::to_string(port) + "/kk";
+
+    auto get = [&] {
+        return run_capture("curl -sk --connect-timeout 2 --max-time 5 "
+                           "-w '%{http_code}' -o /dev/null '" + url + "'");
+    };
+    EXPECT_EQ(get(), "200");
+
+    server_->on_loop([&] {
+        EXPECT_NE(uvhttp_tls_context_load_private_key(server_->tls_context(),
+                                                     "/nonexistent.key"),
+                  UVHTTP_OK);
+    });
+
+    EXPECT_EQ(get(), "200") << "a failed key load broke the live TLS context";
 }
 #endif
