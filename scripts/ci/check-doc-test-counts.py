@@ -5,6 +5,10 @@ Docs state things like "passes 140/140 CTest targets" (EN) or "140/140 个
 CTest 目标" (ZH). Those numbers go stale whenever a test is added, and the
 doc-sync check only compares EN/ZH structure, not truth.
 
+A line carrying `<!-- test-count: ignore -->` is skipped: a doc that quotes
+the count of another configuration on purpose can opt out explicitly instead
+of relying on the scanner's heuristics.
+
 Usage: scripts/ci/check-doc-test-counts.py [build-dir]
 Exit 0 when every count matches (or none are found), 1 otherwise.
 """
@@ -63,6 +67,8 @@ def main():
             for line_no, line in enumerate(f, 1):
                 # Version-history rows quote the count of their release.
                 if line.lstrip().startswith("| **v"):
+                    continue
+                if "test-count: ignore" in line:
                     continue
                 for m in COUNT_RE.finditer(line):
                     if int(m.group(1)) != expected:
