@@ -11,6 +11,11 @@ a mismatch is an error, not a silent pass.
 Usage:
   scripts/ci/check-format-ratchet.py            # check
   scripts/ci/check-format-ratchet.py --update   # rewrite baseline (same version)
+  scripts/ci/check-format-ratchet.py --update --force  # allow raising entries
+
+--update refuses to raise any file's baseline (the ratchet only turns one
+way); --force is for the rare case where a dependency's formatting change is
+accepted deliberately.
 """
 
 import json
@@ -55,7 +60,9 @@ def violation_count(path):
 
 
 def main():
-    update = "--update" in sys.argv[1:]
+    args = sys.argv[1:]
+    update = "--update" in args
+    force = "--force" in args
     version = clang_format_version()
 
     baseline = {"version": version, "files": {}}
@@ -78,6 +85,17 @@ def main():
             worse.append((path, allowed, count))
 
     if update:
+        # The ratchet only turns one way: updating must not bless new debt.
+        raised = [(path, allowed, current.get(path, 0))
+                  for path, allowed in baseline.get("files", {}).items()
+                  if current.get(path, 0) > allowed]
+        raised += [(path, 0, count) for path, count in current.items()
+                   if path not in baseline.get("files", {}) and count > 0]
+        if raised and not force:
+            for path, allowed, count in raised:
+                print(f"{path}: refusing to raise baseline "
+                      f"{allowed} -> {count} (use --force)")
+            return 1
         with open(BASELINE, "w", encoding="utf-8") as f:
             json.dump({"version": version, "files": current}, f,
                       indent=2, sort_keys=True)
