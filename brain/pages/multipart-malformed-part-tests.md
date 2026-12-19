@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [multipart, test, security, upload]
 created: "2026-12-18T23:40:36"
-updated: "2026-12-18T23:40:36"
+updated: "2026-12-20T05:41:21"
 ---
 
 <!-- compiled_truth -->
@@ -58,4 +58,10 @@ updated: "2026-12-18T23:40:36"
   kind: decision
   summary: "三条畸形 part 头错误路径；两条变异负控；第三条因越界风险不做删除守卫变异"
   source: 656c4db
+  affects: [multipart-malformed-part-tests]
+
+- time: 2026-12-20T05:41:21
+  kind: decision
+  summary: "boundary 行允许 RFC 2046 transport-padding（LWSP）：BOUNDARY_SUFFIX 在 suffix_pos==0 跳过空格/制表符，不再整包拒绝；0/1/5/64 分块测试，去掉分支则红（dcc8d87）"
+  source: dcc8d87
   affects: [multipart-malformed-part-tests]
