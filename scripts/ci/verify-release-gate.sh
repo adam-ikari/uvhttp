@@ -10,6 +10,7 @@
 #
 # Run from anywhere:  bash scripts/ci/verify-release-gate.sh
 # Override output root: BUILD_ROOT=/path bash scripts/ci/verify-release-gate.sh
+# Run a subset:         CONFIG_FILTER="lto mimalloc" bash scripts/ci/verify-release-gate.sh
 
 set -uo pipefail
 
@@ -28,6 +29,10 @@ CONFIGS=(
   "custom-alloc|-DUVHTTP_ALLOCATOR_TYPE=2 -DBUILD_WITH_MIMALLOC=OFF|yes"
   "examples-static|-DBUILD_EXAMPLES=ON -DBUILD_WITH_STATIC_FILES=ON|no"
   "tls-only|-DBUILD_WITH_HTTPS=ON -DBUILD_WITH_WEBSOCKET=OFF|yes"
+  "async-stop|-DENABLE_ASYNC_STOP=ON|yes"
+  "lto|-DENABLE_LTO=ON|yes"
+  "dev-mode|-DENABLE_DEV_MODE=ON|yes"
+  "mimalloc|-DUVHTTP_ALLOCATOR_TYPE=1 -DBUILD_WITH_MIMALLOC=ON|yes"
 )
 
 mkdir -p "$BUILD_ROOT"
@@ -40,6 +45,11 @@ total=0
 
 for entry in "${CONFIGS[@]}"; do
   IFS='|' read -r name flags run_tests <<<"$entry"
+  # Optional narrow run: CONFIG_FILTER="lto mimalloc" runs only those.
+  if [ -n "${CONFIG_FILTER:-}" ] &&
+     ! printf '%s\n' ${CONFIG_FILTER} | grep -qx "$name"; then
+    continue
+  fi
   total=$((total + 1))
   dir="$BUILD_ROOT/$name"
   # Logs live outside the build tree so they survive the per-config cleanup.
@@ -48,8 +58,8 @@ for entry in "${CONFIGS[@]}"; do
   log_test="$BUILD_ROOT/$name-test.log"
   echo "==> [$name] cmake $flags"
 
-  # Each target compiles the sources independently; six full trees exhaust
-  # /tmp. Clean the build tree on every exit path, keeping only the logs.
+  # Each target compiles the sources independently; many full trees exhaust
+  # the disk. Clean the build tree on every exit path, keeping only the logs.
   if ! cmake -S "$ROOT" -B "$dir" -DCMAKE_BUILD_TYPE=Release $flags >"$log_cfg" 2>&1; then
     echo "FAIL [$name] configure"; tail -5 "$log_cfg"; failed=$((failed + 1)); rm -rf "$dir"; continue
   fi

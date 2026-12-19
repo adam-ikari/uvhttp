@@ -17,7 +17,7 @@ help:
 	@echo "Test targets:"
 	@echo "  make test               - Run tests"
 	@echo "  make verify-memory-safety - ASan + UBSan gate"
-	@echo "  make verify-release-gate  - Mirror ci-release-gate's 6 compile/test configs"
+	@echo "  make verify-release-gate  - Mirror ci-release-gate's build matrix locally"
 	@echo "  make coverage           - Generate coverage report"
 	@echo ""
 	@echo "Quality targets:"
