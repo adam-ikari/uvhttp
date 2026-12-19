@@ -424,7 +424,7 @@ class E2ETestServer {
 #if UVHTTP_FEATURE_TLS
     /* Hand a loaded TLS context to the server (it takes ownership). Must be
      * called before start(): listen() decides the accept path from it. */
-    void enable_tls(bool require_client_cert = false) {
+    void enable_tls(bool require_client_cert = false, bool with_sni = false) {
         uvhttp_tls_context_t* tls = nullptr;
         ASSERT_EQ(uvhttp_tls_context_new(&tls), UVHTTP_OK);
         ASSERT_EQ(uvhttp_tls_context_load_cert_chain(
@@ -433,6 +433,13 @@ class E2ETestServer {
         ASSERT_EQ(uvhttp_tls_context_load_private_key(
                       tls, uvhttp_test_cert_path("server.key").c_str()),
                   UVHTTP_OK);
+        if (with_sni) {
+            ASSERT_EQ(uvhttp_tls_context_add_certificate(
+                          tls, "second.example",
+                          uvhttp_test_cert_path("server2.crt").c_str(),
+                          uvhttp_test_cert_path("server2.key").c_str()),
+                      UVHTTP_OK);
+        }
         if (require_client_cert) {
             ASSERT_EQ(uvhttp_tls_context_load_ca_file(
                           tls, uvhttp_test_cert_path("ca.crt").c_str()),
@@ -1676,5 +1683,34 @@ TEST_F(E2EAutomatedTest, StaticTraversalVariantsNeverEscapeRoot) {
     unlink(ok_file.c_str());
     rmdir(public_dir.c_str());
     rmdir(parent);
+}
+#endif
+
+#if UVHTTP_FEATURE_TLS
+/* SNI selects a per-hostname certificate (uvhttp_tls_context_add_certificate).
+ * openssl prints the negotiated certificate chain, so the subject is the
+ * observable: second.example with the matching servername, localhost
+ * otherwise. */
+TEST_F(E2EAutomatedTest, TlsSniSelectsCertificate) {
+    server_->add_route_method("/sni", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls(/*require_client_cert=*/false, /*with_sni=*/true);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string base =
+        "printf 'GET / HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n' | "
+        "timeout 2 openssl s_client -connect 127.0.0.1:" +
+        std::to_string(port);
+    /* openssl 3 prints "subject=CN = <name>"; match the subject line so a
+     * stray mention of the hostname elsewhere in the output cannot pass. */
+    std::string with_sni =
+        run_capture(base + " -servername second.example 2>&1");
+    EXPECT_NE(with_sni.find("CN = second.example"), std::string::npos)
+        << with_sni;
+
+    std::string without_sni = run_capture(base + " 2>&1");
+    EXPECT_NE(without_sni.find("CN = localhost"), std::string::npos)
+        << without_sni;
 }
 #endif
