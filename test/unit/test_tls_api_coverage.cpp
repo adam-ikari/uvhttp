@@ -536,3 +536,44 @@ TEST(UvhttpTlsApiCoverageTest, GetCertSerialValid) {
     EXPECT_GT(result, 0);
     mbedtls_x509_crt_free(&cert);
 }
+/* ========== SNI 证书表的容量与替换 ========== */
+
+TEST(UvhttpTlsApiCoverageTest, AddCertificateFillsTableAndRejectsNinth) {
+    const std::string cert = uvhttp_test_cert_path("server2.crt");
+    const std::string key = uvhttp_test_cert_path("server2.key");
+
+    uvhttp_tls_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+
+    for (int i = 0; i < 8; ++i) {
+        std::string host = "host" + std::to_string(i) + ".example";
+        EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, host.c_str(),
+                                                     cert.c_str(),
+                                                     key.c_str()),
+                  UVHTTP_OK)
+            << host;
+    }
+
+    /* The ninth distinct hostname does not fit, and the API says so instead
+     * of silently dropping or overwriting an entry. */
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "overflow.example",
+                                                 cert.c_str(), key.c_str()),
+              UVHTTP_ERROR_TLS_CONTEXT);
+
+    /* Replacing an existing hostname still works while the table is full. */
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "host0.example",
+                                                 cert.c_str(), key.c_str()),
+              UVHTTP_OK);
+
+    /* Invalid hostnames are rejected before the table is touched. */
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "", cert.c_str(),
+                                                 key.c_str()),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+    std::string too_long(300, 'a');
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(
+                  ctx, too_long.c_str(), cert.c_str(), key.c_str()),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+
+    uvhttp_tls_context_free(ctx);
+}
