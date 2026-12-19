@@ -318,6 +318,10 @@ int uvhttp_multipart_feed(uvhttp_multipart_parser_t* parser, const char* data,
                 parser->suffix_pos = 1;
             } else if (parser->suffix_pos == 0 && c == '-') {
                 parser->suffix_pos = 2;
+            } else if (parser->suffix_pos == 0 && (c == ' ' || c == '\t')) {
+                /* RFC 2046 §5.1.1 transport-padding: LWSP between the
+                 * boundary and CRLF is legal (gateways re-wrap lines) and is
+                 * not part of the next part's headers. */
             } else if (parser->suffix_pos == 1 && c == '\n') {
                 parser->suffix_pos = 0;
                 parser->header_len = 0;

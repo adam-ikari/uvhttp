@@ -117,6 +117,30 @@ TEST(MultipartTest, ParsesFieldFileAndEmptyPart) {
     EXPECT_TRUE(parts[2].ended);
 }
 
+/* RFC 2046 §5.1.1: the boundary delimiter line may carry transport-padding
+ * (LWSP) between the boundary and the CRLF. Gateways that re-wrap lines emit
+ * it, and it must not leak into the next part's headers. */
+TEST(MultipartTest, BoundaryLineTransportPaddingIsAccepted) {
+    const std::string b = std::string(kBoundary);
+    std::string body;
+    body += "--" + b + " \t\r\n";
+    body += "Content-Disposition: form-data; name=\"padded\"\r\n\r\n";
+    body += "data";
+    body += "\r\n--" + b + "  \r\n";
+    body += "Content-Disposition: form-data; name=\"second\"\r\n\r\n";
+    body += "two";
+    body += "\r\n--" + b + "--\r\n";
+
+    for (size_t chunk : {0u, 1u, 5u, 64u}) {
+        std::vector<Part> parts = Parse(body, chunk);
+        ASSERT_EQ(parts.size(), 2u) << "chunk " << chunk;
+        EXPECT_EQ(parts[0].name, "padded");
+        EXPECT_EQ(parts[0].data, "data");
+        EXPECT_EQ(parts[1].name, "second");
+        EXPECT_EQ(parts[1].data, "two");
+    }
+}
+
 /* Every split point is exercised: one-byte feeds, plus a range of chunk
  * sizes around the delimiter length. Results must be identical. */
 TEST(MultipartTest, AnyChunkingGivesSameResult) {
