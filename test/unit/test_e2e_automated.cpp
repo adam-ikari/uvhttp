@@ -1642,7 +1642,7 @@ TEST_F(E2EAutomatedTest, WebSocketProtocolErrorInvokesUserErrorHandler) {
     close(fd);
     EXPECT_GE(g_ws_error_calls.load(), 1)
         << "user on_error was never invoked for a protocol error";
-    EXPECT_NE(g_ws_error_code.load(), 0);
+    EXPECT_EQ(g_ws_error_code.load(), 1002);
 }
 
 /* Same error, but the frame arrives after the upgrade response: this goes

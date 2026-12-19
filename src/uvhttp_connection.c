@@ -405,7 +405,8 @@ static void process_http_buffer(uvhttp_connection_t* conn) {
                      * path: a malformed first frame still gets a 1002 Close
                      * before the connection is torn down. */
                     on_websocket_error(
-                        (uvhttp_ws_connection_t*)conn->ws_connection, ws_rc,
+                        (uvhttp_ws_connection_t*)conn->ws_connection,
+                        ws_rc == UVHTTP_ERROR_OUT_OF_MEMORY ? 1011 : 1002,
                         uvhttp_error_string((uvhttp_error_t)ws_rc));
                     uvhttp_ws_close(NULL,
                                     (uvhttp_ws_connection_t*)conn->ws_connection,
@@ -1654,7 +1655,8 @@ static void on_websocket_read(uv_stream_t* stream, ssize_t nread,
         UVHTTP_LOG_ERROR("WebSocket data processing failed: %d\n", result);
         /* Give the embedder's error handler the reason before the close
          * callback runs. */
-        on_websocket_error(ws_conn, (int)result,
+        on_websocket_error(ws_conn,
+                           result == UVHTTP_ERROR_OUT_OF_MEMORY ? 1011 : 1002,
                            uvhttp_error_string((uvhttp_error_t)result));
         /* RFC 6455 §7.1.7: on a protocol error, send a Close frame with
          * status 1002 (protocol error) before tearing down the TCP

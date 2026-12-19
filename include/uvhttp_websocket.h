@@ -78,6 +78,8 @@ typedef int (*uvhttp_ws_on_message_callback)(struct uvhttp_ws_connection* conn,
                                              int opcode);
 typedef int (*uvhttp_ws_on_close_callback)(struct uvhttp_ws_connection* conn,
                                            int code, const char* reason);
+/* error_code is the RFC 6455 close code the server is about to send
+ * (1002 protocol error, 1011 internal error); error_msg is the detail. */
 typedef int (*uvhttp_ws_on_error_callback)(struct uvhttp_ws_connection* conn,
                                            int error_code,
                                            const char* error_msg);
