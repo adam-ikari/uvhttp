@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-19T19:14:57"
+updated: "2026-12-19T19:44:22"
 ---
 
 <!-- compiled_truth -->
@@ -170,4 +170,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: evidence
   summary: "ENABLE_FASTER_MATH 进 PR matrix；本地 Release 全量 144/144（8fcb21d）"
   source: 8fcb21d
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-19T19:44:22
+  kind: evidence
+  summary: "check-option-table.py 接入 PR：Option Coverage 表必须覆盖全部 21 个 option()；首次运行补了 5 个默认 ON 的选项（ed54bf9）"
+  source: ed54bf9
   affects: [v300-mechanism-audit]
