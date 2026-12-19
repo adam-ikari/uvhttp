@@ -22,7 +22,7 @@ JOBS="${JOBS:-$(nproc)}"
 # stale before (the workflow gained async-stop/lto/dev-mode/mimalloc while this
 # list did not). ubuntu-build is a separate job, not a matrix entry, so it is
 # added by hand; its tests run in the matrix configs anyway.
-MATRIX_FILE="$ROOT/.github/workflows/ci-release-gate.yml"
+MATRIX_FILE="${MATRIX_FILE:-$ROOT/.github/workflows/ci-release-gate.yml}"
 CONFIGS=("ubuntu-build|-DBUILD_EXAMPLES=ON|yes")
 while IFS='|' read -r name flags run_tests; do
   CONFIGS+=("$name|$flags|$run_tests")
@@ -32,8 +32,12 @@ done < <(awk '
   /^            run-tests: / { print name "|" flags "|" ($2 == "true" ? "yes" : "no") }
 ' "$MATRIX_FILE")
 
-if [ "${#CONFIGS[@]}" -lt 2 ]; then
-  echo "verify-release-gate: could not read the matrix from $MATRIX_FILE" >&2
+# Strict: every matrix entry must have produced one config (+ ubuntu-build).
+# A partial parse (e.g. a re-formatted entry) must fail loudly, not run fewer.
+matrix_entries="$(grep -c '^          - name: ' "$MATRIX_FILE" || true)"
+if [ "${#CONFIGS[@]}" -ne $((matrix_entries + 1)) ]; then
+  echo "verify-release-gate: parsed ${#CONFIGS[@]} configs from $MATRIX_FILE," \
+       "expected $((matrix_entries + 1))" >&2
   exit 2
 fi
 
@@ -80,6 +84,12 @@ for entry in "${CONFIGS[@]}"; do
   fi
   rm -rf "$dir"
 done
+
+if [ -n "${CONFIG_FILTER:-}" ] && [ "$total" -eq 0 ]; then
+  echo "verify-release-gate: CONFIG_FILTER matched no configuration:" \
+       "$CONFIG_FILTER" >&2
+  exit 2
+fi
 
 echo ""
 if [ "$failed" -eq 0 ]; then
