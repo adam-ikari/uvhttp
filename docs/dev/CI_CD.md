@@ -15,7 +15,7 @@ prereleases.
 | `ci-pr.yml` | PR opened/synchronized/reopened against `main` | Compile, cppcheck, test-validity check, doc sync/links, build matrix. **Does not run tests.** |
 | `ci-release-gate.yml` | GitHub release published (stable or prerelease), or manual dispatch | Build, fast tests, tested build matrix, ASan gate. Skips `nightly-*` tags. |
 | `ci-benchmark.yml` | Release published (non-nightly), or manual dispatch | Same-runner paired benchmark regression gate. |
-| `ci-nightly.yml` | Daily 00:00 UTC, or manual dispatch | All-on build, security scan, coverage, stress, UBSan, failure issue. |
+| `ci-nightly.yml` | Daily 00:00 UTC, or manual dispatch | All-on build, security scan, coverage, stress, UBSan, TSAN, failure issue. |
 | `ci-fuzz.yml` | Daily 03:17 UTC, or manual dispatch | libFuzzer harness runs. |
 | `weekly-retro-check.yml` | Friday 11:00 UTC, or manual dispatch | Checks that `docs/dev/weekly/<YYYY>-W<WW>.md` exists. |
 | `deploy-docs.yml` | Push to `main` touching docs paths, or manual dispatch | Doxygen + API Markdown + VitePress build, deploy to GitHub Pages. |
@@ -25,7 +25,9 @@ prereleases.
 Gates that run on every PR (`ci-pr.yml`):
 
 - **`ubuntu-build`** — Release build with `BUILD_EXAMPLES=ON`, zero-warning
-  check, artifact upload.
+  check, an installed-package consumer smoke test (CMake `find_package` and
+  `pkg-config`), the `add_subdirectory` embedding example built and queried
+  over HTTP, artifact upload.
 - **`macos-build`** — compile-only on `macos-latest`; non-blocking because the
   runner queue can cancel it.
 - **`code-quality-check`** — cppcheck over `src/` with `--error-exitcode=1`,
@@ -34,8 +36,9 @@ Gates that run on every PR (`ci-pr.yml`):
 - **`doc-sync-check`** — for EN docs changed outside `docs/zh/`, `docs/api/`,
   `docs/dev/`, and `docs/spec/`, runs `scripts/check-doc-sync.sh --check`;
   always runs `scripts/check-links.sh` and `scripts/check-brain.sh`.
-- **`build-matrix`** — compiles six configurations: `all-on`, `minimal`,
-  `router-cache`, `static-files`, `no-compression`, and `custom-alloc`.
+- **`build-matrix`** — compiles ten configurations: `all-on`, `minimal`,
+  `router-cache`, `static-files`, `no-compression`, `custom-alloc`,
+  `async-stop`, `dev-mode`, `mimalloc`, and `no-tests`.
 - **`build-32bit`** — full i386 build of the library, vendored dependencies,
   tests, and a minimal consumer link.
 
@@ -56,10 +59,11 @@ Jobs:
 
 - **`ubuntu-build`** — Release build with examples.
 - **`ubuntu-test-fast`** — fast suite through the reusable `run-tests` action.
-- **`build-matrix`** — eight configurations: all-on, minimal, router-cache,
-  static-files, no-compression, custom-alloc, and tls-only run fast tests;
-  examples-static is compile-only (the default examples build skips
-  `04_static_files` behind the feature gate).
+- **`build-matrix`** — twelve configurations: all-on, minimal, router-cache,
+  static-files, no-compression, custom-alloc, tls-only, async-stop, lto,
+  dev-mode, and mimalloc run fast tests; examples-static is compile-only
+  (the default examples build skips `04_static_files` behind the feature
+  gate).
 - **`asan-gate`** — Debug + ASan with static files and router cache enabled,
   full suite, serial execution.
 - **`generate-summary`** — aggregates results.
@@ -76,6 +80,7 @@ event, so a red benchmark blocks promotion to a stable release.
 - coverage (`lcov`, report artifact, Codecov upload);
 - stress tests;
 - UBSan tests;
+- TSAN tests (data races; the fixtures were made race-free first);
 - an issue is created when the run fails.
 
 `ci-fuzz.yml` runs the libFuzzer harnesses daily. `weekly-retro-check.yml`
