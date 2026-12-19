@@ -841,7 +841,6 @@ foreach(test_file ${GTEST_TEST_FILES})
     # Remove -Werror for test files, allow unused variable warnings
     target_compile_options(${test_name} PRIVATE -Wno-error=unused-variable -Wno-error=unused-but-set-variable -Wno-error=unused-function)
     # Enable statistics for tests
-    target_compile_definitions(${test_name} PRIVATE UVHTTP_FEATURE_STATISTICS=1)
     
     # Common include directories
     target_include_directories(${test_name} PRIVATE
@@ -942,7 +941,6 @@ foreach(test_file ${MOCK_TEST_FILES})
     endif()
     
     target_compile_options(${test_name} PRIVATE -Wno-error=unused-variable -Wno-error=unused-but-set-variable -Wno-error=unused-function)
-    target_compile_definitions(${test_name} PRIVATE UVHTTP_FEATURE_STATISTICS=1)
     
     target_include_directories(${test_name} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
