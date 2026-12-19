@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-19T17:05:28.777Z._
+_Auto-generated. Last updated 2026-12-19T17:25:31.029Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -73,6 +73,7 @@ _Auto-generated. Last updated 2026-12-19T17:05:28.777Z._
 - [tls-cert-tests-silent-skip](pages/tls-cert-tests-silent-skip.md) — category: project | tags: [test, tls, ci, false-positive] | # 证书信息测试静默跳过：if(parse==0) 改为显式断言
 - [tls-session-cache](pages/tls-session-cache.md) — category: decision | tags: [tls, performance, session-cache] | ## 决策（v2.7.0，commit aecb053，P0）
 - [tls-sni-out-of-tree-segv](pages/tls-sni-out-of-tree-segv.md) — category: project | tags: [test, tls, portability, asan] | # test_tls_sni：相对证书路径 + 未初始化 TearDown 导致 SEGV
+- [tls-want-write-poll](pages/tls-want-write-poll.md) — category: project | tags: [tls, want-write, libuv, uv-poll, test] | # TLS 握手的 WANT_WRITE 轮询：不能复用 uv_tcp 的 fd
 - [tls-wire-e2e-test](pages/tls-wire-e2e-test.md) — category: decision | tags: [tls, test, e2e, curl] | # 真实 TLS 握手与 HTTPS 请求的线级测试
 - [tsan-not-a-gate-races-in-tests](pages/tsan-not-a-gate-races-in-tests.md) — category: project | tags: [test, tsan, threading, ci] | # TSAN 已进 nightly 门禁
 - [v300-mechanism-audit](pages/v300-mechanism-audit.md) — category: decision | tags: [audit, cmake, packaging, api, docs] | # v3.0.0 后机制有效性审计

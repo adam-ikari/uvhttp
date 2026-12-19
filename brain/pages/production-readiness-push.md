@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [production, roadmap, audit, api, ops]
 created: "2026-11-24T14:05:24"
-updated: "2026-12-18T20:28:22"
+updated: "2026-12-20T01:25:31"
 ---
 
 <!-- compiled_truth -->
@@ -344,4 +344,10 @@ updated: "2026-12-18T20:28:22"
   kind: evidence
   summary: "状态行 reason phrase 不全：206/416/302/409/413/414/415/429/504/202 等都输出 Unknown（范围响应是 HTTP/1.1 206 Unknown）。已补全库与示例实际使用的码，未知码仍 Unknown；新增 25 码测试，静态范围实测 206 Partial Content / 416 Range Not Satisfiable，默认 140/140、ASan 150/150。"
   source: "2026-12-18 状态行 reason phrase"
+  affects: [production-readiness-push]
+
+- time: 2026-12-20T01:25:31
+  kind: reversal
+  summary: "TLS WANT_WRITE 只修了错误码区分：writable poll 实际在 uv_tcp 的 fd 上 init 失败（UV_EEXIST）并关闭连接。现改用 dup fd，见 [[tls-want-write-poll]]（36a210e）"
+  source: 36a210e
   affects: [production-readiness-push]
