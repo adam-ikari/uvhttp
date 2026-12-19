@@ -551,47 +551,63 @@ int uvhttp_tls_verify_peer_cert(mbedtls_ssl_context* ssl) {
     return (flags == 0) ? 1 : 0;
 }
 
+/* Length-delimited, case-insensitive match of a certificate identifier
+ * (CN or dNSName SAN) against the requested host. A left-most "*." label
+ * matches exactly one host label (RFC 6125 §6.4.3). */
+static int tls_name_matches(const unsigned char* presented,
+                            size_t presented_len, const char* host,
+                            size_t host_len) {
+    if (!presented || presented_len == 0 || host_len == 0) {
+        return 0;
+    }
+    const char* name = (const char*)presented;
+    if (presented_len > 2 && name[0] == '*' && name[1] == '.') {
+        const char* dot = (const char*)memchr(host, '.', host_len);
+        if (!dot || dot == host) {
+            return 0; /* the wildcard needs one non-empty label before '.' */
+        }
+        size_t suffix_len = presented_len - 1; /* skip the '*' */
+        if (host_len - (size_t)(dot - host) != suffix_len) {
+            return 0;
+        }
+        return strncasecmp(dot, name + 1, suffix_len) == 0;
+    }
+    return presented_len == host_len && strncasecmp(name, host, host_len) == 0;
+}
+
 int uvhttp_tls_verify_hostname(mbedtls_x509_crt* cert, const char* hostname) {
-    if (!cert || !hostname) {
+    if (!cert || !hostname || hostname[0] == '\0') {
+        return 0;
+    }
+    size_t host_len = strlen(hostname);
+
+    /* RFC 6125 §6.4.4: when the certificate carries dNSName SANs they are
+     * authoritative; the subject CN must be ignored even if it matches.
+     * The SAN buffer is length-delimited, not NUL-terminated, and non-DNS
+     * SAN types (email, URI, IP) are not hostnames. */
+    int has_dns_san = 0;
+    for (const mbedtls_x509_sequence* san = &cert->subject_alt_names; san;
+         san = san->next) {
+        if (san->buf.tag != MBEDTLS_X509_SAN_DNS_NAME || !san->buf.p) {
+            continue;
+        }
+        has_dns_san = 1;
+        if (tls_name_matches(san->buf.p, san->buf.len, hostname, host_len)) {
+            return 1;
+        }
+    }
+    if (has_dns_san) {
         return 0;
     }
 
-    // use hostname verification function provided by mbedtls
-    const mbedtls_x509_crt* peer_cert = cert;
-    const mbedtls_x509_name* name = &peer_cert->subject;
-
-    // CN OID (2.5.4.3)
+    /* CN fallback (OID 2.5.4.3) only when no dNSName SAN exists. */
     const unsigned char cn_oid[] = {0x55, 0x04, 0x03};
-
-    // check Common Name (CN)
-    while (name != NULL) {
-        if (name->oid.len == 3 && memcmp(name->oid.p, cn_oid, 3) == 0) {
-            const char* cn = (const char*)name->val.p;
-            size_t cn_len = name->val.len;
-
-            // simple exact match (production environment should support
-            // wildcards)
-            if (strlen(hostname) == cn_len &&
-                strncasecmp(cn, hostname, cn_len) == 0) {
-                return 1;
-            }
+    for (const mbedtls_x509_name* name = &cert->subject; name;
+         name = name->next) {
+        if (name->oid.len == 3 && memcmp(name->oid.p, cn_oid, 3) == 0 &&
+            tls_name_matches(name->val.p, name->val.len, hostname, host_len)) {
+            return 1;
         }
-        name = name->next;
-    }
-
-    // check Subject Alternative Names (SAN)
-    const mbedtls_x509_sequence* san = &peer_cert->subject_alt_names;
-    while (san != NULL) {
-        const mbedtls_x509_buf* san_buf = &san->buf;
-
-        // DNS name
-        if (san_buf->len > 0 && san_buf->p != NULL) {
-            const char* san_str = (const char*)san_buf->p;
-            if (strcasecmp(san_str, hostname) == 0) {
-                return 1;
-            }
-        }
-        san = san->next;
     }
 
     return 0;
