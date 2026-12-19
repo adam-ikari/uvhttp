@@ -1652,6 +1652,10 @@ TEST_F(E2EAutomatedTest, StaticTraversalVariantsNeverEscapeRoot) {
     std::string good = fetch_path_as_is("/ok.txt");
     EXPECT_NE(good.find("public-body"), std::string::npos) << good;
 
+    /* Validated with a layered mutation: disabling the URL-path traversal
+     * checks AND both root-containment checks in resolve_safe_path makes
+     * /../secret.txt (and /./../, //../) return the sentinel. A single-layer
+     * mutation stays green by design - each layer backs the other up. */
     const char* vectors[] = {
         "/../secret.txt",        "/./../secret.txt",
         "//../secret.txt",       "/..%2fsecret.txt",
