@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [request, path, security, defect]
 created: "2026-12-18T02:39:51"
-updated: "2026-12-18T02:40:05"
+updated: "2026-12-19T12:31:17"
 ---
 
 <!-- compiled_truth -->
@@ -60,4 +60,10 @@ url 由客户端控制（`GET /../etc/passwd HTTP/1.1`），所以无查询串�
   kind: decision
   summary: "修复 c62f40b：无查询串路径校验；默认 ctest 140/140，ASan 两个测试文件全绿"
   source: "2026-12-18 任务"
+  affects: [get-path-traversal-guard]
+
+- time: 2026-12-19T12:31:17
+  kind: evidence
+  summary: "HTTP 线级穿越测试：8 种向量（含 --path-as-is 原始 /../）+ 正向对照，根目录外 sentinel 从不出现（8c72af4，仅 static ON 编译）"
+  source: 8c72af4
   affects: [get-path-traversal-guard]
