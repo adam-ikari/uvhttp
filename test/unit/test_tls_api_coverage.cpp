@@ -577,3 +577,37 @@ TEST(UvhttpTlsApiCoverageTest, AddCertificateFillsTableAndRejectsNinth) {
 
     uvhttp_tls_context_free(ctx);
 }
+
+/* A replace that fails to parse must leave the existing entry working: the
+ * old certificate is only released after the new pair parsed successfully. */
+TEST(UvhttpTlsApiCoverageTest, FailedReplaceKeepsExistingCertificate) {
+    const std::string cert = uvhttp_test_cert_path("server2.crt");
+    const std::string key = uvhttp_test_cert_path("server2.key");
+
+    uvhttp_tls_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+    for (int i = 0; i < 8; ++i) {
+        std::string host = "host" + std::to_string(i) + ".example";
+        ASSERT_EQ(uvhttp_tls_context_add_certificate(
+                      ctx, host.c_str(), cert.c_str(), key.c_str()),
+                  UVHTTP_OK);
+    }
+
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "host0.example",
+                                                 "/nonexistent.crt",
+                                                 key.c_str()),
+              UVHTTP_ERROR_TLS_CERT);
+
+    /* host0 still owns its slot: a ninth distinct hostname cannot fit. */
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "overflow.example",
+                                                 cert.c_str(), key.c_str()),
+              UVHTTP_ERROR_TLS_CONTEXT);
+
+    /* And it can still be replaced with valid files. */
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "host0.example",
+                                                 cert.c_str(), key.c_str()),
+              UVHTTP_OK);
+
+    uvhttp_tls_context_free(ctx);
+}

@@ -297,14 +297,13 @@ uvhttp_error_t uvhttp_tls_context_add_certificate(uvhttp_tls_context_t* ctx,
         return UVHTTP_ERROR_TLS_INVALID_PARAM;
     }
 
-    /* Replace an existing entry for the same hostname, else take a free one. */
+    /* Replacing an existing entry for the same hostname, else take a free
+     * one. Nothing is released here: a failed replace must keep the old
+     * certificate working. */
     int slot = -1;
     for (size_t i = 0; i < UVHTTP_TLS_SNI_MAX; ++i) {
         uvhttp_tls_sni_entry_t* e = &ctx->sni[i];
         if (e->used && strcasecmp(e->hostname, hostname) == 0) {
-            mbedtls_x509_crt_free(&e->cert);
-            mbedtls_pk_free(&e->key);
-            e->used = 0;
             slot = (int)i;
             break;
         }
@@ -316,20 +315,30 @@ uvhttp_error_t uvhttp_tls_context_add_certificate(uvhttp_tls_context_t* ctx,
         return UVHTTP_ERROR_TLS_CONTEXT; /* table full */
     }
 
-    uvhttp_tls_sni_entry_t* e = &ctx->sni[slot];
-    mbedtls_x509_crt_init(&e->cert);
-    mbedtls_pk_init(&e->key);
+    /* Parse into temporaries first; only a fully parsed pair is installed. */
+    mbedtls_x509_crt cert;
+    mbedtls_pk_context key;
+    mbedtls_x509_crt_init(&cert);
+    mbedtls_pk_init(&key);
 
-    int ret = mbedtls_x509_crt_parse_file(&e->cert, cert_file);
+    int ret = mbedtls_x509_crt_parse_file(&cert, cert_file);
     if (ret == 0) {
-        ret = mbedtls_pk_parse_keyfile(&e->key, key_file, NULL,
+        ret = mbedtls_pk_parse_keyfile(&key, key_file, NULL,
                                       mbedtls_ctr_drbg_random, &ctx->ctr_drbg);
     }
     if (ret != 0) {
-        mbedtls_x509_crt_free(&e->cert);
-        mbedtls_pk_free(&e->key);
+        mbedtls_x509_crt_free(&cert);
+        mbedtls_pk_free(&key);
         return UVHTTP_ERROR_TLS_CERT;
     }
+
+    uvhttp_tls_sni_entry_t* e = &ctx->sni[slot];
+    if (e->used) {
+        mbedtls_x509_crt_free(&e->cert);
+        mbedtls_pk_free(&e->key);
+    }
+    e->cert = cert; /* ownership moved; cert must not be freed here */
+    e->key = key;
     snprintf(e->hostname, sizeof(e->hostname), "%s", hostname);
     e->used = 1;
     return UVHTTP_OK;
