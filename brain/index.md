@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-19T03:27:57.875Z._
+_Auto-generated. Last updated 2026-12-19T04:08:09.334Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -27,6 +27,7 @@ _Auto-generated. Last updated 2026-12-19T03:27:57.875Z._
 - [docs-vitepress-ssr-event-build-fail](pages/docs-vitepress-ssr-event-build-fail.md) — category: project | tags: [docs, ci, vitepress] | # VitePress 文档构建失败（已修复）
 - [embedding-cmake-public-deps](pages/embedding-cmake-public-deps.md) — category: decision | tags: [embedding, cmake, build, add_subdirectory] | ## 发现
 - [embedding-guide-examples](pages/embedding-guide-examples.md) — category: decision | tags: [embedding, guide, examples, add_subdirectory] | ## 交付物
+- [get-path-static-buffer-kept](pages/get-path-static-buffer-kept.md) — category: decision | tags: [request, api, allocation] | # get_path 保留静态缓冲区：按请求分配被否
 - [get-path-traversal-guard](pages/get-path-traversal-guard.md) — category: project | tags: [request, path, security, defect] | # get_path 无查询串分支缺安全校验
 - [handler-ignored-without-router](pages/handler-ignored-without-router.md) — category: decision | tags: [api, defect, dispatch] | # `server->handler` 在无 router 时已真正执行（2026-10-28 修复）
 - [init-failure-must-zero-object](pages/init-failure-must-zero-object.md) — category: decision | tags: [api, memory-safety, lto, test] | # init 失败也必须留下可安全 cleanup 的对象
