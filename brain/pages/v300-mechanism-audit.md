@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-19T19:44:22"
+updated: "2026-12-19T23:17:29"
 ---
 
 <!-- compiled_truth -->
@@ -176,4 +176,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: evidence
   summary: "check-option-table.py 接入 PR：Option Coverage 表必须覆盖全部 21 个 option()；首次运行补了 5 个默认 ON 的选项（ed54bf9）"
   source: ed54bf9
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-19T23:17:29
+  kind: decision
+  summary: "选项表核对覆盖 workflow 的 -D 开关：非 option() 的变量必须进表或标准变量白名单（scripts/ci/check-option-table.py）；变异验证缺项与拼错均退出 1"
+  source: "2026-12-19 巡检：选项表自动核对的后续"
   affects: [v300-mechanism-audit]
