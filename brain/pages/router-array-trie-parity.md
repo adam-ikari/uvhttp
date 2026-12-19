@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [router, test, parity, trie]
 created: "2026-12-19T10:51:39"
-updated: "2026-12-19T10:51:39"
+updated: "2026-12-19T11:09:10"
 ---
 
 <!-- compiled_truth -->
@@ -65,4 +65,10 @@ remain functional」，已改为说明原子失败。`include/uvhttp_router.h`
   kind: decision
   summary: "array/trie 差分测试落地；发现并记录 12-child 原子迁移失败（750fce8）"
   source: 750fce8
+  affects: [router-array-trie-parity]
+
+- time: 2026-12-19T11:09:10
+  kind: evidence
+  summary: "补上变异负控：同路径 GET/POST 双路由；去掉「不同 method 建兄弟节点」逻辑后用例红（7775ed9）"
+  source: 7775ed9
   affects: [router-array-trie-parity]
