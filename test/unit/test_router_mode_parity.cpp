@@ -63,6 +63,29 @@ const Route kParamRoutes[] = {
     {"/a/:p/c", h_apc},
 };
 
+/* Same path, different methods: both must stay routable. */
+struct MethodRoute {
+    const char* path;
+    uvhttp_method_t method;
+    uvhttp_request_handler_t handler;
+};
+
+const MethodRoute kMethodRoutes[] = {
+    {"/multi", UVHTTP_GET, h_apc},
+    {"/multi", UVHTTP_POST, h_item},
+};
+
+struct MethodQuery {
+    const char* path;
+    const char* method;
+    uvhttp_request_handler_t expected;
+};
+
+const MethodQuery kMethodQueries[] = {
+    {"/multi", "GET", h_apc},
+    {"/multi", "POST", h_item},
+};
+
 struct Query {
     const char* path;
     uvhttp_request_handler_t expected;
@@ -128,6 +151,15 @@ class RouterModeParityTest : public ::testing::Test {
                                                     UVHTTP_GET, r.handler),
                       UVHTTP_OK);
         }
+
+        for (const MethodRoute& r : kMethodRoutes) {
+            ASSERT_EQ(uvhttp_router_add_route_method(array_router_, r.path,
+                                                    r.method, r.handler),
+                      UVHTTP_OK);
+            ASSERT_EQ(uvhttp_router_add_route_method(trie_router_, r.path,
+                                                    r.method, r.handler),
+                      UVHTTP_OK);
+        }
     }
 
     void TearDown() override {
@@ -178,4 +210,24 @@ TEST_F(RouterModeParityTest, ParamValuesAreExtractedInTrieMode) {
     ASSERT_EQ(m.param_count, 1u);
     EXPECT_STREQ(m.params[0].name, "id");
     EXPECT_STREQ(m.params[0].value, "42");
+}
+
+/* Two methods on one path: the later registration must not overwrite the
+ * earlier leaf, in either storage mode. */
+TEST_F(RouterModeParityTest, SamePathDifferentMethodsStayRoutable) {
+    for (const MethodQuery& q : kMethodQueries) {
+        uvhttp_request_handler_t a =
+            uvhttp_router_find_handler(array_router_, q.path, q.method);
+        uvhttp_request_handler_t b =
+            uvhttp_router_find_handler(trie_router_, q.path, q.method);
+        EXPECT_EQ(a, b) << q.path << " " << q.method;
+        EXPECT_EQ(a, q.expected) << q.path << " " << q.method;
+
+        uvhttp_route_match_t ma{};
+        uvhttp_route_match_t mb{};
+        EXPECT_EQ(uvhttp_router_match(array_router_, q.path, q.method, &ma),
+                  uvhttp_router_match(trie_router_, q.path, q.method, &mb))
+            << q.path << " " << q.method;
+        EXPECT_EQ(ma.handler, q.expected) << q.path << " " << q.method;
+    }
 }
