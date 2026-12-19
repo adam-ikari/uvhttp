@@ -1687,6 +1687,9 @@ typedef struct {
     int completed;
     int timed_out;            /* timeout fired: defer free until the pending
                                * uv_fs_sendfile callback has run */
+    int failed;               /* transfer ended early: the body is shorter than
+                               * the declared Content-Length, so the connection
+                               * must not be reused */
     uv_os_fd_t out_fd;        /* output file descriptor */
     uint64_t start_time;      /* start time (for timeout detection) */
     int retry_count;          /* retry count */
@@ -1765,6 +1768,18 @@ static void on_sendfile_timeout(uv_timer_t* timer) {
      * uv_fs_t->data and on_sendfile_complete dereferencing freed memory. */
     ctx->completed = 1;
     ctx->timed_out = 1;
+    ctx->failed = 1;
+
+    /* A sendfile stuck in the thread pool (blocked on a full socket) cannot be
+     * cancelled. Wake it and flush what TCP_CORK is holding: the write then
+     * fails, the pending callback runs, and on_file_close can close the
+     * connection exactly once. */
+    if (ctx->cork_enabled) {
+        int cork = 0;
+        setsockopt(ctx->out_fd, IPPROTO_TCP, TCP_CORK, &cork, sizeof(cork));
+        ctx->cork_enabled = 0;
+    }
+    shutdown(ctx->out_fd, SHUT_WR);
 
     /* stop timer */
     uv_timer_stop(timer);
@@ -1782,12 +1797,15 @@ static void on_sendfile_timeout(uv_timer_t* timer) {
  * for every sendfile transfer (success, error, timeout), so it is the one
  * place that may now hand the connection back to the HTTP state machine —
  * after the last body chunk is on the wire, never before. */
-static void sendfile_finish_connection(uvhttp_response_t* resp) {
+static void sendfile_finish_connection(uvhttp_response_t* resp, int failed) {
     if (!resp || !resp->client || !resp->client->data) {
         return;
     }
     uvhttp_connection_t* conn = (uvhttp_connection_t*)resp->client->data;
-    if (!resp->keepalive) {
+    /* A failed transfer already put a Content-Length on the wire but cannot
+     * deliver the rest of the body. Reusing the connection would desync the
+     * client, so failures close it just like Connection: close. */
+    if (failed || !resp->keepalive) {
         uvhttp_connection_close(conn);
     }
 #    if UVHTTP_FEATURE_WEBSOCKET
@@ -1812,7 +1830,7 @@ static void on_file_close(uv_fs_t* req) {
 
     /* releasecontextmemory */
     if (ctx) {
-        sendfile_finish_connection(ctx->response);
+        sendfile_finish_connection(ctx->response, ctx->failed);
         if (ctx->file_path) {
             uvhttp_free(ctx->file_path);
             ctx->file_path = NULL;
@@ -1873,6 +1891,7 @@ static void on_sendfile_complete(uv_fs_t* req) {
             /* socket may be closed (client disconnect): sync failure means no
              * callback will fire, so release ctx via on_file_close */
             if (resend_result < 0) {
+                ctx->failed = 1;
                 uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
                 return;
             }
@@ -1880,6 +1899,7 @@ static void on_sendfile_complete(uv_fs_t* req) {
         }
 
         /* send failure, close file and clean */
+        ctx->failed = 1;
         uv_fs_req_cleanup(req);
         uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
         return;
@@ -1925,6 +1945,7 @@ static void on_sendfile_complete(uv_fs_t* req) {
         /* socket may be closed (client disconnect): sync failure means no
          * callback will fire, so release ctx via on_file_close */
         if (resend_result < 0) {
+            ctx->failed = 1;
             uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
             return;
         }
@@ -2189,6 +2210,7 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         if (build_result != UVHTTP_OK) {
             UVHTTP_LOG_ERROR("Failed to build response headers: %s",
                              uvhttp_error_string(build_result));
+            ctx->failed = 1;
             uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
             return build_result;
         }
@@ -2207,6 +2229,7 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         if (send_result != UVHTTP_OK) {
             UVHTTP_LOG_ERROR("Failed to send response headers: %s",
                              uvhttp_error_string(send_result));
+            ctx->failed = 1;
             uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
             return send_result;
         }
@@ -2230,7 +2253,7 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         if (timer_result != 0) {
             UVHTTP_LOG_ERROR("Failed to init timeout timer: %s",
                              uv_strerror(timer_result));
-            sendfile_finish_connection(resp);
+            sendfile_finish_connection(resp, 1);
             close(ctx->in_fd);
             uvhttp_free(ctx->file_path);
             uvhttp_free(ctx);
@@ -2255,6 +2278,7 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
             /* clean resources */
             uv_timer_stop(&ctx->timeout_timer);
             uv_close((uv_handle_t*)&ctx->timeout_timer, NULL);
+            ctx->failed = 1;
             /* on_file_close (close_req.data == ctx) frees file_path + ctx */
             uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
             return UVHTTP_ERROR_RESPONSE_SEND;
