@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-12-16T09:15:49"
+updated: "2026-12-19T11:27:57"
 ---
 
 <!-- compiled_truth -->
@@ -225,4 +225,10 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: evidence
   summary: "2026-12-16: 修复混合大小写 %2E%2e 编码穿越漏检；新增用例。149/149"
   source: "2026-12-16 Quadra 任务 / url path traversal"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-19T11:27:57
+  kind: evidence
+  summary: "request 访问器文档与实现对齐：get_path/get_client_ip 为静态缓冲区、非线程安全；query 系列指向 request->url（6651575）"
+  source: 6651575
   affects: [api-atomicity-audit]
