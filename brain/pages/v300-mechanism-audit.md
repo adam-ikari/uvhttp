@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-19T23:17:29"
+updated: "2026-12-20T00:26:37"
 ---
 
 <!-- compiled_truth -->
@@ -182,4 +182,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "选项表核对覆盖 workflow 的 -D 开关：非 option() 的变量必须进表或标准变量白名单（scripts/ci/check-option-table.py）；变异验证缺项与拼错均退出 1"
   source: "2026-12-19 巡检：选项表自动核对的后续"
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T00:26:37
+  kind: decision
+  summary: "WS 协议错误接线：process_data 失败的两个读路径都先调用用户 on_error（带 uvhttp_error_string），再发 1002 Close；e2e 用例在去掉调用后红，默认 143/143、ASan 154/154"
+  source: 2f1c958
   affects: [v300-mechanism-audit]
