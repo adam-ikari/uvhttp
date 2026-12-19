@@ -1538,3 +1538,22 @@ TEST_F(E2EAutomatedTest, WebSocketUpgradeOverTls) {
         << "WS echo over TLS missing: " << raw;
 }
 #endif
+
+#if UVHTTP_FEATURE_TLS
+/* TLS session resumption is a server-cache feature with no other observable
+ * test. openssl's -reconnect reconnects with the saved session and labels
+ * each attempt New/Reused, so "Reused" proves the cache served it (force
+ * TLS 1.2: 1.3 resumption needs tickets, which are off by default). */
+TEST_F(E2EAutomatedTest, TlsSessionIsReused) {
+    server_->add_route_method("/sess", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    std::string out = run_capture(
+        "timeout 10 openssl s_client -tls1_2 -reconnect -connect 127.0.0.1:" +
+        std::to_string(port) + " < /dev/null 2>/dev/null");
+    EXPECT_NE(out.find("Reused"), std::string::npos) << out;
+}
+#endif
