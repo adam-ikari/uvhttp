@@ -110,6 +110,17 @@ if [ "$mode" = "--pre" ]; then
     fi
 
     echo "[一致性]"
+    # Documented test counts (README/introduction/...) must equal the real
+    # ctest count; version-history rows are excluded by the script.
+    if [ -d build ]; then
+        if python3 scripts/ci/check-doc-test-counts.py build >/dev/null 2>&1; then
+            pass "文档中的测试数与 ctest 一致"
+        else
+            bad "文档中的测试数与 ctest 不一致（python3 scripts/ci/check-doc-test-counts.py build 查看）"
+        fi
+    else
+        bad "build/ 不存在，无法核对文档测试数（先 make build）"
+    fi
     # test_version_consistency 已把库自报版本钉到 VERSION，跑一下
     if [ -x build/dist/bin/test_version_consistency ]; then
         if build/dist/bin/test_version_consistency >/dev/null 2>&1; then

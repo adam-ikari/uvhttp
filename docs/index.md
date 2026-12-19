@@ -18,7 +18,7 @@ hero:
 
 features:
   - title: Memory safety you can rerun
-    details: 119/119 tests pass with ASan and UBSan, zero leaks, checked in CI.
+    details: The full test suite passes under ASan and under UBSan, zero leaks, checked in CI.
   - title: Throughput that holds
     details: About 140K RPS on GitHub CI runners; CV 0.9–2.6% across 10 rounds in one run.
   - title: Small, and 32-bit
