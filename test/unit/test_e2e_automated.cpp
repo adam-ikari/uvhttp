@@ -1709,6 +1709,19 @@ TEST_F(E2EAutomatedTest, TlsSniSelectsCertificate) {
     EXPECT_NE(with_sni.find("CN = second.example"), std::string::npos)
         << with_sni;
 
+    /* Hostname matching is case-insensitive (strncasecmp). */
+    std::string upper_sni =
+        run_capture(base + " -servername SECOND.EXAMPLE 2>&1");
+    EXPECT_NE(upper_sni.find("CN = second.example"), std::string::npos)
+        << upper_sni;
+
+    /* Unknown name falls back to the default certificate instead of failing
+     * the handshake or picking an arbitrary entry. */
+    std::string unknown_sni =
+        run_capture(base + " -servername no-such.example 2>&1");
+    EXPECT_NE(unknown_sni.find("CN = localhost"), std::string::npos)
+        << unknown_sni;
+
     std::string without_sni = run_capture(base + " 2>&1");
     EXPECT_NE(without_sni.find("CN = localhost"), std::string::npos)
         << without_sni;
