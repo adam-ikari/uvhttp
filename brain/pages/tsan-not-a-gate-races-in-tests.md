@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, tsan, threading, ci]
 created: "2026-12-17T09:58:44"
-updated: "2026-12-20T05:00:29"
+updated: "2026-12-20T05:36:25"
 ---
 
 <!-- compiled_truth -->
@@ -93,4 +93,10 @@ TSAN 只有在噪声清零后才有价值；先修脚手架，再把门禁接进
   kind: evidence
   summary: "TSAN 全量第二次运行 test_static_range 失败：TearDown 在 sendfile 线程池 worker 完成通知前 uvhttp_free(loop)（test_static_range.cpp:182），worker 锁 loop->wq_mutex 报 heap-use-after-free；同一用例 --gtest_repeat=100 不复现。既有脚手架竞态，与 WS Close 改动无关；建议 TearDown 循环 uv_run 直到 uv_loop_close 返回 0 再释放"
   source: 2026-12-20 /tmp/opencode/uvhttp-tsan
+  affects: [tsan-not-a-gate-races-in-tests]
+
+- time: 2026-12-20T05:36:25
+  kind: decision
+  summary: "TearDown 释放 loop 前必须确认 uv_loop_close 返回 0：EBUSY 时 uv_run(NOWAIT) 重试（test_loop_drain.h，1ms 间隔上限 1s），四个 sendfile/server 测试改用它；确定性用例（先投递 sleep 的 uv_queue_work，首次 close 必 EBUSY）+ 变异负控（重试改 0 则 ASSERT 红，且失败路径不释放 busy loop）（0f71825）"
+  source: 0f71825
   affects: [tsan-not-a-gate-races-in-tests]
