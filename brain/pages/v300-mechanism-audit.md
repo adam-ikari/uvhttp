@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T01:05:28"
+updated: "2026-12-20T01:32:28"
 ---
 
 <!-- compiled_truth -->
@@ -200,4 +200,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "二进制路由补真实请求测试：uvhttp_router_add_binary_route 此前只测返回值，binary_route_handler（router_cache 副本）覆盖 0；e2e 请求 /bin 断言 200、MIME 与含 NUL 的原始 body，lcov 显示 cache 版 handler FNDA 0→1"
   source: d02d8d1
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T01:32:28
+  kind: decision
+  summary: "uvhttp_tls_setup_ssl 补真实握手测试：复用 SNI 的 socketpair 夹具改走该 API，lcov 中 setup_ssl FNDA 0→1、mbedtls_net_send 0→6、mbedtls_net_recv 0→8"
+  source: 1519d37
   affects: [v300-mechanism-audit]
