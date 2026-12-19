@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include <uv.h>
 
 #if UVHTTP_FEATURE_TLS
@@ -1164,6 +1165,18 @@ static void on_handle_close(uv_handle_t* handle) {
         return;
     }
 
+#if UVHTTP_FEATURE_TLS
+    /* The writable poll runs on a dup of the socket fd; libuv does not close
+     * the fd it was given, so release the dup here. */
+    if (handle == (uv_handle_t*)&conn->tls_write_poll) {
+        int poll_fd = ((uv_poll_t*)handle)->io_watcher.fd;
+        if (poll_fd >= 0) {
+            close(poll_fd);
+            ((uv_poll_t*)handle)->io_watcher.fd = -1;
+        }
+    }
+#endif
+
     /* decrease pending close handle count */
     conn->close_pending--;
 
@@ -1229,8 +1242,10 @@ void uvhttp_connection_close(uvhttp_connection_t* conn) {
     }
 
 #if UVHTTP_FEATURE_TLS
-    /* The writable poll is lazily created; close it if armed. */
-    if (conn->tls_poll_active &&
+    /* The writable poll is lazily created. It must be closed whenever it was
+     * initialized, even if it is currently stopped: otherwise the dup fd and
+     * the libuv handle leak after a successful handshake. */
+    if (((uv_handle_t*)&conn->tls_write_poll)->type == UV_POLL &&
         !uv_is_closing((uv_handle_t*)&conn->tls_write_poll)) {
         uv_poll_stop(&conn->tls_write_poll);
         uv_close((uv_handle_t*)&conn->tls_write_poll, on_handle_close);
@@ -1327,10 +1342,19 @@ static void arm_tls_writable_poll(uvhttp_connection_t* conn) {
         uvhttp_connection_close(conn);
         return;
     }
-    if (!uv_is_active((uv_handle_t*)&conn->tls_write_poll)) {
+    if (((uv_handle_t*)&conn->tls_write_poll)->type != UV_POLL) {
+        /* uv_poll cannot share a socket fd with the uv_tcp handle that owns
+         * it (uv_poll_init_socket fails with UV_EEXIST). Poll a dup instead:
+         * same socket, different fd number, closed with the poll handle. */
+        int poll_fd = dup(fd);
+        if (poll_fd < 0) {
+            uvhttp_connection_close(conn);
+            return;
+        }
         if (uv_poll_init_socket(uv_handle_get_loop((uv_handle_t*)conn->stream),
-                            &conn->tls_write_poll,
-                                (uv_os_sock_t)fd) != 0) {
+                                &conn->tls_write_poll,
+                                (uv_os_sock_t)poll_fd) != 0) {
+            close(poll_fd);
             uvhttp_connection_close(conn);
             return;
         }

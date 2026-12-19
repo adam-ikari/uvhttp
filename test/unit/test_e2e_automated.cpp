@@ -35,6 +35,10 @@
 
 #include <arpa/inet.h>
 #include <atomic>
+#if UVHTTP_FEATURE_TLS
+#    include <mbedtls/net_sockets.h>
+#    include <mbedtls/ssl.h>
+#endif
 #include <fcntl.h>
 #include <functional>
 #include <netinet/in.h>
@@ -47,6 +51,7 @@
 #include <string.h>
 #include <string>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/types.h>
 #include <thread>
 #include <unistd.h>
@@ -1510,6 +1515,121 @@ TEST_F(E2EAutomatedTest, HttpsKeepAliveReusesConnection) {
         "-w '%{http_code} %{num_connects}\\n' '" +
         url + "' '" + url + "' 2>/dev/null");
     EXPECT_EQ(out, "200 1\n200 0\n") << out;
+}
+#endif
+
+#if UVHTTP_FEATURE_TLS
+struct DelayedBio {
+    int fd;
+    int delay_ms;
+    bool delayed;
+};
+
+static int DelayedSend(void* ctx, const unsigned char* buf, size_t len) {
+    DelayedBio* bio = (DelayedBio*)ctx;
+    ssize_t n = send(bio->fd, buf, len, 0);
+    if (n < 0) {
+        return (errno == EAGAIN || errno == EWOULDBLOCK)
+                   ? MBEDTLS_ERR_SSL_WANT_WRITE
+                   : MBEDTLS_ERR_NET_SEND_FAILED;
+    }
+    return (int)n;
+}
+
+/* First read is delayed: the server's handshake flight has to fit in the
+ * socket buffers while nobody drains them. */
+static int DelayedRecv(void* ctx, unsigned char* buf, size_t len) {
+    DelayedBio* bio = (DelayedBio*)ctx;
+    if (!bio->delayed) {
+        bio->delayed = true;
+        usleep((useconds_t)bio->delay_ms * 1000);
+    }
+    ssize_t n = recv(bio->fd, buf, len, 0);
+    if (n < 0) {
+        return (errno == EAGAIN || errno == EWOULDBLOCK)
+                   ? MBEDTLS_ERR_SSL_WANT_READ
+                   : MBEDTLS_ERR_NET_RECV_FAILED;
+    }
+    if (n == 0) {
+        return MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY;
+    }
+    return (int)n;
+}
+
+static int FixedRng(void*, unsigned char* out, size_t len) {
+    for (size_t i = 0; i < len; ++i) {
+        out[i] = (unsigned char)(i * 7 + 3);
+    }
+    return 0;
+}
+
+/* A handshake record larger than the socket send buffer must resume on
+ * writability, not wait for readability. A long certificate chain makes the
+ * server flight exceed a deliberately tiny SO_SNDBUF, and the client delays
+ * its first read so the buffer really fills. */
+TEST_F(E2EAutomatedTest, TlsHandshakeResumesAfterWantWrite) {
+    server_->add_route("/wantwrite", handler_hello);
+    server_->set_router();
+
+    uvhttp_tls_context_t* tls = nullptr;
+    ASSERT_EQ(uvhttp_tls_context_new(&tls), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_tls_context_load_cert_chain(
+                  tls, uvhttp_test_cert_path("server.crt").c_str()),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_tls_context_load_private_key(
+                  tls, uvhttp_test_cert_path("server.key").c_str()),
+              UVHTTP_OK);
+    for (int i = 0; i < 16; ++i) {
+        ASSERT_EQ(uvhttp_tls_context_add_extra_chain_cert(
+                      tls, uvhttp_test_cert_path("server.crt").c_str()),
+                  UVHTTP_OK);
+    }
+    ASSERT_EQ(uvhttp_server_enable_tls(server_->server(), tls), UVHTTP_OK);
+
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    server_->on_loop([this]() {
+        uv_os_fd_t fd = -1;
+        ASSERT_EQ(uv_fileno((uv_handle_t*)&server_->server()->tcp_handle, &fd),
+                  0);
+        int sndbuf = 4608;
+        setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
+    });
+
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(fd, 0);
+    int rcvbuf = 4096;
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+    struct timeval tv = {3, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    ASSERT_EQ(connect(fd, (struct sockaddr*)&addr, sizeof(addr)), 0);
+
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_config conf;
+    mbedtls_ssl_init(&ssl);
+    mbedtls_ssl_config_init(&conf);
+    ASSERT_EQ(mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT,
+                                          MBEDTLS_SSL_TRANSPORT_STREAM,
+                                          MBEDTLS_SSL_PRESET_DEFAULT),
+              0);
+    mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);
+    mbedtls_ssl_conf_rng(&conf, FixedRng, nullptr);
+    ASSERT_EQ(mbedtls_ssl_setup(&ssl, &conf), 0);
+    DelayedBio bio = {fd, 500, false};
+    mbedtls_ssl_set_bio(&ssl, &bio, DelayedSend, DelayedRecv, nullptr);
+
+    int ret = mbedtls_ssl_handshake(&ssl);
+    EXPECT_EQ(ret, 0) << "handshake did not resume after WANT_WRITE: " << ret;
+
+    mbedtls_ssl_free(&ssl);
+    mbedtls_ssl_config_free(&conf);
+    close(fd);
 }
 #endif
 
