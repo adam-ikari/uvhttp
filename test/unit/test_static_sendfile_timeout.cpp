@@ -24,6 +24,8 @@
 #    include "uvhttp_server.h"
 #    include "uvhttp_static.h"
 
+#    include "test_loop_drain.h"
+
 #    include <arpa/inet.h>
 #    include <errno.h>
 #    include <gtest/gtest.h>
@@ -216,8 +218,7 @@ class StaticSendfileTimeoutTest : public ::testing::Test {
             server_ = nullptr;
         }
         if (loop_) {
-            uv_run(loop_, UV_RUN_NOWAIT);
-            uv_loop_close(loop_);
+            ASSERT_EQ(uvhttp_test_drain_and_close(loop_), 0);
             uvhttp_free(loop_);
         }
         if (g_static_ctx) {

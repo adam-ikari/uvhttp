@@ -19,6 +19,8 @@
 #    include "uvhttp_server.h"
 #    include "uvhttp_static.h"
 
+#    include "test_loop_drain.h"
+
 #    include <arpa/inet.h>
 #    include <gtest/gtest.h>
 #    include <netinet/in.h>
@@ -177,8 +179,9 @@ class StaticRangeTest : public ::testing::Test {
             server_ = nullptr;
         }
         if (loop_) {
-            uv_run(loop_, UV_RUN_NOWAIT);
-            uv_loop_close(loop_);
+            /* The sendfile path uses libuv's threadpool: closing before its
+             * completion is posted frees loop->wq_mutex under the worker. */
+            ASSERT_EQ(uvhttp_test_drain_and_close(loop_), 0);
             uvhttp_free(loop_);
             loop_ = nullptr;
         }

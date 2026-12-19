@@ -18,6 +18,8 @@
 #include "uvhttp_router.h"
 #include "uvhttp_server.h"
 
+#include "test_loop_drain.h"
+
 #include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
@@ -43,8 +45,7 @@ class ServerOpsTest : public ::testing::Test {
             server_ = nullptr;
         }
         if (loop_) {
-            uv_run(loop_, UV_RUN_NOWAIT);
-            uv_loop_close(loop_);
+            ASSERT_EQ(uvhttp_test_drain_and_close(loop_), 0);
             uvhttp_free(loop_);
         }
     }
@@ -321,4 +322,29 @@ TEST_F(ServerOpsTest, ActiveConnectionsReturnsToZeroAfterStop) {
     }
     EXPECT_EQ(server_->active_connections, 0u)
         << "closed connections must release their slots";
+}
+
+/* uv_loop_close() must be retried, not ignored: while threadpool work is
+ * pending it returns UV_EBUSY, and freeing the loop then races the worker
+ * that posts the completion. The work callback sleeps so the first close
+ * attempt always sees an active request; the helper must drain it and run
+ * the completion before reporting the loop closed. */
+TEST(LoopDrainTest, ClosesOnlyAfterPendingThreadpoolWorkCompletes) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+    std::atomic<int> completion_calls{0};
+    uv_work_t req;
+    req.data = &completion_calls;
+    ASSERT_EQ(uv_queue_work(
+                  loop, &req, [](uv_work_t*) { usleep(5000); },
+                  [](uv_work_t* r, int) {
+                      ((std::atomic<int>*)r->data)->fetch_add(1);
+                  }),
+              0);
+
+    /* A busy loop must not be freed (the worker would touch freed memory):
+     * fail here and leak it instead. */
+    ASSERT_EQ(uvhttp_test_drain_and_close(loop), 0);
+    EXPECT_EQ(completion_calls.load(), 1);
+    uvhttp_free(loop);
 }
