@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, tsan, threading, ci]
 created: "2026-12-17T09:58:44"
-updated: "2026-12-19T10:12:26"
+updated: "2026-12-20T05:00:29"
 ---
 
 <!-- compiled_truth -->
@@ -87,4 +87,10 @@ TSAN 只有在噪声清零后才有价值；先修脚手架，再把门禁接进
   kind: evidence
   summary: "docs/dev/CI_CD.md 同步：PR matrix 10 个配置、release-gate 12 个、nightly 含 TSAN、ubuntu-build 含安装消费者冒烟与嵌入示例运行（709f247）"
   source: 709f247
+  affects: [tsan-not-a-gate-races-in-tests]
+
+- time: 2026-12-20T05:00:29
+  kind: evidence
+  summary: "TSAN 全量第二次运行 test_static_range 失败：TearDown 在 sendfile 线程池 worker 完成通知前 uvhttp_free(loop)（test_static_range.cpp:182），worker 锁 loop->wq_mutex 报 heap-use-after-free；同一用例 --gtest_repeat=100 不复现。既有脚手架竞态，与 WS Close 改动无关；建议 TearDown 循环 uv_run 直到 uv_loop_close 返回 0 再释放"
+  source: 2026-12-20 /tmp/opencode/uvhttp-tsan
   affects: [tsan-not-a-gate-races-in-tests]
