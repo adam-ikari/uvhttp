@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, test, e2e, curl]
 created: "2026-12-18T23:01:23"
-updated: "2026-12-19T05:26:06"
+updated: "2026-12-19T09:29:16"
 ---
 
 <!-- compiled_truth -->
@@ -107,4 +107,10 @@ TLS 会话复用、握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖
   kind: evidence
   summary: "wss 端到端：openssl s_client 发升级请求 + 同批掩码首帧，断言 101、Accept 与 TLS 上的 echo；去掉首帧交接后用例红（c9c7964）"
   source: c9c7964
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-19T09:29:16
+  kind: evidence
+  summary: "TLS 流水线：一次写入两个 GET 得到两个 200；去掉 TLS 同步写后的 schedule_restart_read 变异后用例红（a028698），补上了此前 101 判断变异不红的分支"
+  source: a028698
   affects: [tls-wire-e2e-test]
