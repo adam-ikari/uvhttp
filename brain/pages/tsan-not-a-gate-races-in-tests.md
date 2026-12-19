@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, tsan, threading, ci]
 created: "2026-12-17T09:58:44"
-updated: "2026-12-19T06:25:36"
+updated: "2026-12-19T09:07:29"
 ---
 
 <!-- compiled_truth -->
@@ -75,4 +75,10 @@ TSAN 只有在噪声清零后才有价值；先修脚手架，再把门禁接进
   kind: reversal
   summary: "推翻「TSAN 不进 CI」：E2E fixture 清零（a500e51）后全套 153/153、0 warnings，nightly 增加 test-tsan"
   source: a500e51
+  affects: [tsan-not-a-gate-races-in-tests]
+
+- time: 2026-12-19T09:07:29
+  kind: evidence
+  summary: "2026-12-19 当前树复核：TSAN 全量 153/153、0 warnings（含新增 TLS/wss/Date/400 等用例），nightly test-tsan 门禁有依据"
+  source: cfdc3e6
   affects: [tsan-not-a-gate-races-in-tests]

@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-19T07:36:46"
+updated: "2026-12-19T09:07:29"
 ---
 
 <!-- compiled_truth -->
@@ -134,4 +134,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: evidence
   summary: "BUILD_TESTS=OFF（嵌入者形态）进 PR build-matrix；本地库+86 个示例目标构建通过（87d6cb4）"
   source: 87d6cb4
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-19T09:07:29
+  kind: evidence
+  summary: "删除无调用方的 uvhttp_ws_trigger_* 三个静态包装（cfdc3e6）；TSAN 全量 153/153"
+  source: cfdc3e6
   affects: [v300-mechanism-audit]
