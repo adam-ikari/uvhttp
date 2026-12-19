@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, test, e2e, curl]
 created: "2026-12-18T23:01:23"
-updated: "2026-12-19T17:10:14"
+updated: "2026-12-19T17:24:52"
 ---
 
 <!-- compiled_truth -->
@@ -131,4 +131,10 @@ TLS 会话复用、握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖
   kind: evidence
   summary: "SNI 表容量：第 9 个 hostname 返回 TLS_CONTEXT，满表仍可替换，空/超长 hostname 拒绝；静默覆盖的变异使用例红 (93e3d19)"
   source: 93e3d19
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-19T17:24:52
+  kind: evidence
+  summary: "SNI 替换原子化：先解析后替换，失败保留旧证书；不存在的证书替换后第 9 个仍表满，用例红于旧实现 (bb9c4e6)"
+  source: bb9c4e6
   affects: [tls-wire-e2e-test]
