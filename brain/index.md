@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-19T15:17:29.327Z._
+_Auto-generated. Last updated 2026-12-19T16:04:37.173Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -65,6 +65,7 @@ _Auto-generated. Last updated 2026-12-19T15:17:29.327Z._
 - [router-cache-parity](pages/router-cache-parity.md) — category: decision | tags: [router, cache, ci] | # 路由缓存实现必须与非缓存路由器行为对齐
 - [runner-toolchain-drift](pages/runner-toolchain-drift.md) — category: project | tags: [ci, cmake, cppcheck, lcov, coverage, runner] | ## 事实
 - [sanitizer-feature-blindspot](pages/sanitizer-feature-blindspot.md) — category: project | tags: [ci, asan, ubsan, coverage, static-files] | # Sanitizer 门禁的 feature 盲区
+- [sendfile-failure-handoff](pages/sendfile-failure-handoff.md) — category: project | tags: [static, sendfile, timeout, use-after-free, test] | # sendfile 失败/超时：连接必须关闭，阻塞线程需唤醒
 - [silent-skip-audit-101-to-18](pages/silent-skip-audit-101-to-18.md) — category: project | tags: [test, ci, quality, false-positive] | # 静默跳过测试治理：101→18（4 个 PR）
 - [static-off-inm-test-noop](pages/static-off-inm-test-noop.md) — category: project | tags: [test, static-files, ci, false-positive] | # static 关闭时条件请求测试恒绿（空壳）
 - [status-reason-phrases](pages/status-reason-phrases.md) — category: decision | tags: [response, http, status] | # 标准状态码的 reason phrase 表
