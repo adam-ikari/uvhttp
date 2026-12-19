@@ -29,6 +29,7 @@
 #    include <stdio.h>
 #    include <stdlib.h>
 #    include <string.h>
+#    include <strings.h>
 #    include <sys/stat.h>
 #    include <time.h>
 
@@ -1073,6 +1074,71 @@ static void apply_custom_headers(uvhttp_response_t* response,
     }
 }
 
+/* Whether the client accepts gzip, per RFC 9110 §12.5.3: q=0 refuses the
+ * coding, the most specific entry wins (gzip > *), tokens are
+ * case-insensitive. An absent field returns 0 even though RFC 9110 allows
+ * any coding then: HTTP/1.0 clients and curl without --compressed send
+ * nothing and expect identity, and the .gz variant is served without a
+ * Content-Encoding the client could use to decode it. */
+static int accepts_gzip(const char* header) {
+    if (!header) {
+        return 0;
+    }
+    int gzip_q = -1;
+    int star_q = -1;
+    const char* p = header;
+    while (*p) {
+        while (*p == ',' || *p == ' ' || *p == '\t') {
+            p++;
+        }
+        const char* tok = p;
+        while (*p && *p != ',' && *p != ';') {
+            p++;
+        }
+        const char* tok_end = p;
+        while (tok_end > tok && (tok_end[-1] == ' ' || tok_end[-1] == '\t')) {
+            tok_end--;
+        }
+        int q = 1000; /* q=1 unless an explicit q-value follows */
+        if (*p == ';') {
+            p++;
+            while (*p && *p != ',') {
+                if (*p == 'q' || *p == 'Q') {
+                    p++;
+                    while (*p == ' ' || *p == '\t') {
+                        p++;
+                    }
+                    if (*p == '=') {
+                        p++;
+                        while (*p == ' ' || *p == '\t') {
+                            p++;
+                        }
+                        q = (int)(strtod(p, NULL) * 1000.0);
+                    }
+                    break;
+                }
+                p++;
+            }
+            while (*p && *p != ',') {
+                p++;
+            }
+        }
+        size_t len = (size_t)(tok_end - tok);
+        if (len == 4 && strncasecmp(tok, "gzip", 4) == 0) {
+            gzip_q = q;
+        } else if (len == 1 && tok[0] == '*') {
+            star_q = q;
+        }
+    }
+    if (gzip_q >= 0) {
+        return gzip_q > 0;
+    }
+    if (star_q >= 0) {
+        return star_q > 0;
+    }
+    return 0; /* field present but gzip not listed */
+}
+
 /**
  * main function to process static file request
  */
@@ -1255,7 +1321,7 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
     if (file_size >= 512) { /* only precompress files >= 512 bytes */
         const char* accept_encoding =
             uvhttp_request_get_header(request, "Accept-Encoding");
-        if (accept_encoding && strstr(accept_encoding, "gzip")) {
+        if (accepts_gzip(accept_encoding)) {
             char gz_path[UVHTTP_MAX_FILE_PATH_SIZE];
             int ret = snprintf(gz_path, sizeof(gz_path), "%s.gz", safe_path);
             if (ret > 0 && ret < (int)sizeof(gz_path)) {

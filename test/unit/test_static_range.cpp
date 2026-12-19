@@ -189,7 +189,7 @@ class StaticRangeTest : public ::testing::Test {
             uvhttp_static_free(g_static_ctx);
             g_static_ctx = nullptr;
         }
-        for (const char* name : {"small.txt", "large.bin"}) {
+        for (const char* name : {"small.txt", "small.txt.gz", "large.bin"}) {
             unlink((dir_ + "/" + name).c_str());
         }
         if (!dir_.empty()) {
@@ -248,6 +248,34 @@ TEST_F(StaticRangeTest, SmallFileFullResponseUnchanged) {
     EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
     EXPECT_EQ(HeaderValue(hdr, "Accept-Ranges"), "bytes");
     EXPECT_EQ(body, PatternSlice(0, kSmallSize, 1));
+}
+
+TEST_F(StaticRangeTest, PrecompressedVariantHonoursAcceptEncoding) {
+    const std::string gz = "fake-gzip-payload";
+    FILE* f = fopen((dir_ + "/small.txt.gz").c_str(), "wb");
+    ASSERT_NE(f, nullptr);
+    ASSERT_EQ(fwrite(gz.data(), 1, gz.size(), f), gz.size());
+    fclose(f);
+    const std::string plain = PatternSlice(0, kSmallSize, 1);
+
+    std::string body;
+    /* Advertised, wildcard and mixed-case gzip all select the .gz file. */
+    Request("/small.txt", "Accept-Encoding: gzip\r\n", &body);
+    EXPECT_EQ(body, gz);
+    Request("/small.txt", "Accept-Encoding: GZIP\r\n", &body);
+    EXPECT_EQ(body, gz);
+    Request("/small.txt", "Accept-Encoding: *\r\n", &body);
+    EXPECT_EQ(body, gz);
+
+    /* q=0 refuses gzip; the more specific gzip entry beats the wildcard. */
+    Request("/small.txt", "Accept-Encoding: gzip;q=0\r\n", &body);
+    EXPECT_EQ(body, plain);
+    Request("/small.txt", "Accept-Encoding: gzip;q=0, *\r\n", &body);
+    EXPECT_EQ(body, plain);
+    Request("/small.txt", "Accept-Encoding: br\r\n", &body);
+    EXPECT_EQ(body, plain);
+    Request("/small.txt", nullptr, &body);
+    EXPECT_EQ(body, plain);
 }
 
 TEST_F(StaticRangeTest, SmallFileRange) {
