@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [tls, want-write, libuv, uv-poll, test]
 created: "2026-12-20T01:25:30"
-updated: "2026-12-20T01:25:30"
+updated: "2026-12-20T05:50:33"
 ---
 
 <!-- compiled_truth -->
@@ -57,4 +57,10 @@ updated: "2026-12-20T01:25:30"
   kind: decision
   summary: "uv_poll 不能与 uv_tcp 共用 fd（UV_EEXIST）；改用 dup 并在句柄关闭时释放；e2e 用延迟首读+超长证书链复现"
   source: 36a210e
+  affects: [tls-want-write-poll]
+
+- time: 2026-12-20T05:50:33
+  kind: decision
+  summary: "fast-math Release 构建在 -Werror=strict-aliasing 下失败：((uv_handle_t*)&tls_write_poll)->type 是 UB。uv_poll_t 以 UV_HANDLE_FIELDS 开头，直接读 .type；ENABLE_FASTER_MATH 构建恢复且 143/143（fb51f01）"
+  source: fb51f01
   affects: [tls-want-write-poll]
