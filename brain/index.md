@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-19T06:38:10.501Z._
+_Auto-generated. Last updated 2026-12-19T07:46:06.362Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -14,6 +14,7 @@ _Auto-generated. Last updated 2026-12-19T06:38:10.501Z._
 - [ci-fuzz-c11-fix](pages/ci-fuzz-c11-fix.md) — category: decision | tags: [ci, fuzz, c11, clang] | ## 现状（2026-11-09 起）
 - [ci-gate-real-fixes](pages/ci-gate-real-fixes.md) — category: decision | tags: [ci, gate, format, clang-format, cppcheck, dead-code, trend] | # CI 门禁修复（#416/#417/#418，2026-10-01）
 - [ci-tests-only-on-prerelease](pages/ci-tests-only-on-prerelease.md) — category: decision | tags: [ci, workflow, testing, release] | # CI 测试只在 pre-release 跑
+- [clang-format-ratchet](pages/clang-format-ratchet.md) — category: decision | tags: [ci, format, test] | # clang-format 改为棘轮门禁
 - [cmake-registers-empty-static-tests](pages/cmake-registers-empty-static-tests.md) — category: project | tags: [test, static-files, ci, cmake, false-positive] | # static 关闭时空壳测试仍被 ctest 注册
 - [code-quality-l3-l5-fixes](pages/code-quality-l3-l5-fixes.md) — category: decision | tags: [code-quality, gzip-cache, comments] | ## 内容（v2.7.0，commit aecb053）
 - [connection-limit-503-memory-safety](pages/connection-limit-503-memory-safety.md) — category: decision | tags: [memory-safety, server, connection-limit] | # 结论
