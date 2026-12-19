@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T00:50:11"
+updated: "2026-12-20T01:05:28"
 ---
 
 <!-- compiled_truth -->
@@ -194,4 +194,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "on_error 契约定案：error_code 传 RFC 6455 关闭码（协议错误 1002、内部错误 1011），error_msg 传 uvhttp_error_string；EN 指南的回调签名与 uvhttp_ws_handler_t 对齐（on_connect/on_message/on_close/on_error），ZH 同步补语义"
   source: 31edc53
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T01:05:28
+  kind: decision
+  summary: "二进制路由补真实请求测试：uvhttp_router_add_binary_route 此前只测返回值，binary_route_handler（router_cache 副本）覆盖 0；e2e 请求 /bin 断言 200、MIME 与含 NUL 的原始 body，lcov 显示 cache 版 handler FNDA 0→1"
+  source: d02d8d1
   affects: [v300-mechanism-audit]
