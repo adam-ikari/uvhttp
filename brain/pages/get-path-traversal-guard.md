@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [request, path, security, defect]
 created: "2026-12-18T02:39:51"
-updated: "2026-12-19T12:31:17"
+updated: "2026-12-19T12:54:21"
 ---
 
 <!-- compiled_truth -->
@@ -66,4 +66,10 @@ url 由客户端控制（`GET /../etc/passwd HTTP/1.1`），所以无查询串�
   kind: evidence
   summary: "HTTP 线级穿越测试：8 种向量（含 --path-as-is 原始 /../）+ 正向对照，根目录外 sentinel 从不出现（8c72af4，仅 static ON 编译）"
   source: 8c72af4
+  affects: [get-path-traversal-guard]
+
+- time: 2026-12-19T12:54:21
+  kind: evidence
+  summary: "分层变异：单层关闭仍绿（两层互为备份）；同时关 URL 校验与 resolve_safe_path 两个包含检查后 /../、/./../、//../ 都能取到根外 sentinel（59bb356）"
+  source: 59bb356
   affects: [get-path-traversal-guard]
