@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [response, http, rfc9110, caching]
 created: "2026-12-18T21:54:05"
-updated: "2026-12-19T07:00:51"
+updated: "2026-12-19T09:49:41"
 ---
 
 <!-- compiled_truth -->
@@ -72,4 +72,10 @@ Date 每秒可变，当前每响应跑一次 time/gmtime_r/strftime；若基准�
   kind: evidence
   summary: "503 拒绝响应也补 Date：静态常量改为与 uv_write_t 同块的堆缓冲区（967503c）；连接上限用例断言 Date，删掉后红"
   source: 967503c
+  affects: [date-header-required]
+
+- time: 2026-12-19T09:49:41
+  kind: evidence
+  summary: "Date 引入的跨秒抖动：test_zerocopy_threshold_wire 的 header 等值比较改为同时归一化 Date（5307bfe）；MALLOC_PERTURB_ 并行跑时复现"
+  source: 5307bfe
   affects: [date-header-required]
