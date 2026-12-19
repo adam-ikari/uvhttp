@@ -256,6 +256,9 @@ jobs:
           - name: no-tests
             description: "嵌入者形态：库 + 示例，不构建测试（BUILD_TESTS=OFF）"
             flags: "-DBUILD_TESTS=OFF -DBUILD_EXAMPLES=ON"
+          - name: faster-math
+            description: "快速数学优化（-ffast-math，默认关闭）"
+            flags: "-DENABLE_FASTER_MATH=ON"
 
     steps:
       - name: Checkout code
