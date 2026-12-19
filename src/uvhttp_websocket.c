@@ -856,6 +856,24 @@ static uvhttp_error_t uvhttp_ws_fragment_append(
     return UVHTTP_OK;
 }
 
+/* RFC 6455 §7.4 + the IANA close-code registry: the codes a peer is allowed
+ * to put on the wire. 1004 is reserved; 1005 (no status), 1006 (abnormal)
+ * and 1015 (TLS handshake failure) exist for local reporting only and MUST
+ * NOT be sent. 1012-1014 are registered, 3000-4999 are library/application
+ * ranges. 0-999, 1016-2999 and 5000+ are invalid. */
+static int uvhttp_ws_peer_close_code_valid(int code) {
+    if (code >= 1000 && code <= 1003) {
+        return 1;
+    }
+    if (code >= 1007 && code <= 1014) {
+        return 1;
+    }
+    if (code >= 3000 && code <= 4999) {
+        return 1;
+    }
+    return 0;
+}
+
 /* process received data */
 uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
                                       const uint8_t* data, size_t len) {
@@ -944,6 +962,13 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
          * violations are protocol errors (review M2). */
         if (header.opcode >= UVHTTP_WS_OPCODE_CLOSE) {
             if (header.payload_length > 125 || !header.fin) {
+                return UVHTTP_ERROR_INVALID_PARAM;
+            }
+            /* RFC 6455 §5.5.1: a Close frame body is either empty or holds
+             * at least a 2-byte status code; a 1-byte body is a protocol
+             * error. */
+            if (header.opcode == UVHTTP_WS_OPCODE_CLOSE &&
+                header.payload_length == 1) {
                 return UVHTTP_ERROR_INVALID_PARAM;
             }
         }
@@ -1057,6 +1082,15 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
             }
         } else if (header.opcode == UVHTTP_WS_OPCODE_CLOSE) {
             /* closeframe */
+            if (header.payload_length >= 2) {
+                int peer_code = (payload[0] << 8) | payload[1];
+                if (!uvhttp_ws_peer_close_code_valid(peer_code)) {
+                    /* RFC 6455 §7.4: a code outside the registry ranges is a
+                     * protocol error. Failing here also keeps the echo below
+                     * from ever sending 1005/1006/1015 back. */
+                    return UVHTTP_ERROR_INVALID_PARAM;
+                }
+            }
             int close_code = 1000;
             /* A slice of recv_buffer is not NUL-terminated: an embedder's
              * on_close using %s or strlen read past the frame into adjacent

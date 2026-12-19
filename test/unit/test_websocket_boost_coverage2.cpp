@@ -604,6 +604,83 @@ TEST_F(WsBoost2Test, ProcessData_CloseFrameStatusCode3000) {
     uvhttp_ws_connection_free(conn);
 }
 
+/* ========== Close-frame length/code validation (RFC 6455 §5.5.1, §7.4)
+ * ========== */
+
+/*
+ * Feed one masked CLOSE frame and return process_data's result. code < 0
+ * builds the illegal 1-byte body; otherwise the body is the 2-byte code.
+ */
+static uvhttp_error_t process_close_code(uvhttp_ws_connection_t* conn,
+                                         int code) {
+    uint8_t payload[2];
+    size_t payload_len;
+    if (code < 0) {
+        payload[0] = 0x00;
+        payload_len = 1;
+    } else {
+        payload[0] = (uint8_t)((code >> 8) & 0xFF);
+        payload[1] = (uint8_t)(code & 0xFF);
+        payload_len = 2;
+    }
+    uint8_t frame[64];
+    int frame_len = build_raw_frame(frame, sizeof(frame), payload, payload_len,
+                                    UVHTTP_WS_OPCODE_CLOSE, 1);
+    if (frame_len <= 0) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+    return uvhttp_ws_process_data(conn, frame, (size_t)frame_len);
+}
+
+TEST_F(WsBoost2Test, ProcessData_CloseFrameLengthOneIsProtocolError) {
+    uvhttp_ws_connection_t* conn =
+        uvhttp_ws_connection_create(0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close,
+                            test_on_error);
+
+    reset_cb_state();
+    EXPECT_NE(process_close_code(conn, -1), UVHTTP_OK);
+    EXPECT_FALSE(g_cb_state.close_called);
+
+    uvhttp_ws_connection_free(conn);
+}
+
+TEST_F(WsBoost2Test, ProcessData_InvalidCloseCodesAreProtocolErrors) {
+    /* 999 below range; 1004 reserved; 1005/1006/1015 local-only;
+     * 1016-2999 unassigned; 5000 above the application range. */
+    const int invalid[] = {999, 1004, 1005, 1006, 1015, 1016, 2000, 2999, 5000};
+    for (int code : invalid) {
+        uvhttp_ws_connection_t* conn =
+            uvhttp_ws_connection_create(0, NULL, 1, NULL);
+        ASSERT_NE(conn, nullptr);
+        uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close,
+                                test_on_error);
+
+        reset_cb_state();
+        EXPECT_NE(process_close_code(conn, code), UVHTTP_OK) << "code " << code;
+        EXPECT_FALSE(g_cb_state.close_called) << "code " << code;
+
+        uvhttp_ws_connection_free(conn);
+    }
+}
+
+TEST_F(WsBoost2Test, ProcessData_CloseFrameRegisteredCode1012IsAccepted) {
+    uvhttp_ws_connection_t* conn =
+        uvhttp_ws_connection_create(0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close,
+                            test_on_error);
+
+    reset_cb_state();
+    EXPECT_EQ(process_close_code(conn, 1012), UVHTTP_OK);
+    EXPECT_TRUE(g_cb_state.close_called);
+    EXPECT_EQ(g_cb_state.close_code, 1012);
+    EXPECT_EQ(conn->state, UVHTTP_WS_STATE_CLOSED);
+
+    uvhttp_ws_connection_free(conn);
+}
+
 /* ========== uvhttp_ws_process_data: masked close frame ========== */
 
 /*
