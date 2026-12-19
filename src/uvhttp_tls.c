@@ -752,6 +752,14 @@ uvhttp_error_t uvhttp_tls_context_set_tls13_cipher_suites(
         p = comma + 1;
     }
 
+    /* An empty list would install a ciphersuite array containing only the
+     * terminator, disabling every suite on this context. Reject it (and keep
+     * the previous list) instead of returning OK for a broken config. */
+    if (n == 0) {
+        uvhttp_free(ids);
+        return UVHTTP_ERROR_TLS_INVALID_PARAM;
+    }
+
     uvhttp_free(ctx->tls13_cipher_suites);
     ctx->tls13_cipher_suites = ids;
     mbedtls_ssl_conf_ciphersuites(&ctx->conf, ids);

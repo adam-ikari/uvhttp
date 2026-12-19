@@ -611,3 +611,28 @@ TEST(UvhttpTlsApiCoverageTest, FailedReplaceKeepsExistingCertificate) {
 
     uvhttp_tls_context_free(ctx);
 }
+
+/* An empty or all-whitespace list must be rejected: installing it would
+ * disable every ciphersuite. Unknown names are rejected too; a known one is
+ * accepted. */
+TEST(UvhttpTlsApiCoverageTest, SetTls13CipherSuitesRejectsEmptyList) {
+    uvhttp_tls_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, ""),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, " , "),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, "NO_SUCH_SUITE"),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+
+    const int* known = mbedtls_ssl_list_ciphersuites();
+    ASSERT_NE(known[0], 0);
+    const char* name = mbedtls_ssl_get_ciphersuite_name(known[0]);
+    ASSERT_NE(name, nullptr);
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, name),
+              UVHTTP_OK);
+
+    uvhttp_tls_context_free(ctx);
+}
