@@ -112,35 +112,16 @@ TEST_F(ConnectionClose, RepeatedCloseDoesNotChangePending) {
     Drain();
 }
 
-/* ========== Branch 2: handle already mid-close (already_closing) ========== */
-
-/* Put timeout_timer into mid-close first, then call close: that handle goes
- * through already_closing++ and is not counted in close_pending, while the
- * other two handles are counted normally. */
-TEST_F(ConnectionClose, AlreadyClosingHandleIsCountedSeparately) {
-    ASSERT_FALSE(uv_is_closing((uv_handle_t*)&conn_->timeout_timer));
-    /* This manual close is outside the library's accounting: its completion
-     * must decrement close_pending, otherwise the connection is freed by the
-     * other handles' callbacks while this one is still in libuv's closing
-     * queue - an allocator-dependent use-after-free (mimalloc crashes,
-     * glibc's tcache happens to keep the queue links intact). */
-    uv_close((uv_handle_t*)&conn_->timeout_timer, [](uv_handle_t* h) {
-        ((uvhttp_connection_t*)h->data)->close_pending--;
-    });
-
-    ASSERT_TRUE(uv_is_closing((uv_handle_t*)&conn_->timeout_timer))
-        << "precondition: timeout_timer should be mid-close";
-
-    uvhttp_connection_close(conn_);
-
-    /* idle + tcp are counted in close_pending (the timer is not) */
-    EXPECT_EQ(conn_->close_pending, 2)
-        << "a timer already mid-close must not be counted in close_pending";
-
-    /* Now account for the manual close so the drain can complete safely. */
-    conn_->close_pending++;
-    Drain();
-}
+/* ========== Branch 2: handle already mid-close (already_closing) ==========
+ *
+ * No test: the branch can only be entered by putting one of the connection's
+ * handles into a mid-close state outside the library's accounting. The
+ * library then has no callback to learn when that handle finishes, so it can
+ * neither free the connection safely (the handle is still queued) nor avoid
+ * leaking it. An earlier test did exactly that and passed only because
+ * glibc keeps freed memory intact - mimalloc crashed and LeakSanitizer
+ * reported the leak. The branch is defensive; see uvhttp_connection_close.
+ */
 
 /* Note: the trailing synchronous free fallback (src/uvhttp_connection.c:993
  * `if (close_pending == 0 && already_closing == 0) free_resources()`）
