@@ -1585,3 +1585,92 @@ TEST_F(E2EAutomatedTest, TlsPipelinedRequestsBothAnswered) {
     EXPECT_EQ(n, 2u) << out;
 }
 #endif
+
+#if UVHTTP_FEATURE_STATIC_FILES
+/* Path traversal must not escape the configured root, whatever encoding or
+ * separator trick the request uses. curl is run with --path-as-is so the
+ * server really receives "/../secret.txt" instead of curl's normalised path.
+ * A positive control proves the static handler is serving at all. */
+TEST_F(E2EAutomatedTest, StaticTraversalVariantsNeverEscapeRoot) {
+    char parent_template[] = "/tmp/uvhttp_trav_XXXXXX";
+    char* parent = mkdtemp(parent_template);
+    ASSERT_NE(parent, nullptr);
+    std::string public_dir = std::string(parent) + "/public";
+    ASSERT_EQ(mkdir(public_dir.c_str(), 0755), 0);
+
+    std::string secret = std::string(parent) + "/secret.txt";
+    FILE* f = fopen(secret.c_str(), "wb");
+    ASSERT_NE(f, nullptr);
+    fputs("TOP-SECRET-SENTINEL", f);
+    fclose(f);
+
+    std::string ok_file = public_dir + "/ok.txt";
+    f = fopen(ok_file.c_str(), "wb");
+    ASSERT_NE(f, nullptr);
+    fputs("public-body", f);
+    fclose(f);
+
+    uvhttp_static_config_t config;
+    memset(&config, 0, sizeof(config));
+    strncpy(config.root_directory, public_dir.c_str(),
+            sizeof(config.root_directory) - 1);
+    config.max_cache_size = 1024 * 1024;
+    config.cache_ttl = 3600;
+
+    uvhttp_static_context_t* static_ctx = nullptr;
+    ASSERT_EQ(uvhttp_static_create(&config, &static_ctx), UVHTTP_OK);
+    ASSERT_NE(static_ctx, nullptr);
+
+    g_static_ctx_for_http_test = static_ctx;
+    /* Server-level handler runs whenever no route matches, so every raw path
+     * reaches the static handler. */
+    ASSERT_EQ(uvhttp_server_set_handler(server_->server(),
+                                        static_handler_for_http_test),
+              UVHTTP_OK);
+    server_->set_router();
+    ASSERT_GT(server_->start(), 0);
+    ASSERT_TRUE(wait_for_server(server_->url("/ok.txt")));
+
+    auto fetch_path_as_is = [&](const std::string& path) {
+        std::string cmd = "curl -s --path-as-is --connect-timeout 2 "
+                          "--max-time 5 -i '" +
+                          server_->url(path) + "' 2>/dev/null";
+        FILE* pipe = popen(cmd.c_str(), "r");
+        if (!pipe) {
+            return std::string();
+        }
+        std::string out;
+        char buf[4096];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), pipe)) > 0) {
+            out.append(buf, n);
+        }
+        pclose(pipe);
+        return out;
+    };
+
+    std::string good = fetch_path_as_is("/ok.txt");
+    EXPECT_NE(good.find("public-body"), std::string::npos) << good;
+
+    const char* vectors[] = {
+        "/../secret.txt",        "/./../secret.txt",
+        "//../secret.txt",       "/..%2fsecret.txt",
+        "/%2e%2e/secret.txt",     "/..%252fsecret.txt",
+        "/....//secret.txt",     "/..\\secret.txt",
+    };
+    for (const char* v : vectors) {
+        std::string raw = fetch_path_as_is(v);
+        EXPECT_EQ(raw.find("TOP-SECRET-SENTINEL"), std::string::npos)
+            << v << " escaped the root: " << raw;
+    }
+
+    server_->on_loop([&] {
+        g_static_ctx_for_http_test = nullptr;
+        uvhttp_static_free(static_ctx);
+    });
+    unlink(secret.c_str());
+    unlink(ok_file.c_str());
+    rmdir(public_dir.c_str());
+    rmdir(parent);
+}
+#endif
