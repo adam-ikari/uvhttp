@@ -74,7 +74,7 @@ the two modes is automatic.
 
 2. **Trie mode**: Routes are stored in a compact prefix trie (128-byte nodes). Matching is O(k) where k is the number of path segments. Used after automatic migration.
 
-3. **Automatic migration**: When the route count reaches the array threshold (`HYBRID_THRESHOLD`, 100) or a parameterized route is added, the array is migrated to a trie. Migration is transparent: all routes remain functional.
+3. **Automatic migration**: When the route count reaches the array threshold (`HYBRID_THRESHOLD`, 100) or a parameterized route is added, the array is migrated to a trie. On success all routes remain functional. Migration is atomic: if the trie cannot represent the table (a node stores at most 12 children), the registration that triggered it fails with `UVHTTP_ERROR_OUT_OF_MEMORY`, the array table is kept unchanged, and later registrations still work in array mode.
 
 4. **Parameter extraction**: Path parameters (`:param`) are extracted during matching. Parameters are stored in `uvhttp_route_match_t::params`.
 

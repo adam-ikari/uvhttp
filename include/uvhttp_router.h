@@ -20,6 +20,10 @@ extern "C" {
 #endif
 
 #define MAX_ROUTES 128
+/* The trie stores at most 12 children per node (uvhttp_route_node_t::
+ * child_indices). A table where one path segment would need a 13th child
+ * cannot migrate: that registration fails with UVHTTP_ERROR_OUT_OF_MEMORY
+ * and the router keeps its array table (migration is atomic). */
 #define MAX_ROUTE_PATH_LEN 256
 #define MAX_PARAMS 16
 #define MAX_PARAM_NAME_LEN 64
