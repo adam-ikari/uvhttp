@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, ci, feature-crop, false-positive]
 created: "2026-12-17T09:00:02"
-updated: "2026-12-20T06:26:56"
+updated: "2026-12-20T06:54:49"
 ---
 
 <!-- compiled_truth -->
@@ -71,4 +71,10 @@ test_gzip_cache、test_gzip_cache_replace、test_upgrade_token、test_ws_subprot
   kind: decision
   summary: "minimal 配置再次编译失败：E2EAutomatedTest 的 tls_ctx_ 成员与 tls_context() 访问器缺 UVHTTP_FEATURE_TLS 守卫（TLS e2e 测试引入）。加守卫后 minimal 103/103、all-on 151/151、默认 143/143、ASan 154/154（f07ffba）"
   source: f07ffba
+  affects: [cropped-config-test-compile-guards]
+
+- time: 2026-12-20T06:54:49
+  kind: decision
+  summary: "i386 门禁本地跑通：test_cookie 的 2147483648L 在 32 位 long 下 -Wnarrowing 编译失败，用 #if LONG_MAX > INT_MAX 守住（32 位 long==int，该性质无可证明值）；之后 -m32 全量构建通过、ctest 143/143（7ee5d30）"
+  source: 7ee5d30
   affects: [cropped-config-test-compile-guards]
