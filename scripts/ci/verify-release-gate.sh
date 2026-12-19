@@ -18,22 +18,24 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD_ROOT="${BUILD_ROOT:-${TMPDIR:-/tmp}/uvhttp-release-gate}"
 JOBS="${JOBS:-$(nproc)}"
 
-# name|cmake flags|run fast tests (matches matrix run-tests + ubuntu-test-fast)
-CONFIGS=(
-  "examples|-DBUILD_EXAMPLES=ON|yes"
-  "all-on|-DBUILD_WITH_STATIC_FILES=ON -DBUILD_WITH_ROUTER_CACHE=ON|yes"
-  "minimal|-DBUILD_WITH_WEBSOCKET=OFF -DBUILD_WITH_HTTPS=OFF -DBUILD_WITH_STATIC_FILES=OFF -DBUILD_WITH_COMPRESSION=OFF -DBUILD_WITH_MIMALLOC=OFF|yes"
-  "router-cache|-DBUILD_WITH_ROUTER_CACHE=ON|yes"
-  "static-files|-DBUILD_WITH_STATIC_FILES=ON|yes"
-  "no-compression|-DBUILD_WITH_COMPRESSION=OFF|yes"
-  "custom-alloc|-DUVHTTP_ALLOCATOR_TYPE=2 -DBUILD_WITH_MIMALLOC=OFF|yes"
-  "examples-static|-DBUILD_EXAMPLES=ON -DBUILD_WITH_STATIC_FILES=ON|no"
-  "tls-only|-DBUILD_WITH_HTTPS=ON -DBUILD_WITH_WEBSOCKET=OFF|yes"
-  "async-stop|-DENABLE_ASYNC_STOP=ON|yes"
-  "lto|-DENABLE_LTO=ON|yes"
-  "dev-mode|-DENABLE_DEV_MODE=ON|yes"
-  "mimalloc|-DUVHTTP_ALLOCATOR_TYPE=1 -DBUILD_WITH_MIMALLOC=ON|yes"
-)
+# The matrix is read from the workflow itself: a second copy here is what went
+# stale before (the workflow gained async-stop/lto/dev-mode/mimalloc while this
+# list did not). ubuntu-build is a separate job, not a matrix entry, so it is
+# added by hand; its tests run in the matrix configs anyway.
+MATRIX_FILE="$ROOT/.github/workflows/ci-release-gate.yml"
+CONFIGS=("ubuntu-build|-DBUILD_EXAMPLES=ON|yes")
+while IFS='|' read -r name flags run_tests; do
+  CONFIGS+=("$name|$flags|$run_tests")
+done < <(awk '
+  /^          - name: /    { name=$3 }
+  /^            flags: /  { flags=$0; sub(/^ *flags: /, "", flags); gsub(/"/, "", flags) }
+  /^            run-tests: / { print name "|" flags "|" ($2 == "true" ? "yes" : "no") }
+' "$MATRIX_FILE")
+
+if [ "${#CONFIGS[@]}" -lt 2 ]; then
+  echo "verify-release-gate: could not read the matrix from $MATRIX_FILE" >&2
+  exit 2
+fi
 
 mkdir -p "$BUILD_ROOT"
 failed=0
