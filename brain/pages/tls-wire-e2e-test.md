@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, test, e2e, curl]
 created: "2026-12-18T23:01:23"
-updated: "2026-12-19T16:39:11"
+updated: "2026-12-19T16:49:33"
 ---
 
 <!-- compiled_truth -->
@@ -119,4 +119,10 @@ TLS 会话复用、握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖
   kind: evidence
   summary: "SNI 线级：servername 决定证书 subject；忽略 SNI 的变异使用例红 (ee7f9cf)"
   source: ee7f9cf
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-19T16:49:33
+  kind: evidence
+  summary: "SNI 边界：大小写不敏感命中、未知主机回落默认证书；strncmp 变异使用例红 (4e68618)"
+  source: 4e68618
   affects: [tls-wire-e2e-test]
