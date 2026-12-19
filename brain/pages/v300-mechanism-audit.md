@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-19T14:38:10"
+updated: "2026-12-19T19:14:57"
 ---
 
 <!-- compiled_truth -->
@@ -164,4 +164,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "新增文档测试数核对脚本并接入 release checklist；数字漂移不再靠人记（7c65e65）"
   source: 7c65e65
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-19T19:14:57
+  kind: evidence
+  summary: "ENABLE_FASTER_MATH 进 PR matrix；本地 Release 全量 144/144（8fcb21d）"
+  source: 8fcb21d
   affects: [v300-mechanism-audit]
