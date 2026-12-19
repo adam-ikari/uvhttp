@@ -1245,7 +1245,7 @@ void uvhttp_connection_close(uvhttp_connection_t* conn) {
     /* The writable poll is lazily created. It must be closed whenever it was
      * initialized, even if it is currently stopped: otherwise the dup fd and
      * the libuv handle leak after a successful handshake. */
-    if (((uv_handle_t*)&conn->tls_write_poll)->type == UV_POLL &&
+    if (conn->tls_write_poll.type == UV_POLL &&
         !uv_is_closing((uv_handle_t*)&conn->tls_write_poll)) {
         uv_poll_stop(&conn->tls_write_poll);
         uv_close((uv_handle_t*)&conn->tls_write_poll, on_handle_close);
@@ -1342,7 +1342,7 @@ static void arm_tls_writable_poll(uvhttp_connection_t* conn) {
         uvhttp_connection_close(conn);
         return;
     }
-    if (((uv_handle_t*)&conn->tls_write_poll)->type != UV_POLL) {
+    if (conn->tls_write_poll.type != UV_POLL) {
         /* uv_poll cannot share a socket fd with the uv_tcp handle that owns
          * it (uv_poll_init_socket fails with UV_EEXIST). Poll a dup instead:
          * same socket, different fd number, closed with the poll handle. */
