@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T00:26:37"
+updated: "2026-12-20T00:50:11"
 ---
 
 <!-- compiled_truth -->
@@ -188,4 +188,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "WS 协议错误接线：process_data 失败的两个读路径都先调用用户 on_error（带 uvhttp_error_string），再发 1002 Close；e2e 用例在去掉调用后红，默认 143/143、ASan 154/154"
   source: 2f1c958
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T00:50:11
+  kind: decision
+  summary: "on_error 契约定案：error_code 传 RFC 6455 关闭码（协议错误 1002、内部错误 1011），error_msg 传 uvhttp_error_string；EN 指南的回调签名与 uvhttp_ws_handler_t 对齐（on_connect/on_message/on_close/on_error），ZH 同步补语义"
+  source: 31edc53
   affects: [v300-mechanism-audit]
