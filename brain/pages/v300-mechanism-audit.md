@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T04:52:39"
+updated: "2026-12-20T07:26:49"
 ---
 
 <!-- compiled_truth -->
@@ -212,4 +212,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "WS Close 帧校验：1 字节体与非法关闭码（1004/1005/1006/1015、未注册段）按协议错误处理，回 1002；此前被当正常关闭且会回显 1005/1006/1015（784e460）"
   source: 784e460
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T07:26:49
+  kind: decision
+  summary: "WS UTF-8 校验：TEXT 完整消息、分片重组完成时、Close reason 都必须合法 UTF-8（拒绝截断/overlong/surrogate/>U+10FFFF），否则返回新增的 UVHTTP_ERROR_INVALID_DATA；connection.c 映射为 1002/1007/1011 的 Close。三个变异负控分别只让对应用例变红；默认 143/143、ASan/UBSan 154/154、minimal 103/103（32bed4f）"
+  source: 32bed4f
   affects: [v300-mechanism-audit]
