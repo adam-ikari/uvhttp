@@ -4,7 +4,7 @@ layout: home
 hero:
   name: UVHTTP
   text: 内存安全有 CI 门禁的 C HTTP 库
-  tagline: C99 写的 HTTP/1.1 与 WebSocket 库。可嵌入，支持 32 位；119 项测试在 ASan 与 UBSan 下零问题，GitHub CI runner 上约 140K RPS。
+  tagline: C99 写的 HTTP/1.1 与 WebSocket 库。可嵌入，支持 32 位；测试套件在 ASan 与 UBSan 下零问题，GitHub CI runner 上约 140K RPS。
   actions:
     - theme: brand
       text: 快速开始
@@ -18,7 +18,7 @@ hero:
 
 features:
   - title: 内存安全
-    details: ASan 与 UBSan 跑完整 119 项测试，零泄漏、零 use-after-free、零越界；发布门禁每夜复跑。
+    details: ASan 与 UBSan 都跑完整测试套件，零泄漏、零 use-after-free、零越界；发布门禁每夜复跑。
   - title: 吞吐
     details: GitHub CI runner 上约 140K RPS；同一次运行内 CV 0.9–2.6%。
   - title: 体积小
@@ -48,7 +48,7 @@ features:
 | **WebSocket** | 约 28K msg/s | 回显，10 连接 × 200 条消息 |
 | **平均延迟** | 约 70 µs | `/`，10 连接；P99 约 150 µs |
 | **高并发** | 约 117K RPS | 1000 连接；过载时客户端出现读超时 |
-| **测试套件** | 119/119 通过 | ASan + UBSan 验证通过 |
+| **测试套件** | 全部通过 | ASan + UBSan 验证通过 |
 
 ### v3.0.0 变化
 
@@ -63,9 +63,9 @@ v3.0.0 刻意打破了兼容：兑现不了契约的 API 直接删除。
 
 ### 内存安全与质量亮点
 
-- AddressSanitizer 跑完整 119 项测试，开着泄漏检测：零泄漏、零 use-after-free、零缓冲区溢出。
+- AddressSanitizer 跑完整测试套件，开着泄漏检测：零泄漏、零 use-after-free、零缓冲区溢出。
 - UndefinedBehaviorSanitizer 跑完整套件：零未定义行为。
-- 119 项单元与集成测试全部通过。
+- 单元与集成测试全部通过。
 - ASan 在发布门禁跑；UBSan、覆盖率与压力测试每夜跑。Sanitizer 构建打开 `BUILD_WITH_STATIC_FILES` 与 `BUILD_WITH_ROUTER_CACHE`，静态文件和路由缓存代码真的被插桩。
 - `make verify-memory-safety` 一条命令复现，见[内存安全](./MEMORY_SAFETY.md)。
 - 覆盖率每夜测量，作为 CI 产物发布。
@@ -106,7 +106,7 @@ UVHTTP 只处理 HTTP/1.1 和 WebSocket 的协议细节，业务逻辑不进来�
 
 | 库 | 可嵌入 C 库 | 32 位 | ASan-clean（已验证） | UBSan-clean（已验证） |
 |---------|:----------------:|:------:|:---------------------:|:-----------------------:|
-| **UVHTTP** | ✅ | ✅ | ✅ 119/119，CI | ✅ 119/119，CI |
+| **UVHTTP** | ✅ | ✅ | ✅ 全部测试，CI | ✅ 全部测试，CI |
 | libuv-http | ✅ | ⚠️ | ❓ 未公开 | ❓ 未公开 |
 | microhttpd | ✅ | ⚠️ | ❓ 未公开 | ❓ 未公开 |
 | mongoose | ✅ | ✅ | ❓ 未公开 | ❓ 未公开 |

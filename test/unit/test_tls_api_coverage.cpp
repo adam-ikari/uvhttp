@@ -549,8 +549,7 @@ TEST(UvhttpTlsApiCoverageTest, AddCertificateFillsTableAndRejectsNinth) {
     for (int i = 0; i < 8; ++i) {
         std::string host = "host" + std::to_string(i) + ".example";
         EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, host.c_str(),
-                                                     cert.c_str(),
-                                                     key.c_str()),
+                                                     cert.c_str(), key.c_str()),
                   UVHTTP_OK)
             << host;
     }
@@ -567,12 +566,12 @@ TEST(UvhttpTlsApiCoverageTest, AddCertificateFillsTableAndRejectsNinth) {
               UVHTTP_OK);
 
     /* Invalid hostnames are rejected before the table is touched. */
-    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "", cert.c_str(),
-                                                 key.c_str()),
-              UVHTTP_ERROR_TLS_INVALID_PARAM);
+    EXPECT_EQ(
+        uvhttp_tls_context_add_certificate(ctx, "", cert.c_str(), key.c_str()),
+        UVHTTP_ERROR_TLS_INVALID_PARAM);
     std::string too_long(300, 'a');
-    EXPECT_EQ(uvhttp_tls_context_add_certificate(
-                  ctx, too_long.c_str(), cert.c_str(), key.c_str()),
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, too_long.c_str(),
+                                                 cert.c_str(), key.c_str()),
               UVHTTP_ERROR_TLS_INVALID_PARAM);
 
     uvhttp_tls_context_free(ctx);
@@ -589,14 +588,13 @@ TEST(UvhttpTlsApiCoverageTest, FailedReplaceKeepsExistingCertificate) {
     ASSERT_NE(ctx, nullptr);
     for (int i = 0; i < 8; ++i) {
         std::string host = "host" + std::to_string(i) + ".example";
-        ASSERT_EQ(uvhttp_tls_context_add_certificate(
-                      ctx, host.c_str(), cert.c_str(), key.c_str()),
+        ASSERT_EQ(uvhttp_tls_context_add_certificate(ctx, host.c_str(),
+                                                     cert.c_str(), key.c_str()),
                   UVHTTP_OK);
     }
 
-    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "host0.example",
-                                                 "/nonexistent.crt",
-                                                 key.c_str()),
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(
+                  ctx, "host0.example", "/nonexistent.crt", key.c_str()),
               UVHTTP_ERROR_TLS_CERT);
 
     /* host0 still owns its slot: a ninth distinct hostname cannot fit. */
@@ -631,8 +629,7 @@ TEST(UvhttpTlsApiCoverageTest, SetTls13CipherSuitesRejectsEmptyList) {
     ASSERT_NE(known[0], 0);
     const char* name = mbedtls_ssl_get_ciphersuite_name(known[0]);
     ASSERT_NE(name, nullptr);
-    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, name),
-              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, name), UVHTTP_OK);
 
     uvhttp_tls_context_free(ctx);
 }

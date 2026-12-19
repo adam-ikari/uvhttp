@@ -1584,14 +1584,13 @@ TEST_F(E2EAutomatedTest, TlsPipelinedRequestsBothAnswered) {
     int port = server_->start();
     ASSERT_GT(port, 0);
 
-    std::string out = run_capture(
-        "printf 'GET /p1 HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n"
-        "GET /p2 HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n' | "
-        "timeout 2 openssl s_client -quiet -connect 127.0.0.1:" +
-        std::to_string(port) + " 2>/dev/null");
+    std::string out =
+        run_capture("printf 'GET /p1 HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n"
+                    "GET /p2 HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n' | "
+                    "timeout 2 openssl s_client -quiet -connect 127.0.0.1:" +
+                    std::to_string(port) + " 2>/dev/null");
     size_t n = 0;
-    for (size_t pos = out.find("HTTP/1.1 200");
-         pos != std::string::npos;
+    for (size_t pos = out.find("HTTP/1.1 200"); pos != std::string::npos;
          pos = out.find("HTTP/1.1 200", pos + 9)) {
         n++;
     }
@@ -1670,10 +1669,9 @@ TEST_F(E2EAutomatedTest, StaticTraversalVariantsNeverEscapeRoot) {
      * /../secret.txt (and /./../, //../) return the sentinel. A single-layer
      * mutation stays green by design - each layer backs the other up. */
     const char* vectors[] = {
-        "/../secret.txt",        "/./../secret.txt",
-        "//../secret.txt",       "/..%2fsecret.txt",
-        "/%2e%2e/secret.txt",     "/..%252fsecret.txt",
-        "/....//secret.txt",     "/..\\secret.txt",
+        "/../secret.txt",    "/./../secret.txt",   "//../secret.txt",
+        "/..%2fsecret.txt",  "/%2e%2e/secret.txt", "/..%252fsecret.txt",
+        "/....//secret.txt", "/..\\secret.txt",
     };
     for (const char* v : vectors) {
         std::string raw = fetch_path_as_is(v);
@@ -1747,13 +1745,14 @@ TEST_F(E2EAutomatedTest, FailedKeyLoadKeepsWorkingTls) {
 
     auto get = [&] {
         return run_capture("curl -sk --connect-timeout 2 --max-time 5 "
-                           "-w '%{http_code}' -o /dev/null '" + url + "'");
+                           "-w '%{http_code}' -o /dev/null '" +
+                           url + "'");
     };
     EXPECT_EQ(get(), "200");
 
     server_->on_loop([&] {
         EXPECT_NE(uvhttp_tls_context_load_private_key(server_->tls_context(),
-                                                     "/nonexistent.key"),
+                                                      "/nonexistent.key"),
                   UVHTTP_OK);
     });
 
@@ -1773,7 +1772,8 @@ TEST_F(E2EAutomatedTest, EmptyCipherSuiteListRejectedKeepsHandshakeWorking) {
     const std::string url = "https://127.0.0.1:" + std::to_string(port) + "/cs";
     auto get = [&] {
         return run_capture("curl -sk --connect-timeout 2 --max-time 5 "
-                           "-w '%{http_code}' -o /dev/null '" + url + "'");
+                           "-w '%{http_code}' -o /dev/null '" +
+                           url + "'");
     };
     EXPECT_EQ(get(), "200");
 

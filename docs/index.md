@@ -4,7 +4,7 @@ layout: home
 hero:
   name: UVHTTP
   text: A C HTTP server with a memory-safety gate
-  tagline: A small, embeddable C99 HTTP/1.1 and WebSocket library. Runs on 32-bit targets; 119 tests pass under ASan and UBSan; about 140K RPS on a GitHub CI runner.
+  tagline: A small, embeddable C99 HTTP/1.1 and WebSocket library. Runs on 32-bit targets; the test suite passes under ASan and UBSan; about 140K RPS on a GitHub CI runner.
   actions:
     - theme: brand
       text: Get Started
@@ -48,7 +48,7 @@ These figures come from the v3.0.0 release benchmark on **GitHub Actions `ubuntu
 | **WebSocket** | ~28K msg/s | Echo, 10 conn × 200 msgs |
 | **Average Latency** | ~70 µs | `/`, 10 conn; P99 ~150 µs |
 | **High Concurrency** | ~117K RPS | 1000 conn; client read timeouts under overload |
-| **Test Suite** | 119/119 pass | ASan + UBSan verified clean |
+| **Test Suite** | all pass | ASan + UBSan verified clean |
 
 ### What's new in v3.0.0
 
@@ -63,9 +63,9 @@ The [v3.0.0 release notes](/releases/v3.0.0-release-notes) list the full migrati
 
 ### Memory-Safety & Quality Highlights
 
-- **AddressSanitizer**: the full 119-test suite passes with leak detection on. Zero leaks, zero use-after-free, zero buffer overflows.
+- **AddressSanitizer**: the full test suite passes with leak detection on. Zero leaks, zero use-after-free, zero buffer overflows.
 - **UndefinedBehaviorSanitizer**: the full suite passes with no undefined behavior.
-- **Test cases**: 119 unit and integration tests, all passing.
+- **Test cases**: unit and integration tests, all passing.
 - **CI/CD**: ASan runs in the pre-release gate; UBSan, coverage and stress tests run nightly. Sanitizer builds enable `BUILD_WITH_STATIC_FILES` and `BUILD_WITH_ROUTER_CACHE`, so that code is actually instrumented.
 - **One command to check**: `make verify-memory-safety` (see [Memory Safety](./MEMORY_SAFETY.md)).
 - **Coverage**: measured nightly and published as a CI artifact.
@@ -76,7 +76,7 @@ Most lightweight C HTTP libraries chase peak RPS and stop there. UVHTTP starts w
 
 | Library | Embeddable C library | 32-bit | ASan-clean (verified) | UBSan-clean (verified) |
 |---------|:----------------:|:------:|:---------------------:|:-----------------------:|
-| **UVHTTP** | ✅ | ✅ | ✅ 119/119, CI | ✅ 119/119, CI |
+| **UVHTTP** | ✅ | ✅ | ✅ all tests, CI | ✅ all tests, CI |
 | libuv-http | ✅ | ⚠️ | ❓ not advertised | ❓ not advertised |
 | microhttpd | ✅ | ⚠️ | ❓ not advertised | ❓ not advertised |
 | mongoose | ✅ | ✅ | ❓ not advertised | ❓ not advertised |
