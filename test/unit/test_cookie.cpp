@@ -137,12 +137,16 @@ TEST_F(CookieTest, MaxAgeZeroAndLargeValueAreWritten) {
     ASSERT_EQ(uvhttp_response_add_cookie(&response_, &zero), UVHTTP_OK);
     EXPECT_STREQ(response_.headers[0].value, "k=v; Max-Age=0");
 
+    /* On 32-bit long == int, so no value proves long is not truncated to
+     * int; the property only exists on LP64. */
+#if LONG_MAX > INT_MAX
     uvhttp_cookie_t large = {"k", "v", nullptr, nullptr, 2147483648L, 0, 0,
                              nullptr};
     ASSERT_EQ(uvhttp_response_add_cookie(&response_, &large), UVHTTP_OK);
     char expected[64];
     snprintf(expected, sizeof(expected), "k=v; Max-Age=%ld", 2147483648L);
     EXPECT_STREQ(response_.headers[1].value, expected);
+#endif
 }
 
 TEST_F(CookieTest, AppendsOneHeaderPerCookie) {
