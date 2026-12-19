@@ -26,6 +26,7 @@ typedef enum {
     UVHTTP_ERROR_TIMEOUT = -7,
     UVHTTP_ERROR_CANCELLED = -8,
     UVHTTP_ERROR_NOT_SUPPORTED = -9,
+    UVHTTP_ERROR_INVALID_DATA = -10,
 
     /* Server errors */
     UVHTTP_ERROR_SERVER_INIT = -100,

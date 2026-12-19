@@ -856,6 +856,53 @@ static uvhttp_error_t uvhttp_ws_fragment_append(
     return UVHTTP_OK;
 }
 
+/* Strict UTF-8 (RFC 3629): rejects truncated sequences, overlong forms,
+ * UTF-16 surrogates and code points above U+10FFFF. RFC 6455 §5.6 requires
+ * text messages and close reasons to be valid UTF-8. */
+static int uvhttp_ws_utf8_valid(const uint8_t* s, size_t n) {
+    size_t i = 0;
+    while (i < n) {
+        uint8_t c = s[i];
+        if (c < 0x80) {
+            i++;
+            continue;
+        }
+        size_t need;
+        uint32_t cp;
+        uint32_t min;
+        if ((c & 0xE0) == 0xC0) {
+            need = 1;
+            cp = c & 0x1F;
+            min = 0x80;
+        } else if ((c & 0xF0) == 0xE0) {
+            need = 2;
+            cp = c & 0x0F;
+            min = 0x800;
+        } else if ((c & 0xF8) == 0xF0) {
+            need = 3;
+            cp = c & 0x07;
+            min = 0x10000;
+        } else {
+            return 0; /* continuation byte or 0xF8+ lead */
+        }
+        if (need > n - 1 - i) {
+            return 0; /* truncated sequence */
+        }
+        for (size_t k = 1; k <= need; ++k) {
+            uint8_t cc = s[i + k];
+            if ((cc & 0xC0) != 0x80) {
+                return 0;
+            }
+            cp = (cp << 6) | (cc & 0x3F);
+        }
+        if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+            return 0;
+        }
+        i += need + 1;
+    }
+    return 1;
+}
+
 /* RFC 6455 §7.4 + the IANA close-code registry: the codes a peer is allowed
  * to put on the wire. 1004 is reserved; 1005 (no status), 1006 (abnormal)
  * and 1015 (TLS handshake failure) exist for local reporting only and MUST
@@ -1048,6 +1095,11 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
                     }
                 } else {
                     /* complete message */
+                    if (header.opcode == UVHTTP_WS_OPCODE_TEXT &&
+                        !uvhttp_ws_utf8_valid(payload,
+                                              (size_t)header.payload_length)) {
+                        return UVHTTP_ERROR_INVALID_DATA;
+                    }
                     if (conn->on_message) {
                         conn->on_message(conn, (const char*)payload,
                                          (size_t)header.payload_length,
@@ -1068,7 +1120,14 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
                     return UVHTTP_ERROR_INVALID_PARAM;
                 }
                 if (header.fin) {
-                    /* message complete — deliver and reset */
+                    /* message complete — deliver and reset. Text messages
+                     * are validated as a whole (a multi-byte sequence may
+                     * straddle fragments), per RFC 6455 §5.6. */
+                    if (conn->fragmented_opcode == UVHTTP_WS_OPCODE_TEXT &&
+                        !uvhttp_ws_utf8_valid(conn->fragmented_message,
+                                              conn->fragmented_size)) {
+                        return UVHTTP_ERROR_INVALID_DATA;
+                    }
                     if (conn->on_message) {
                         conn->on_message(
                             conn, (const char*)conn->fragmented_message,
@@ -1090,6 +1149,12 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
                      * from ever sending 1005/1006/1015 back. */
                     return UVHTTP_ERROR_INVALID_PARAM;
                 }
+            }
+            if (header.payload_length > 2 &&
+                !uvhttp_ws_utf8_valid(payload + 2,
+                                      (size_t)header.payload_length - 2)) {
+                /* RFC 6455 §5.5.1: the close reason must be valid UTF-8. */
+                return UVHTTP_ERROR_INVALID_DATA;
             }
             int close_code = 1000;
             /* A slice of recv_buffer is not NUL-terminated: an embedder's

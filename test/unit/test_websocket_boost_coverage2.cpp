@@ -681,6 +681,137 @@ TEST_F(WsBoost2Test, ProcessData_CloseFrameRegisteredCode1012IsAccepted) {
     uvhttp_ws_connection_free(conn);
 }
 
+/* ========== UTF-8 validation (RFC 6455 §5.6, §5.5.1) ========== */
+
+struct Utf8Case {
+    uint8_t bytes[4];
+    size_t len;
+};
+
+TEST_F(WsBoost2Test, ProcessData_TextFrameWithInvalidUtf8IsRejected) {
+    const Utf8Case invalid[] = {
+        {{0x80}, 1},                   /* lone continuation */
+        {{0xC0, 0x80}, 2},             /* overlong NUL */
+        {{0xED, 0xA0, 0x80}, 3},       /* UTF-16 surrogate */
+        {{0xF4, 0x90, 0x80, 0x80}, 4}, /* above U+10FFFF */
+        {{0xE2, 0x82}, 2},             /* truncated sequence */
+    };
+    for (const Utf8Case& tc : invalid) {
+        uvhttp_ws_connection_t* conn =
+            uvhttp_ws_connection_create(0, NULL, 1, NULL);
+        ASSERT_NE(conn, nullptr);
+        uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close,
+                                test_on_error);
+        uint8_t frame[64];
+        int frame_len = build_raw_frame(frame, sizeof(frame), tc.bytes, tc.len,
+                                        UVHTTP_WS_OPCODE_TEXT, 1);
+        ASSERT_GT(frame_len, 0);
+        reset_cb_state();
+        EXPECT_EQ(uvhttp_ws_process_data(conn, frame, (size_t)frame_len),
+                  UVHTTP_ERROR_INVALID_DATA);
+        EXPECT_FALSE(g_cb_state.message_called);
+        uvhttp_ws_connection_free(conn);
+    }
+}
+
+TEST_F(WsBoost2Test, ProcessData_TextFrameWithValidUtf8IsDelivered) {
+    /* "hé😀": two-byte, then a four-byte sequence. */
+    const uint8_t valid[] = {'h', 0xC3, 0xA9, 0xF0, 0x9F, 0x98, 0x80};
+    uvhttp_ws_connection_t* conn =
+        uvhttp_ws_connection_create(0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close,
+                            test_on_error);
+    uint8_t frame[64];
+    int frame_len = build_raw_frame(frame, sizeof(frame), valid, sizeof(valid),
+                                    UVHTTP_WS_OPCODE_TEXT, 1);
+    ASSERT_GT(frame_len, 0);
+    reset_cb_state();
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frame, (size_t)frame_len),
+              UVHTTP_OK);
+    EXPECT_TRUE(g_cb_state.message_called);
+    EXPECT_EQ(g_cb_state.last_message_len, sizeof(valid));
+    uvhttp_ws_connection_free(conn);
+}
+
+TEST_F(WsBoost2Test, ProcessData_FragmentedTextValidatedAsWholeMessage) {
+    const uint8_t first[] = {0xC3}; /* first half of "é" */
+    const uint8_t second[] = {0xA9};
+    uint8_t f1[64];
+    uint8_t f2[64];
+    int n1 =
+        build_raw_frame(f1, sizeof(f1), first, 1, UVHTTP_WS_OPCODE_TEXT, 0);
+    int n2 = build_raw_frame(f2, sizeof(f2), second, 1,
+                             UVHTTP_WS_OPCODE_CONTINUATION, 1);
+    ASSERT_GT(n1, 0);
+    ASSERT_GT(n2, 0);
+
+    /* The sequence straddles the fragment boundary: valid as a whole. */
+    uvhttp_ws_connection_t* conn =
+        uvhttp_ws_connection_create(0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close,
+                            test_on_error);
+    reset_cb_state();
+    EXPECT_EQ(uvhttp_ws_process_data(conn, f1, (size_t)n1), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_ws_process_data(conn, f2, (size_t)n2), UVHTTP_OK);
+    EXPECT_TRUE(g_cb_state.message_called);
+    EXPECT_EQ(g_cb_state.last_message_len, 2u);
+    uvhttp_ws_connection_free(conn);
+
+    /* A never-completed sequence is rejected only at FIN. */
+    const uint8_t ascii[] = {'a'};
+    n1 = build_raw_frame(f1, sizeof(f1), first, 1, UVHTTP_WS_OPCODE_TEXT, 0);
+    n2 = build_raw_frame(f2, sizeof(f2), ascii, 1,
+                         UVHTTP_WS_OPCODE_CONTINUATION, 1);
+    conn = uvhttp_ws_connection_create(0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close,
+                            test_on_error);
+    reset_cb_state();
+    EXPECT_EQ(uvhttp_ws_process_data(conn, f1, (size_t)n1), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_ws_process_data(conn, f2, (size_t)n2),
+              UVHTTP_ERROR_INVALID_DATA);
+    EXPECT_FALSE(g_cb_state.message_called);
+    uvhttp_ws_connection_free(conn);
+}
+
+TEST_F(WsBoost2Test, ProcessData_CloseFrameReasonMustBeUtf8) {
+    uvhttp_ws_connection_t* conn =
+        uvhttp_ws_connection_create(0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close,
+                            test_on_error);
+
+    uint8_t bad_reason[3] = {0x03, 0xE8, 0xFF}; /* code 1000 + 0xFF */
+    uint8_t frame[64];
+    int frame_len =
+        build_raw_frame(frame, sizeof(frame), bad_reason, sizeof(bad_reason),
+                        UVHTTP_WS_OPCODE_CLOSE, 1);
+    ASSERT_GT(frame_len, 0);
+    reset_cb_state();
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frame, (size_t)frame_len),
+              UVHTTP_ERROR_INVALID_DATA);
+    EXPECT_FALSE(g_cb_state.close_called);
+    uvhttp_ws_connection_free(conn);
+
+    /* Multi-byte UTF-8 in the reason is fine. */
+    conn = uvhttp_ws_connection_create(0, NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    uvhttp_ws_set_callbacks(conn, test_on_message, test_on_close,
+                            test_on_error);
+    uint8_t good_reason[4] = {0x03, 0xE8, 0xC3, 0xA9}; /* 1000 + "é" */
+    frame_len = build_raw_frame(frame, sizeof(frame), good_reason,
+                                sizeof(good_reason), UVHTTP_WS_OPCODE_CLOSE, 1);
+    ASSERT_GT(frame_len, 0);
+    reset_cb_state();
+    EXPECT_EQ(uvhttp_ws_process_data(conn, frame, (size_t)frame_len),
+              UVHTTP_OK);
+    EXPECT_TRUE(g_cb_state.close_called);
+    EXPECT_EQ(g_cb_state.close_code, 1000);
+    uvhttp_ws_connection_free(conn);
+}
+
 /* ========== uvhttp_ws_process_data: masked close frame ========== */
 
 /*

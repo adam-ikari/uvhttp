@@ -247,6 +247,19 @@ static void arm_tls_writable_poll(uvhttp_connection_t* conn);
 #if UVHTTP_FEATURE_WEBSOCKET
 static int on_websocket_error(uvhttp_ws_connection_t* ws_conn, int error_code,
                               const char* error_msg);
+
+/* Map uvhttp_ws_process_data's failure to the RFC 6455 close code: 1011 for
+ * server-side resource errors, 1007 for invalid payload data (bad UTF-8),
+ * 1002 for every other protocol violation. */
+static int ws_close_code_for_error(uvhttp_error_t err) {
+    if (err == UVHTTP_ERROR_OUT_OF_MEMORY) {
+        return 1011;
+    }
+    if (err == UVHTTP_ERROR_INVALID_DATA) {
+        return 1007;
+    }
+    return 1002;
+}
 #endif
 
 /* Parse the plaintext currently in read_buffer. Called from on_read and,
@@ -403,15 +416,17 @@ static void process_http_buffer(uvhttp_connection_t* conn) {
                     (const uint8_t*)(conn->read_buffer + consumed), remaining);
                 if (ws_rc != 0) {
                     /* Same RFC 6455 §7.1.7 response as the normal WS read
-                     * path: a malformed first frame still gets a 1002 Close
+                     * path: a malformed first frame still gets a Close frame
                      * before the connection is torn down. */
+                    int ws_code =
+                        ws_close_code_for_error((uvhttp_error_t)ws_rc);
                     on_websocket_error(
                         (uvhttp_ws_connection_t*)conn->ws_connection,
-                        ws_rc == UVHTTP_ERROR_OUT_OF_MEMORY ? 1011 : 1002,
-                        uvhttp_error_string((uvhttp_error_t)ws_rc));
-                    uvhttp_ws_close(NULL,
-                                    (uvhttp_ws_connection_t*)conn->ws_connection,
-                                    1002, "protocol error");
+                        ws_code, uvhttp_error_string((uvhttp_error_t)ws_rc));
+                    uvhttp_ws_close(
+                        NULL, (uvhttp_ws_connection_t*)conn->ws_connection,
+                        ws_code, ws_code == 1007 ? "invalid payload"
+                                                 : "protocol error");
                     uvhttp_connection_websocket_close(conn);
                     return;
                 }
@@ -1677,16 +1692,18 @@ static void on_websocket_read(uv_stream_t* stream, ssize_t nread,
     }
     if (result != 0) {
         UVHTTP_LOG_ERROR("WebSocket data processing failed: %d\n", result);
+        int ws_code = ws_close_code_for_error((uvhttp_error_t)result);
         /* Give the embedder's error handler the reason before the close
          * callback runs. */
-        on_websocket_error(ws_conn,
-                           result == UVHTTP_ERROR_OUT_OF_MEMORY ? 1011 : 1002,
+        on_websocket_error(ws_conn, ws_code,
                            uvhttp_error_string((uvhttp_error_t)result));
-        /* RFC 6455 §7.1.7: on a protocol error, send a Close frame with
-         * status 1002 (protocol error) before tearing down the TCP
-         * connection (review M5). Best effort — send_frame may itself
-         * fail if the socket is already broken. */
-        uvhttp_ws_close(NULL, ws_conn, 1002, "protocol error");
+        /* RFC 6455 §7.1.7: on a protocol error, send a Close frame with the
+         * matching status (1002 protocol error, 1007 invalid payload data,
+         * 1011 internal error) before tearing down the TCP connection
+         * (review M5). Best effort — send_frame may itself fail if the
+         * socket is already broken. */
+        uvhttp_ws_close(NULL, ws_conn, ws_code,
+                        ws_code == 1007 ? "invalid payload" : "protocol error");
         uvhttp_connection_websocket_close(conn);
     }
 }
