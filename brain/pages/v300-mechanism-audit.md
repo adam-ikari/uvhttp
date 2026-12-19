@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T01:32:28"
+updated: "2026-12-20T04:52:39"
 ---
 
 <!-- compiled_truth -->
@@ -206,4 +206,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "uvhttp_tls_setup_ssl 补真实握手测试：复用 SNI 的 socketpair 夹具改走该 API，lcov 中 setup_ssl FNDA 0→1、mbedtls_net_send 0→6、mbedtls_net_recv 0→8"
   source: 1519d37
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T04:52:39
+  kind: decision
+  summary: "WS Close 帧校验：1 字节体与非法关闭码（1004/1005/1006/1015、未注册段）按协议错误处理，回 1002；此前被当正常关闭且会回显 1005/1006/1015（784e460）"
+  source: 784e460
   affects: [v300-mechanism-audit]
