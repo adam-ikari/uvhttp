@@ -94,6 +94,13 @@ An opt-in switch that no configuration turns on only protects dead source
 lines (`ENABLE_ASYNC_STOP` and `ENABLE_DEV_MODE` were exactly that until they
 were added to the matrix).
 
+`scripts/ci/check-option-table.py` enforces this table in two directions: every
+`option()` in `CMakeLists.txt` must have a row, and every `-D` flag passed from
+`.github/workflows` must either be a row or a standard CMake/CTest variable
+(for example `CMAKE_BUILD_TYPE` or `CMAKE_EXPORT_COMPILE_COMMANDS`). A new
+workflow flag without a table entry fails the PR gate instead of being
+rediscovered later.
+
 | Option | Default | Exercised by |
 |---|---|---|
 | `BUILD_WITH_WEBSOCKET` | ON | default; `minimal` builds it OFF |
