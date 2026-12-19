@@ -34,8 +34,8 @@ access to request method, path, headers, query parameters, and body.
 - **Signature**: `const char* uvhttp_request_get_path(uvhttp_request_t* request)`
 - **Purpose**: Get the request path
 - **Preconditions**: `request` must be valid.
-- **Returns**: Path string (e.g., "/api/users"), or NULL if not yet parsed.
-- **Thread safety**: Thread-safe for reads.
+- **Returns**: Path string (e.g., "/api/users") in per-call static storage, valid until the next call; NULL for a NULL request, "" when no URL was parsed. Copy it to keep it longer.
+- **Thread safety**: Not thread-safe (shared static buffer).
 
 ### uvhttp_request_get_header
 - **Signature**: `const char* uvhttp_request_get_header(uvhttp_request_t* request, const char* name)`
@@ -70,8 +70,8 @@ access to request method, path, headers, query parameters, and body.
 - **Signature**: `const char* uvhttp_request_get_client_ip(uvhttp_request_t* request)`
 - **Purpose**: Get the client IP address
 - **Preconditions**: `request` must be valid.
-- **Returns**: IP address string.
-- **Thread safety**: Thread-safe for reads.
+- **Returns**: IP address string in per-call static storage, valid until the next call. Copy it to keep it longer.
+- **Thread safety**: Not thread-safe (shared static buffer).
 
 ### uvhttp_request_foreach_header
 - **Signature**: `void uvhttp_request_foreach_header(uvhttp_request_t* request, uvhttp_header_callback_t callback, void* user_data)`
