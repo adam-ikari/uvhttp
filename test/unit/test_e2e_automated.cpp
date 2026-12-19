@@ -399,10 +399,12 @@ class E2ETestServer {
     uvhttp_server_t* server() {
         return server_;
     }
+#if UVHTTP_FEATURE_TLS
     /* Borrowed while the server is alive (it owns the context). */
     uvhttp_tls_context_t* tls_context() {
         return tls_ctx_;
     }
+#endif
     uvhttp_router_t* router() {
         return router_;
     }
@@ -476,7 +478,9 @@ class E2ETestServer {
     bool running_;
     bool valid_;
     bool tls_ = false;
+#if UVHTTP_FEATURE_TLS
     uvhttp_tls_context_t* tls_ctx_ = nullptr;
+#endif
     std::atomic<bool> loop_thread_running_;
     std::thread loop_thread_;
 };
