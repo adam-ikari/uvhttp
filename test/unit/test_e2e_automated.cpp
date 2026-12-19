@@ -1760,3 +1760,29 @@ TEST_F(E2EAutomatedTest, FailedKeyLoadKeepsWorkingTls) {
     EXPECT_EQ(get(), "200") << "a failed key load broke the live TLS context";
 }
 #endif
+
+#if UVHTTP_FEATURE_TLS
+/* Rejecting an empty ciphersuite list must leave the context usable. If the
+ * empty list were accepted, the next handshake would have no suite. */
+TEST_F(E2EAutomatedTest, EmptyCipherSuiteListRejectedKeepsHandshakeWorking) {
+    server_->add_route_method("/cs", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+    const std::string url = "https://127.0.0.1:" + std::to_string(port) + "/cs";
+    auto get = [&] {
+        return run_capture("curl -sk --connect-timeout 2 --max-time 5 "
+                           "-w '%{http_code}' -o /dev/null '" + url + "'");
+    };
+    EXPECT_EQ(get(), "200");
+
+    server_->on_loop([&] {
+        EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(
+                      server_->tls_context(), ""),
+                  UVHTTP_ERROR_TLS_INVALID_PARAM);
+    });
+
+    EXPECT_EQ(get(), "200") << "rejected list must not change the context";
+}
+#endif
