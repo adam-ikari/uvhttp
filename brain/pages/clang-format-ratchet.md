@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [ci, format, test]
 created: "2026-12-19T15:46:06"
-updated: "2026-12-19T15:46:06"
+updated: "2026-12-19T15:55:49"
 ---
 
 <!-- compiled_truth -->
@@ -64,4 +64,10 @@ clang-format 18：218 个文件 / 4502 条。
   kind: decision
   summary: "棘轮落地：基线 218 文件/4502 条；版本不符报错；--pre 8/8"
   source: 5d4c135
+  affects: [clang-format-ratchet]
+
+- time: 2026-12-19T15:55:49
+  kind: decision
+  summary: "update 只降不升: 提高基线需 force; 验证 0 到 1 被拒, force 接受, 恢复后回到 4502 (dbfe254)"
+  source: dbfe254
   affects: [clang-format-ratchet]
