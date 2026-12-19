@@ -97,16 +97,13 @@ if [ "$mode" = "--pre" ]; then
     fi
 
     echo "[静态检查]"
-    # 只检查本次改动相对 main 的文件——全量检查由 CI 的 code-quality-check
-    # job 负责，这里重复会混淆（且 main 上仍残留 #416 修复前空转期进入的
-    # 既有违规，全量查会报红但与本次发布无关）。
-    changed=$(git diff --name-only main...HEAD -- 'src/*.c' 'include/*.h' 'test/unit/*.cpp' 2>/dev/null | grep -E '\.(c|h|cpp)$' || true)
-    if [ -z "$changed" ]; then
-        pass "本次发布无 C/C++ 改动"
-    elif clang-format --dry-run --Werror $changed >/dev/null 2>&1; then
-        pass "本次改动文件 clang-format 合规（$changed）"
+    # 全树 clang-format 基线是脏的（clang-format 14/18/NDK 18 都各有违规），
+    # 普通 --dry-run 门禁永远红。改用棘轮：只拦新增违规，基线在
+    # scripts/ci/clang-format-baseline.json，版本不符会显式报错。
+    if python3 scripts/ci/check-format-ratchet.py >/dev/null 2>&1; then
+        pass "未新增 clang-format 违规"
     else
-        bad "本次改动文件 clang-format 有违规（全量门禁在 CI code-quality-check）"
+        bad "新增 clang-format 违规（python3 scripts/ci/check-format-ratchet.py 查看）"
     fi
 
     echo "[一致性]"
