@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-19T13:15:28"
+updated: "2026-12-19T13:32:09"
 ---
 
 <!-- compiled_truth -->
@@ -146,4 +146,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: evidence
   summary: "本地 release-gate 镜像脚本与 matrix 对齐（+async-stop/lto/dev-mode/mimalloc）；新增 CONFIG_FILTER；dev-mode 单跑 141/141 fast tests（98279ba）"
   source: 98279ba
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-19T13:32:09
+  kind: decision
+  summary: "verify-release-gate 改为从 workflow YAML 解析 matrix，消除第二份事实来源（62e0d1a）"
+  source: 62e0d1a
   affects: [v300-mechanism-audit]
