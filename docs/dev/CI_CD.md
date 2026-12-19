@@ -87,6 +87,31 @@ event, so a red benchmark blocks promotion to a stable release.
 enforces the Friday retro artifact described in
 [development-rhythm.md](../development-rhythm.md).
 
+## Option Coverage
+
+Every CMake option is either exercised by a gate or explicitly left out.
+An opt-in switch that no configuration turns on only protects dead source
+lines (`ENABLE_ASYNC_STOP` and `ENABLE_DEV_MODE` were exactly that until they
+were added to the matrix).
+
+| Option | Default | Exercised by |
+|---|---|---|
+| `BUILD_WITH_STATIC_FILES` | OFF | `static-files`, `all-on`, ASan, nightly, TSAN, LTO |
+| `BUILD_WITH_ROUTER_CACHE` | OFF | `router-cache`, `all-on`, ASan, nightly, TSAN |
+| `BUILD_EXAMPLES` | OFF | `ubuntu-build`, `examples-static`, `examples/embedding` |
+| `BUILD_TESTS` | ON | `no-tests` builds it OFF |
+| `ENABLE_ASYNC_STOP` | OFF | `async-stop` |
+| `ENABLE_DEV_MODE` | OFF | `dev-mode` |
+| `ENABLE_LTO` | OFF | `lto` (release gate) |
+| `ENABLE_FASTER_MATH` | OFF | `faster-math` (compile) |
+| `ENABLE_ASAN` | OFF | `asan-gate`, nightly |
+| `ENABLE_UBSAN` | OFF | nightly |
+| `ENABLE_TSAN` | OFF | nightly |
+| `ENABLE_COVERAGE` | OFF | nightly |
+| `ENABLE_DEBUG` | OFF | not gated: `CMAKE_BUILD_TYPE=Debug` already gives `-O0 -g`, and the logging it enables is covered by `dev-mode` |
+| `ENABLE_HARDENING`, `ENABLE_STACK_PROTECTION`, `ENABLE_FORTIFY_SOURCE` | ON | always on; ON/OFF flag changes were verified manually in the v3.0 mechanism audit |
+| `UVHTTP_ALLOCATOR_TYPE` | 0 | `custom-alloc` (2), `mimalloc` (1) |
+
 ## Benchmark Gate (`ci-benchmark.yml`)
 
 The benchmark gate compares head and base on the same runner in the same job,
