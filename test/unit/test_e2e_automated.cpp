@@ -1644,6 +1644,45 @@ TEST_F(E2EAutomatedTest, WebSocketProtocolErrorInvokesUserErrorHandler) {
         << "user on_error was never invoked for a protocol error";
     EXPECT_NE(g_ws_error_code.load(), 0);
 }
+
+/* Same error, but the frame arrives after the upgrade response: this goes
+ * through the normal WebSocket read path instead of the leftover-bytes
+ * branch of the HTTP parse. */
+TEST_F(E2EAutomatedTest, WebSocketProtocolErrorOnReadPathInvokesUserError) {
+    g_ws_error_calls = 0;
+    g_ws_error_code = 0;
+    uvhttp_ws_handler_t ws_handler = {};
+    ws_handler.on_error = ws_count_error;
+    ASSERT_EQ(uvhttp_server_register_ws_handler(server_->server(), "/wserr",
+                                                &ws_handler),
+              UVHTTP_OK);
+    server_->set_router();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    int fd = ws_raw_connect(port);
+    ASSERT_GE(fd, 0);
+    std::string req =
+        "GET /wserr HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n";
+    ASSERT_EQ(send(fd, req.data(), req.size(), 0), (ssize_t)req.size());
+
+    std::string raw;
+    ASSERT_TRUE(ws_read_until_header(fd, &raw, 2000)) << raw;
+    ASSERT_NE(raw.find("101"), std::string::npos) << raw;
+
+    const unsigned char frame[] = {0x83, 0x81, 0x01, 0x02, 0x03, 0x04, 'A'};
+    ASSERT_EQ(send(fd, frame, sizeof(frame), 0), (ssize_t)sizeof(frame));
+
+    for (int i = 0; i < 200 && g_ws_error_calls.load() == 0; ++i) {
+        usleep(5000);
+    }
+    close(fd);
+    EXPECT_GE(g_ws_error_calls.load(), 1)
+        << "user on_error was never invoked on the WebSocket read path";
+}
 #endif
 
 #if UVHTTP_FEATURE_TLS
