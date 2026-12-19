@@ -218,6 +218,10 @@ jobs:
       - name: Check brain pages
         run: bash scripts/check-brain.sh
 
+      - name: Check CMake option table
+        # docs/dev/CI_CD.md's Option Coverage table must list every option()
+        run: python3 scripts/ci/check-option-table.py
+
   # ========== 裁剪配置编译验证矩阵 ==========
   # 哲学文档第九节：CI 此前只测默认配置。此 job 用 matrix 验证多个特性组合
   # 均可**编译**（编译时裁剪 / ROUTER_CACHE / 静态文件等）——各 feature 有独立

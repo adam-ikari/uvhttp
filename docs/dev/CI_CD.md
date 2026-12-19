@@ -96,6 +96,11 @@ were added to the matrix).
 
 | Option | Default | Exercised by |
 |---|---|---|
+| `BUILD_WITH_WEBSOCKET` | ON | default; `minimal` builds it OFF |
+| `BUILD_WITH_HTTPS` | ON | default; `minimal` builds it OFF |
+| `BUILD_WITH_COMPRESSION` | ON | default; `no-compression` builds it OFF |
+| `BUILD_WITH_MIMALLOC` | OFF unless `UVHTTP_ALLOCATOR_TYPE=1` | `mimalloc` turns it ON; `custom-alloc` and `minimal` OFF |
+| `BUILD_BENCHMARKS` | ON | built everywhere; `ci-benchmark.yml` runs them |
 | `BUILD_WITH_STATIC_FILES` | OFF | `static-files`, `all-on`, ASan, nightly, TSAN, LTO |
 | `BUILD_WITH_ROUTER_CACHE` | OFF | `router-cache`, `all-on`, ASan, nightly, TSAN |
 | `BUILD_EXAMPLES` | OFF | `ubuntu-build`, `examples-static`, `examples/embedding` |
