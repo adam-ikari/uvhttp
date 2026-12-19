@@ -476,15 +476,6 @@ class E2ETestServer {
     std::thread loop_thread_;
 };
 
-#if UVHTTP_FEATURE_STATIC_FILES
-static uvhttp_static_context_t* g_static_ctx_for_http_test = nullptr;
-
-static int static_handler_for_http_test(uvhttp_request_t* request,
-                                        uvhttp_response_t* response) {
-    return uvhttp_static_handle_request(g_static_ctx_for_http_test, request,
-                                        response);
-}
-
 static std::string curl_headers_and_body(const std::string& url) {
     std::string cmd = "curl -sk -i --max-time 5 '" + url + "' 2>/dev/null";
     FILE* pipe = popen(cmd.c_str(), "r");
@@ -498,6 +489,15 @@ static std::string curl_headers_and_body(const std::string& url) {
     }
     pclose(pipe);
     return result;
+}
+
+#if UVHTTP_FEATURE_STATIC_FILES
+static uvhttp_static_context_t* g_static_ctx_for_http_test = nullptr;
+
+static int static_handler_for_http_test(uvhttp_request_t* request,
+                                        uvhttp_response_t* response) {
+    return uvhttp_static_handle_request(g_static_ctx_for_http_test, request,
+                                        response);
 }
 
 /* Returns "<headers+body>\n<http_code>". A hung conditional response shows
@@ -1288,6 +1288,27 @@ TEST_F(E2EAutomatedTest, MultipleMethodsSamePath) {
         EXPECT_EQ(code, "200");
         EXPECT_EQ(body, "Hello, World!");
     }
+}
+
+/* Serve an in-memory blob through the binary-route API. The handler is
+ * duplicated in the array and router-cache implementations, so this test
+ * covers whichever one the build selected. */
+TEST_F(E2EAutomatedTest, BinaryRouteServesInMemoryData) {
+    static const unsigned char kBinary[] = {0x00, 0x01, 'B', 'I', 'N', 0xff};
+    ASSERT_EQ(uvhttp_router_add_binary_route(
+                  server_->router(), "/bin", "application/octet-stream",
+                  kBinary, sizeof(kBinary)),
+              UVHTTP_OK);
+    server_->set_router();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    std::string raw = curl_headers_and_body(server_->url("/bin"));
+    EXPECT_NE(raw.find("200 OK"), std::string::npos) << raw.substr(0, 200);
+    EXPECT_NE(raw.find("Content-Type: application/octet-stream"),
+              std::string::npos);
+    EXPECT_NE(raw.find(std::string((const char*)kBinary, sizeof(kBinary))),
+              std::string::npos);
 }
 
 /* ===================================================================
