@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, test, e2e, curl]
 created: "2026-12-18T23:01:23"
-updated: "2026-12-19T09:29:16"
+updated: "2026-12-19T16:39:11"
 ---
 
 <!-- compiled_truth -->
@@ -113,4 +113,10 @@ TLS 会话复用、握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖
   kind: evidence
   summary: "TLS 流水线：一次写入两个 GET 得到两个 200；去掉 TLS 同步写后的 schedule_restart_read 变异后用例红（a028698），补上了此前 101 判断变异不红的分支"
   source: a028698
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-19T16:39:11
+  kind: evidence
+  summary: "SNI 线级：servername 决定证书 subject；忽略 SNI 的变异使用例红 (ee7f9cf)"
+  source: ee7f9cf
   affects: [tls-wire-e2e-test]
