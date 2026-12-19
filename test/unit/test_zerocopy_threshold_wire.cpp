@@ -230,20 +230,29 @@ bool FetchRaw(uv_loop_t* loop, int port, const std::string& path,
     return true;
 }
 
-/* Replace the Content-Length value so two header blocks can be compared for
- * equality independent of the body size they describe. */
-std::string NormalizeHeaderBlock(const std::string& block) {
-    const std::string kKey = "Content-Length: ";
-    size_t at = block.find(kKey);
+/* Replace one header value so blocks taken at different times or for
+ * different bodies can be compared for equality. */
+std::string NormalizeHeader(const std::string& block, const std::string& key,
+                            const std::string& placeholder) {
+    size_t at = block.find(key);
     if (at == std::string::npos) {
         return block;
     }
-    size_t value_start = at + kKey.size();
+    size_t value_start = at + key.size();
     size_t value_end = block.find("\r\n", value_start);
     if (value_end == std::string::npos) {
         return block;
     }
-    return block.substr(0, value_start) + "<n>" + block.substr(value_end);
+    return block.substr(0, value_start) + placeholder +
+           block.substr(value_end);
+}
+
+/* Content-Length tracks the body size and Date tracks wall-clock time: both
+ * legitimately differ between requests, so mask them before comparing. */
+std::string NormalizeHeaderBlock(const std::string& block) {
+    return NormalizeHeader(
+        NormalizeHeader(block, "Content-Length: ", "<n>"), "Date: ",
+        "<date>");
 }
 
 std::string BodyPath(size_t size) {
