@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, test, e2e, curl]
 created: "2026-12-18T23:01:23"
-updated: "2026-12-19T17:45:45"
+updated: "2026-12-19T18:03:58"
 ---
 
 <!-- compiled_truth -->
@@ -143,4 +143,10 @@ TLS 会话复用、握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖
   kind: evidence
   summary: "失败的 key 加载不破坏运行中的 TLS（先握手→坏加载失败→再握手 200）；parse 前 free 的变异使用例红（2dbc13c）"
   source: 2dbc13c
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-19T18:03:58
+  kind: evidence
+  summary: "set_tls13_cipher_suites 对空/纯空白列表返回 OK 并禁用全部套件；现在拒绝并保留旧列表；删检查的变异使用例红 (8fadaf8)"
+  source: 8fadaf8
   affects: [tls-wire-e2e-test]
