@@ -781,6 +781,7 @@ to format an error at runtime.
 | UVHTTP_ERROR_TIMEOUT | -7 | Timeout |
 | UVHTTP_ERROR_CANCELLED | -8 | Cancelled |
 | UVHTTP_ERROR_NOT_SUPPORTED | -9 | Not supported |
+| UVHTTP_ERROR_INVALID_DATA | -10 | Invalid data |
 
 ### Server (-100s)
 
