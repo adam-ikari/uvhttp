@@ -751,3 +751,12 @@ TEST_F(HttpResponseSemanticsTest, ConnectionLimitSends503AndRecovers) {
     EXPECT_NE(third.find("HTTP/1.1 200"), std::string::npos) << third;
     close(fd3);
 }
+
+/* RFC 9112 §3.2.4: asterisk-form is only valid for OPTIONS. Any other
+ * method with "*" is a malformed request target, not a path to route. */
+TEST_F(HttpResponseSemanticsTest, AsteriskFormWithOtherMethodIs400) {
+    std::string raw =
+        CollectRaw(loop_, port_, "GET * HTTP/1.1\r\nHost: x\r\n\r\n");
+    EXPECT_NE(raw.find("HTTP/1.1 400"), std::string::npos) << raw;
+    EXPECT_EQ(raw.find("HTTP/1.1 200"), std::string::npos) << raw;
+}

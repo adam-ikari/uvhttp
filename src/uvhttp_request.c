@@ -632,6 +632,20 @@ static int on_message_complete(llhttp_t* parser) {
         return 0;
     }
 
+    /* RFC 9112 §3.2.4: asterisk-form ("*") is only valid for OPTIONS. The
+     * OPTIONS * response itself is handled below. */
+    if (conn->request->url[0] == '*' && conn->request->url[1] == '\0' &&
+        conn->request->method != UVHTTP_OPTIONS) {
+        conn->response->keepalive = 0;
+        uvhttp_response_set_status(conn->response, UVHTTP_STATUS_BAD_REQUEST);
+        uvhttp_response_set_header(conn->response, UVHTTP_HEADER_CONTENT_TYPE,
+                                   UVHTTP_CONTENT_TYPE_TEXT);
+        uvhttp_response_set_body(conn->response, "Bad Request",
+                                 strlen("Bad Request"));
+        uvhttp_response_send(conn->response);
+        return 0;
+    }
+
     /* Pre-dispatch filter: the library runs the seam, the caller owns the
      * policy (rate limiting, admission control, allow/deny lists). */
     if (conn->server && conn->server->request_filter) {
