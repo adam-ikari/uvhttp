@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T21:28:49"
+updated: "2026-12-20T21:56:20"
 ---
 
 <!-- compiled_truth -->
@@ -332,4 +332,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "static 缓存命中也要声明 Vary: Accept-Encoding：命中分支提前返回，上一修复只覆盖未命中；命中路径若是 .gz 或存在 .gz 兄弟文件则补 Vary。用例断言第二次命中仍有 Vary，变异负控；默认 143/143、ASan/UBSan 154/154（2cb3790）"
   source: 2cb3790
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T21:56:20
+  kind: decision
+  summary: "enable_crl_checking(1) 不再 mbedtls_x509_crl_init：先 load_crl_file 再 enable 会把已解析 CRL 清零（泄漏 + 吊销检查静默失效而 authmode REQUIRED）。crl 在 calloc 时已归零。两种顺序各一用例，恢复 init 则先 load 的用例红而先 enable 的仍绿；默认 143/143、ASan/UBSan 154/154（d29dac2）"
+  source: d29dac2
   affects: [v300-mechanism-audit]
