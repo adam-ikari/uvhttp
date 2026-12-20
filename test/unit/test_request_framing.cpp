@@ -175,3 +175,20 @@ TEST_F(RequestFramingTest, ValidChunkedBodyIsAccepted) {
     EXPECT_NE(second, std::string::npos) << raw;
     EXPECT_EQ(raw.find("HTTP/1.1 400"), std::string::npos) << raw;
 }
+
+/* RFC 9112 §3.2: HTTP/1.1 requires exactly one Host field. A missing or
+ * repeated Host makes the request ambiguous for virtual hosting and cache
+ * keys, so it must be a 400 rather than a normal dispatch. */
+TEST_F(RequestFramingTest, Http11RequiresExactlyOneHostHeader) {
+    std::string raw = Exchange(loop_, port_, "GET /echo HTTP/1.1\r\n\r\n");
+    EXPECT_NE(raw.find("HTTP/1.1 400"), std::string::npos)
+        << "missing Host was accepted: " << raw;
+
+    raw = Exchange(loop_, port_,
+                   "GET /echo HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n");
+    EXPECT_NE(raw.find("HTTP/1.1 400"), std::string::npos)
+        << "duplicate Host was accepted: " << raw;
+
+    raw = Exchange(loop_, port_, "GET /echo HTTP/1.1\r\nHost: a\r\n\r\n");
+    EXPECT_NE(raw.find("HTTP/1.1 200"), std::string::npos) << raw;
+}

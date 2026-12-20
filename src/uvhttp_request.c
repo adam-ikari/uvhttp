@@ -526,6 +526,32 @@ static int on_message_complete(llhttp_t* parser) {
         return 0;
     }
 
+    /* RFC 9112 §3.2: an HTTP/1.1 request must carry exactly one Host field.
+     * Missing or repeated Host is ambiguous for virtual hosting and cache
+     * keys, so reject it before any user code runs. HTTP/1.0 has no such
+     * requirement. */
+    if (parser->http_major == 1 && parser->http_minor >= 1) {
+        size_t host_count = 0;
+        for (size_t i = 0; i < conn->request->header_count; ++i) {
+            uvhttp_header_t* h = uvhttp_request_get_header_at(conn->request, i);
+            if (h && strcasecmp(h->name, "Host") == 0) {
+                host_count++;
+            }
+        }
+        if (host_count != 1) {
+            conn->response->keepalive = 0;
+            uvhttp_response_set_status(conn->response,
+                                       UVHTTP_STATUS_BAD_REQUEST);
+            uvhttp_response_set_header(conn->response,
+                                       UVHTTP_HEADER_CONTENT_TYPE,
+                                       UVHTTP_CONTENT_TYPE_TEXT);
+            uvhttp_response_set_body(conn->response, "Bad Request",
+                                     strlen("Bad Request"));
+            uvhttp_response_send(conn->response);
+            return 0;
+        }
+    }
+
     /* Pre-dispatch filter: the library runs the seam, the caller owns the
      * policy (rate limiting, admission control, allow/deny lists). */
     if (conn->server && conn->server->request_filter) {
