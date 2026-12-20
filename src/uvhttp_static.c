@@ -532,6 +532,13 @@ static void sort_dir_entries(dir_entry_t* entries, size_t count) {
 /**
  * generate directory list HTML
  */
+/* Capacity left for the next snprintf. snprintf returns the length it would
+ * have written, so after a truncated write offset can exceed buffer_size and
+ * buffer_size - offset would wrap to a huge size (heap overflow). */
+static size_t remaining_capacity(size_t buffer_size, size_t offset) {
+    return offset < buffer_size ? buffer_size - offset : 0;
+}
+
 static char* generate_directory_listing(const char* dir_path,
                                         const char* request_path) {
     if (!dir_path || !request_path) {
@@ -569,7 +576,7 @@ static char* generate_directory_listing(const char* dir_path,
 
     size_t offset = 0;
     offset +=
-        snprintf(html + offset, buffer_size - offset,
+        snprintf(html + offset, remaining_capacity(buffer_size, offset),
                  "<!DOCTYPE html>\n"
                  "<html>\n"
                  "<head>\n"
@@ -596,7 +603,7 @@ static char* generate_directory_listing(const char* dir_path,
 
     /* add parent directory link */
     if (strcmp(request_path, "/") != 0) {
-        offset += snprintf(html + offset, buffer_size - offset,
+        offset += snprintf(html + offset, remaining_capacity(buffer_size, offset),
                            "<tr><td><a href=\"../\">../</a></td><td "
                            "class=\"dir\">-</td><td>-</td></tr>\n");
     }
@@ -628,12 +635,12 @@ static char* generate_directory_listing(const char* dir_path,
         /* generate table row */
         if (dir_entry->is_dir) {
             offset += snprintf(
-                html + offset, buffer_size - offset,
+                html + offset, remaining_capacity(buffer_size, offset),
                 "<tr><td><a href=\"%s/\" class=\"dir\">%s/</a></td><td "
                 "class=\"dir\">-</td><td>%s</td></tr>\n",
                 escaped_href, escaped_name, time_str);
         } else {
-            offset += snprintf(html + offset, buffer_size - offset,
+            offset += snprintf(html + offset, remaining_capacity(buffer_size, offset),
                                "<tr><td><a href=\"%s\">%s</a></td><td "
                                "class=\"size\">%zu</td><td>%s</td></tr>\n",
                                escaped_href, escaped_name, dir_entry->size,
@@ -642,7 +649,7 @@ static char* generate_directory_listing(const char* dir_path,
     }
 
     /* completeHTML */
-    snprintf(html + offset, buffer_size - offset,
+    snprintf(html + offset, remaining_capacity(buffer_size, offset),
              "</table>\n"
              "<p style=\"margin-top: 20px; color: #666; font-size: small;\">"
              "%zu entries total"

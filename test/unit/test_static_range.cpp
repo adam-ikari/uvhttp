@@ -139,6 +139,9 @@ size_t DeclaredLength(const std::string& raw) {
 
 class StaticRangeTest : public ::testing::Test {
    protected:
+    /* Overridable so one test can exercise the directory-listing branch. */
+    int enable_listing_ = 0;
+
     void SetUp() override {
         dir_ = TempDir();
         ASSERT_FALSE(dir_.empty());
@@ -152,6 +155,7 @@ class StaticRangeTest : public ::testing::Test {
         config.max_cache_size = 1024 * 1024;
         config.cache_ttl = 3600;
         config.max_cache_entries = 100;
+        config.enable_directory_listing = enable_listing_;
         ASSERT_EQ(uvhttp_static_create(&config, &g_static_ctx), UVHTTP_OK);
 
         loop_ = uv_loop_new();
@@ -595,3 +599,30 @@ TEST(RangeParserTest, IfRangeRequiresStrongEtagOrExactDate) {
 }
 
 #endif /* UVHTTP_FEATURE_STATIC_FILES */
+
+/* The listing HTML buffer is sized from the entries, but the header embeds
+ * the escaped request path twice. A truncated snprintf returns the would-be
+ * length, so a long escaped path made the next write use a wrapped (huge)
+ * size and overflow the heap. */
+class StaticRangeListingTest : public StaticRangeTest {
+   protected:
+    StaticRangeListingTest() {
+        enable_listing_ = 1;
+    }
+};
+
+TEST_F(StaticRangeListingTest, LongEscapedPathDoesNotOverflow) {
+    const std::string amp255(255, '&');
+    ASSERT_EQ(mkdir((dir_ + "/" + amp255).c_str(), 0755), 0);
+    ASSERT_EQ(mkdir((dir_ + "/" + amp255 + "/" + amp255).c_str(), 0755), 0);
+    ASSERT_EQ(uvhttp_router_add_route(server_->router, "/*", StaticHandler),
+              UVHTTP_OK);
+
+    std::string body;
+    const std::string odd_path = "/" + amp255 + "/" + amp255 + "/";
+    std::string hdr = Request(odd_path.c_str(), nullptr, &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+
+    rmdir((dir_ + "/" + amp255 + "/" + amp255).c_str());
+    rmdir((dir_ + "/" + amp255).c_str());
+}
