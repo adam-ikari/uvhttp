@@ -33,6 +33,18 @@ int EchoHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
     return uvhttp_response_send(resp);
 }
 
+/* Returns the peer address as the library resolves it, so a test can assert
+ * the AF_INET / AF_INET6 branches of uvhttp_request_get_client_ip against a
+ * real socket. */
+int ClientIpHandler(uvhttp_request_t* req, uvhttp_response_t* resp) {
+    const char* ip = uvhttp_request_get_client_ip(req);
+    const char* body = ip ? ip : "";
+    uvhttp_response_set_status(resp, 200);
+    uvhttp_response_set_header(resp, "Content-Type", "text/plain");
+    uvhttp_response_set_body(resp, body, strlen(body));
+    return uvhttp_response_send(resp);
+}
+
 void Pump(uv_loop_t* loop, int ms) {
     uv_timer_t timer;
     uv_timer_init(loop, &timer);
@@ -119,6 +131,8 @@ class RequestFramingTest : public ::testing::Test {
         uvhttp_router_t* router = nullptr;
         ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
         ASSERT_EQ(uvhttp_router_add_route(router, "/echo", EchoHandler),
+                  UVHTTP_OK);
+        ASSERT_EQ(uvhttp_router_add_route(router, "/ip", ClientIpHandler),
                   UVHTTP_OK);
         uvhttp_server_take_router(server_, router);
         ASSERT_EQ(uvhttp_server_listen(server_, listen_host_.c_str(), 0),
@@ -239,4 +253,17 @@ TEST_F(RequestFramingIpv6Test, Ipv6LoopbackServesRequests) {
     std::string raw = Exchange(
         loop_, port_, "GET /echo HTTP/1.1\r\nHost: [::1]\r\n\r\n", AF_INET6);
     EXPECT_EQ(raw.find("HTTP/1.1 200 OK"), 0u) << raw;
+}
+
+/* get_client_ip resolves the real peer address of the accepted socket. */
+TEST_F(RequestFramingTest, ClientIpIsIpv4PeerAddress) {
+    std::string raw =
+        Exchange(loop_, port_, "GET /ip HTTP/1.1\r\nHost: x\r\n\r\n");
+    EXPECT_NE(raw.find("\r\n\r\n127.0.0.1"), std::string::npos) << raw;
+}
+
+TEST_F(RequestFramingIpv6Test, ClientIpIsIpv6PeerAddress) {
+    std::string raw = Exchange(
+        loop_, port_, "GET /ip HTTP/1.1\r\nHost: [::1]\r\n\r\n", AF_INET6);
+    EXPECT_NE(raw.find("\r\n\r\n::1"), std::string::npos) << raw;
 }
