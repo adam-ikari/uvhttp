@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T13:51:01"
+updated: "2026-12-20T14:16:48"
 ---
 
 <!-- compiled_truth -->
@@ -290,4 +290,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "get_client_ip 在信任代理时改取 X-Forwarded-For 最右非空项：最左项是客户端可伪造的（代理逐个追加），会绕过基于 IP 的 allow/deny 与限流。三处旧断言改为最右项并新增伪造前缀用例；变异负控（首个非空项 break）；默认 143/143、ASan/UBSan 154/154（f7d0a04）"
   source: f7d0a04
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T14:16:48
+  kind: decision
+  summary: "Host 字段值也校验（RFC 9112 §3.2 要求缺失/重复/非法值都 400）：reg-name 字符集、可选数字端口、方括号 IPv6 字面量；evil.com/path、空值、example.com: 此前都被派发 200。变异负控；默认 143/143、ASan/UBSan 154/154（f4526cf）"
+  source: f4526cf
   affects: [v300-mechanism-audit]
