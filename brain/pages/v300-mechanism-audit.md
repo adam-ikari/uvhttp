@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T11:24:35"
+updated: "2026-12-20T13:21:11"
 ---
 
 <!-- compiled_truth -->
@@ -278,4 +278,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "enable_tls13 由设 MIN version 改为设 MAX version：enable=1 同时提供 1.2/1.3（旧实现会静默拒绝 1.2-only 客户端），enable=0 只提供 1.2（旧实现下 1.3 仍可用，开关单向）。真实 TLS server + curl 双向用例，恢复旧实现则两个都红；默认 143/143、ASan/UBSan 154/154（8f2254b）"
   source: 8f2254b
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T13:21:11
+  kind: evidence
+  summary: "get_client_ip 的 IPv4/IPv6 分支用真实 socket 钉住（/ip 路由回显；127.0.0.1→\"127.0.0.1\"、::1→\"::1\"）。AF_INET6 分支变异后只有 IPv6 用例红；默认 143/143、ASan/UBSan 154/154（e1bb9bf）"
+  source: e1bb9bf
   affects: [v300-mechanism-audit]
