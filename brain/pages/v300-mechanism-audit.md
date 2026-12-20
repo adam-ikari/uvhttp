@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T10:10:36"
+updated: "2026-12-20T10:31:46"
 ---
 
 <!-- compiled_truth -->
@@ -260,4 +260,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: evidence
   summary: "uvhttp_tls_context_set_ticket_key / rotate_ticket_key 是返回 UVHTTP_OK 的空实现（注释称 mbedTLS 内部管理）。按机制审计判据属「公共入口无真实执行路径」，待决定实现或删除；本轮未改"
   source: "2026-12-20 巡检"
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T10:31:46
+  kind: decision
+  summary: "压缩响应 e2e 有牙齿：原始字节断言 gzip magic、自行核对 trailer 的 CRC32/ISIZE（miniz mz_crc32）、curl --compressed 解码回原文。变异：改坏 CRC → trailer 断言红（curl 不报错，只靠 round-trip 抓不到）；破坏 deflate → round-trip 红。默认 143/143、ASan 154/154（9e53980）"
+  source: 9e53980
   affects: [v300-mechanism-audit]
