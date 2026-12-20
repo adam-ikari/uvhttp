@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-21T02:33:31"
+updated: "2026-12-21T03:29:50"
 ---
 
 <!-- compiled_truth -->
@@ -356,4 +356,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "WS control 帧上限：build_frame 拒绝 payload>125 或 FIN=0，close reason 上限 125→123（2 字节码 + reason <=125）；否则长度字节变 126/127，对端会当扩展长度头解析。两个用例各有变异负控；默认 143/143、ASan/UBSan 154/154（2fcd300）"
   source: 2fcd300
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-21T03:29:50
+  kind: decision
+  summary: "发出的 Close 码也校验：1005/1006/1015 与未注册段不下线（收到时早就有校验），不合法则发空 Close；合法应用码（4000）原样。用例含 1006+reason 与 4000 对照，变异负控；默认 143/143、ASan/UBSan 154/154（9e8da38）"
+  source: 9e8da38
   affects: [v300-mechanism-audit]
