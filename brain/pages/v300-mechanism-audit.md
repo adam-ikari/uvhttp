@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T09:01:20"
+updated: "2026-12-20T09:15:41"
 ---
 
 <!-- compiled_truth -->
@@ -242,4 +242,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "HTTP/1.1 必须恰好一个 Host（RFC 9112 §3.2）：on_message_complete 在用户代码前计数，缺失/重复回 400 并关连接；重复 Host 此前被正常派发 200。变异负控；默认 143/143、ASan/UBSan 154/154（4d603a8）"
   source: 4d603a8
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T09:15:41
+  kind: decision
+  summary: "CONNECT 在用户代码前直接回 501（keepalive=0）：它此前映射 UVHTTP_ANY 并命中 ANY 路由返回 200，而 2xx 对 CONNECT 表示隧道已建立（RFC 9110 §9.3.6），本库无隧道支持。变异负控；默认 143/143、ASan/UBSan 154/154（62a39dd）"
+  source: 62a39dd
   affects: [v300-mechanism-audit]
