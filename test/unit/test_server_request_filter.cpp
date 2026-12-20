@@ -471,8 +471,9 @@ TEST_F(RequestFilter, FilterRunsOncePerRequestWithUsableContext) {
     EXPECT_NE(seen_response, nullptr);
 }
 
-/* trust_proxy_headers=1：代理头成为 client IP 来源。 */
-TEST_F(RequestFilter, ClientIpUsesFirstForwardedForEntryWhenTrusted) {
+/* trust_proxy_headers=1：代理头成为 client IP 来源。XFF 由每个代理追加，
+ * 最左项是客户端可伪造的，取最右的非空项。 */
+TEST_F(RequestFilter, ClientIpUsesLastForwardedForEntryWhenTrusted) {
     LiveServer srv;
     srv.start(/*with_router=*/true, /*trust_proxy=*/true);
     srv.on_loop([&] {
@@ -486,7 +487,25 @@ TEST_F(RequestFilter, ClientIpUsesFirstForwardedForEntryWhenTrusted) {
     EXPECT_EQ(code_of(got), "200");
     std::string seen_ip;
     srv.on_loop([&] { seen_ip = g_filter_client_ip; });
-    EXPECT_EQ(seen_ip, "10.0.0.1");
+    EXPECT_EQ(seen_ip, "10.0.0.2");
+}
+
+/* 客户端伪造的最左项不得覆盖代理追加的真实地址。 */
+TEST_F(RequestFilter, ClientIpIgnoresSpoofedForwardedForPrefix) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
+
+    auto got = fetch(srv.url("/"), " -H 'X-Forwarded-For: 6.6.6.6, 10.0.0.9'");
+    EXPECT_EQ(code_of(got), "200");
+    std::string seen_ip;
+    srv.on_loop([&] { seen_ip = g_filter_client_ip; });
+    EXPECT_EQ(seen_ip, "10.0.0.9")
+        << "a client-supplied X-Forwarded-For prefix must not win";
 }
 
 /* 空条目不是客户端地址：跳过它们，别把空串当 IP 返回。 */

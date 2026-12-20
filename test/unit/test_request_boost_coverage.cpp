@@ -675,10 +675,11 @@ TEST_F(RequestBoostTest, GetClientIp_TrustedProxy_TrimsListWhitespace) {
     req->parser = conn->request->parser;
     ASSERT_NE(req->parser, nullptr);
 
-    add_test_header("X-Forwarded-For", "  203.0.113.7 , 10.0.0.1");
+    add_test_header("X-Forwarded-For", "  203.0.113.7 , 10.0.0.1  ");
     const char* ip = uvhttp_request_get_client_ip(req);
     ASSERT_NE(ip, nullptr);
-    EXPECT_STREQ(ip, "203.0.113.7");
+    /* Rightmost non-empty entry, with surrounding OWS trimmed. */
+    EXPECT_STREQ(ip, "10.0.0.1");
 
     req->parser = nullptr;
     uvhttp_connection_close(conn);

@@ -1072,13 +1072,19 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
         const char* forwarded_for =
             uvhttp_request_get_header(request, UVHTTP_HEADER_X_FORWARDED_FOR);
         if (forwarded_for) {
-            /* X-Forwarded-For is a comma-separated list, first entry is the
-             * original client. Entries are OWS-delimited: trim both ends and
-             * skip empty ones (a proxy may send "", " , " or a leading
-             * comma). Returning an empty string would hide the peer address
-             * from per-client policies, so only a non-empty entry wins. */
+            /* X-Forwarded-For is a comma-separated list: each proxy APPENDS
+             * the address it saw. The leftmost entry is therefore whatever
+             * the client sent and is spoofable even behind a trusted proxy;
+             * the rightmost non-empty entry is the address the last trusted
+             * hop actually observed. Entries are OWS-delimited: trim both
+             * ends and skip empty ones (a proxy may send "", " , " or a
+             * leading comma). Returning an empty string would hide the peer
+             * address from per-client policies, so only a non-empty entry
+             * wins. */
             static char client_ip[UVHTTP_IPV6_MAX_STRING_LENGTH];
             const char* p = forwarded_for;
+            const char* last = NULL;
+            size_t last_len = 0;
             while (*p) {
                 const char* comma = strchr(p, ',');
                 const char* entry = p;
@@ -1095,17 +1101,21 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
                 }
 
                 if (ip_len > 0) {
-                    if (ip_len >= sizeof(client_ip)) {
-                        ip_len = sizeof(client_ip) - 1;
-                    }
-                    memcpy(client_ip, entry, ip_len);
-                    client_ip[ip_len] = '\0';
-                    return client_ip;
+                    last = entry;
+                    last_len = ip_len;
                 }
                 if (!comma) {
                     break;
                 }
                 p = comma + 1;
+            }
+            if (last) {
+                if (last_len >= sizeof(client_ip)) {
+                    last_len = sizeof(client_ip) - 1;
+                }
+                memcpy(client_ip, last, last_len);
+                client_ip[last_len] = '\0';
+                return client_ip;
             }
         }
 
