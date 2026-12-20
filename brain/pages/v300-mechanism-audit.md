@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T19:03:03"
+updated: "2026-12-20T21:28:49"
 ---
 
 <!-- compiled_truth -->
@@ -326,4 +326,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "Vary 合并：应用已设 Vary: Origin 时不能抑制自动的 Vary: Accept-Encoding；改为检查 Vary 值是否真的含该 token，没有则追加第二条 Vary。变异负控；默认 143/143、ASan/UBSan 154/154（b5eae7a）"
   source: b5eae7a
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T21:28:49
+  kind: decision
+  summary: "static 缓存命中也要声明 Vary: Accept-Encoding：命中分支提前返回，上一修复只覆盖未命中；命中路径若是 .gz 或存在 .gz 兄弟文件则补 Vary。用例断言第二次命中仍有 Vary，变异负控；默认 143/143、ASan/UBSan 154/154（2cb3790）"
+  source: 2cb3790
   affects: [v300-mechanism-audit]
