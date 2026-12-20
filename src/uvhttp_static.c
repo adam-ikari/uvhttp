@@ -1190,6 +1190,26 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
     uvhttp_lru_cache_entry_t* cache_entry = uvhttp_lru_cache_find(ctx->cache, safe_path);
 
     if (cache_entry) {
+        /* The miss path negotiates a .gz sibling, so a cached response must
+         * still advertise Vary even though the hit itself serves only one
+         * variant; otherwise a shared cache could hand gzip bytes to a
+         * client that never accepted them. */
+        int vary = 0;
+        size_t fp_len = strlen(cache_entry->file_path);
+        if (fp_len > 3 &&
+            strcmp(cache_entry->file_path + fp_len - 3, ".gz") == 0) {
+            vary = 1;
+        } else {
+            char gz_path[UVHTTP_MAX_FILE_PATH_SIZE];
+            struct stat gz_st;
+            int n = snprintf(gz_path, sizeof(gz_path), "%s.gz",
+                             cache_entry->file_path);
+            vary = n > 0 && n < (int)sizeof(gz_path) &&
+                   stat(gz_path, &gz_st) == 0;
+        }
+        if (vary) {
+            uvhttp_response_set_header(response, "Vary", "Accept-Encoding");
+        }
         /* send response from cache */
         if (uvhttp_static_check_conditional_request(
                 request, cache_entry->etag, cache_entry->last_modified)) {

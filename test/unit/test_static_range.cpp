@@ -359,6 +359,12 @@ TEST_F(StaticRangeTest, PrecompressedVariantHonoursAcceptEncoding) {
     Request("/small.txt", nullptr, &body);
     EXPECT_EQ(body, plain);
 
+    /* A cache hit serves one variant but the URL still varies: Vary must
+     * survive the LRU hit path. */
+    hdr = Request("/small.txt", nullptr, &body);
+    EXPECT_EQ(HeaderValue(hdr, "Vary"), "Accept-Encoding")
+        << "cache hit dropped Vary";
+
     /* Without a .gz sibling the representation cannot vary. */
     unlink((dir_ + "/small.txt.gz").c_str());
     hdr = Request("/small.txt", "Accept-Encoding: gzip\r\n", &body);
