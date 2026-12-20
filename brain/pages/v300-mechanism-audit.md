@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T15:00:08"
+updated: "2026-12-20T16:10:07"
 ---
 
 <!-- compiled_truth -->
@@ -308,4 +308,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "CRL 吊销正向行为有线级测试：测试 CA 签发吊销 client.crt 的 CRL（test/certs/ca.crl，generate_certs.sh 可重生），mTLS server 载入并开启校验后吊销证书握手失败；不载 CRL 时同一证书通过。变异（CRL 不挂 verify config）后红；默认 143/143、ASan/UBSan 154/154（c509c12）"
   source: c509c12
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T16:10:07
+  kind: decision
+  summary: "响应压缩尊重 Accept-Encoding：客户端 q=0 明确拒绝 gzip 时，即使 set_compress 也不压缩（字段缺失保持原行为）；uvhttp_accepts_content_coding 改为 validation.h 的共享 inline，response 的 padding 字段改名 accept_gzip（布局不变）。变异负控；默认 143/143、ASan/UBSan 154/154（9412922）"
+  source: 9412922
   affects: [v300-mechanism-audit]
