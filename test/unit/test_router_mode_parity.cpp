@@ -7,6 +7,9 @@
  *
  * Parameter routes always force the trie, so they cannot be compared across
  * modes; their extraction is asserted directly in trie mode.
+ *
+ * 变异负控（已执行）：把 trie 分支的 path_has_empty_segment 检查改成
+ * if (0) → FindHandlerAgrees 在 "/a/" 与 "/a//b" 上报告 modes disagree。
  */
 
 #include "uvhttp_request.h"
@@ -98,6 +101,10 @@ const Query kStaticQueries[] = {
     {"/a/x", nullptr},
     {"/files/x/y", h_wild},
     {"/nope", nullptr},
+    /* Empty segments: the trie splits on '/', which would collapse these
+     * onto the "/a" route; both modes must agree on rejecting them. */
+    {"/a/", nullptr},
+    {"/a//b", nullptr},
 };
 
 std::string ParamSignature(const uvhttp_route_match_t& m) {
