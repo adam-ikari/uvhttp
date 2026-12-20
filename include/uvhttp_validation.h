@@ -81,19 +81,42 @@ static inline int uvhttp_validate_url_path(const char* path) {
     if (strstr(path, "..\\"))
         return FALSE;
 
-    // Check for URL-encoded path traversal (%2e%2e, %2e%2e%2f, etc.).
-    // Hex digits are case-insensitive, so %2E%2e decodes to ".." just like
-    // %2e%2e: compare the decoded form instead of the two literal spellings,
-    // which let every mixed-case variant through.
-    for (const char* p = path; *p; p++) {
-        if (*p != '%' || !*(p + 1) || !*(p + 2))
-            continue;
-        if (tolower((unsigned char)*(p + 1)) == '2' &&
-            tolower((unsigned char)*(p + 2)) == 'e') {
-            const char* q = p + 3;
-            if (*q == '%' && tolower((unsigned char)*(q + 1)) == '2' &&
-                tolower((unsigned char)*(q + 2)) == 'e') {
-                return FALSE;
+    // Check for path traversal after percent-decoding: "../" can be spelled
+    // "..%2f", "..%2e/", ".%2e/", "%2e%2e%5c", ... Only dots and separators
+    // matter, so decode %XX on the fly and reject a segment made of two or
+    // more dots with nothing else in it (".." or "..."). A decoded NUL is
+    // data here, not the end of the string.
+    {
+        int dots = 0;
+        int other = 0;
+        for (const char* p = path;; p++) {
+            int c = (unsigned char)*p;
+            if (c == '\0') {
+                if (dots >= 2 && other == 0)
+                    return FALSE;
+                break;
+            }
+            if (c == '%' && *(p + 1) && *(p + 2) &&
+                isxdigit((unsigned char)*(p + 1)) &&
+                isxdigit((unsigned char)*(p + 2))) {
+                int hi = isdigit((unsigned char)*(p + 1))
+                             ? *(p + 1) - '0'
+                             : (tolower((unsigned char)*(p + 1)) - 'a' + 10);
+                int lo = isdigit((unsigned char)*(p + 2))
+                             ? *(p + 2) - '0'
+                             : (tolower((unsigned char)*(p + 2)) - 'a' + 10);
+                c = hi * 16 + lo;
+                p += 2;
+            }
+            if (c == '/' || c == '\\') {
+                if (dots >= 2 && other == 0)
+                    return FALSE;
+                dots = 0;
+                other = 0;
+            } else if (c == '.') {
+                dots++;
+            } else {
+                other++;
             }
         }
     }

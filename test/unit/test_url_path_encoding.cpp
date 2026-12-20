@@ -107,6 +107,25 @@ TEST_F(UrlPathEncoding, MixedCaseEncodedDotDotTraversalIsRejected) {
     EXPECT_EQ(uvhttp_validate_url_path("/a%2eb"), 1);
 }
 
+/* 混合拼写：只有把整段解码后才知道是 ".."。旧检查只认相邻的 %2e%2e。 */
+TEST_F(UrlPathEncoding, MixedEncodedDotDotTraversalIsRejected) {
+    EXPECT_EQ(uvhttp_validate_url_path("/a/..%2e/b"), 0);
+    EXPECT_EQ(uvhttp_validate_url_path("/a/.%2e/b"), 0);
+    EXPECT_EQ(uvhttp_validate_url_path("/a/%2e./b"), 0);
+    EXPECT_EQ(uvhttp_validate_url_path("/a/..%2fetc"), 0);
+    EXPECT_EQ(uvhttp_validate_url_path("/a/..%5cetc"), 0);
+    EXPECT_EQ(uvhttp_validate_url_path("/a/.."), 0);
+    EXPECT_EQ(uvhttp_validate_url_path("/a/%2e%2e"), 0);
+}
+
+/* 名字里的点串不是穿越段。 */
+TEST_F(UrlPathEncoding, DotRunsInsideNamesAreAccepted) {
+    EXPECT_EQ(uvhttp_validate_url_path("/file..txt"), 1);
+    EXPECT_EQ(uvhttp_validate_url_path("/a..b/c"), 1);
+    EXPECT_EQ(uvhttp_validate_url_path("/a/./b"), 1);
+    EXPECT_EQ(uvhttp_validate_url_path("/a/%2e/b"), 1);
+}
+
 TEST_F(UrlPathEncoding, HexDigitsContainingPercentLikeValuesAreValid) {
     /* %2e 解码为 '.'，不是编码穿越（不是连续 %2e%2e），应通过 */
     EXPECT_EQ(uvhttp_validate_url_path("/file%2ename"), 1);
