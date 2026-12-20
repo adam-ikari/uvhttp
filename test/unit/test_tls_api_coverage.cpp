@@ -356,6 +356,24 @@ TEST(UvhttpTlsApiCoverageTest, SetSessionCacheValid) {
 
 /* ========== 测试启用 TLS 1.3 ========== */
 
+TEST(UvhttpTlsApiCoverageTest, TicketKeyApisReportNotSupported) {
+    uvhttp_tls_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+
+    const unsigned char key[16] = {0};
+    EXPECT_EQ(uvhttp_tls_context_set_ticket_key(ctx, key, sizeof(key)),
+              UVHTTP_ERROR_NOT_SUPPORTED)
+        << "a key that is never applied must not report success";
+    EXPECT_EQ(uvhttp_tls_context_rotate_ticket_key(ctx),
+              UVHTTP_ERROR_NOT_SUPPORTED);
+
+    /* The lifetime setter is real (session cache timeout), so it stays OK. */
+    EXPECT_EQ(uvhttp_tls_context_set_ticket_lifetime(ctx, 3600), UVHTTP_OK);
+
+    uvhttp_tls_context_free(ctx);
+}
+
 TEST(UvhttpTlsApiCoverageTest, EnableTls13NullContext) {
     uvhttp_error_t result = uvhttp_tls_context_enable_tls13(nullptr, 1);
 

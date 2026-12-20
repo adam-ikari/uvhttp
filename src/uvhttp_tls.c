@@ -813,8 +813,15 @@ uvhttp_error_t uvhttp_tls_context_set_ticket_key(uvhttp_tls_context_t* ctx,
     // session resume in mbedTLS 3.x implemented via session cache
     // session ticket key managed internally, no need to manually set
     // use mbedtls_ssl_cache_context for session cache
+    //
+    // The shipped mbedTLS build owns its ticket keys, so the key passed here
+    // cannot be applied. Returning OK for a setting that never takes effect
+    // is the silent no-op this project removes: report not supported instead
+    // (same as uvhttp_tls_context_enable_early_data).
+    (void)key;
+    (void)key_len;
 
-    return UVHTTP_OK;
+    return UVHTTP_ERROR_NOT_SUPPORTED;
 }
 
 uvhttp_error_t uvhttp_tls_context_rotate_ticket_key(uvhttp_tls_context_t* ctx) {
@@ -824,8 +831,10 @@ uvhttp_error_t uvhttp_tls_context_rotate_ticket_key(uvhttp_tls_context_t* ctx) {
 
     // session ticket key rotation in mbedTLS 3.x managed internally
     // session cache will automatically process key rotation
-
-    return UVHTTP_OK;
+    //
+    // Nothing can be rotated from here (see set_ticket_key): say so instead
+    // of reporting success.
+    return UVHTTP_ERROR_NOT_SUPPORTED;
 }
 
 uvhttp_error_t uvhttp_tls_context_set_ticket_lifetime(uvhttp_tls_context_t* ctx,
