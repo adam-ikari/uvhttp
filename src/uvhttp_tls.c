@@ -681,7 +681,10 @@ uvhttp_error_t uvhttp_tls_context_enable_crl_checking(uvhttp_tls_context_t* ctx,
 
     // enable CRL check in mbedTLS 3.x version
     if (enable) {
-        mbedtls_x509_crl_init(&ctx->crl);
+        /* Do NOT re-init ctx->crl here: it is zeroed at context creation and
+         * re-initializing after uvhttp_tls_load_crl_file would wipe the
+         * parsed CRL (leaking it and silently detaching it from the verify
+         * config) while authmode stays REQUIRED. */
         mbedtls_ssl_conf_authmode(&ctx->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
     } else {
         /* Detach the CRL instead of disabling verification: authmode may be

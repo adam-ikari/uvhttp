@@ -1507,6 +1507,31 @@ TEST_F(E2EAutomatedTest, RevokedClientCertIsRejectedWhenCrlLoaded) {
         << "a revoked client certificate completed the handshake";
 }
 
+/* Same enforcement when the CRL is loaded before checking is enabled:
+ * enable_crl_checking must not re-initialize (and so wipe) the parsed CRL. */
+TEST_F(E2EAutomatedTest, RevokedClientCertIsRejectedWhenCrlLoadedFirst) {
+    server_->add_route_method("/mtls", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls(/*require_client_cert=*/true);
+    uvhttp_tls_context_t* tls = server_->tls_context();
+    ASSERT_EQ(
+        uvhttp_tls_load_crl_file(tls, uvhttp_test_cert_path("ca.crl").c_str()),
+        UVHTTP_OK);
+    ASSERT_EQ(uvhttp_tls_context_enable_crl_checking(tls, 1), UVHTTP_OK);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string url =
+        "https://127.0.0.1:" + std::to_string(port) + "/mtls";
+    std::string with_cert = run_capture(
+        "curl -sk --connect-timeout 2 --max-time 5 -o /dev/null "
+        "-w '%{http_code}' --cert '" +
+        uvhttp_test_cert_path("client.crt") + "' --key '" +
+        uvhttp_test_cert_path("client.key") + "' '" + url + "' 2>/dev/null");
+    EXPECT_NE(with_cert, "200")
+        << "a revoked client certificate completed the handshake";
+}
+
 /* Enabling TLS 1.3 must not drop TLS 1.2: the switch used to raise the
  * MINIMUM protocol version to 1.3, silently rejecting every 1.2-only
  * client. It should only decide whether 1.3 is offered. */
