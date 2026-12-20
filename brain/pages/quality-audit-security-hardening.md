@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [security, http, static, ci, coverage]
 created: "2026-11-10T05:19:04"
-updated: "2026-12-21T06:34:54"
+updated: "2026-12-21T07:35:30"
 ---
 
 <!-- compiled_truth -->
@@ -71,4 +71,10 @@ updated: "2026-12-21T06:34:54"
   kind: decision
   summary: "目录清单 HTML 容量下溢：snprintf 截断返回「本应长度」，offset 超过 buffer_size 后下一次写入 size 回绕成巨大值（堆溢出）。头部两次写转义路径，长 '&' 目录路径即可触发；remaining_capacity 越界返回 0。真实目录 + 开启清单的用例；恢复旧写法则 ASan 报 heap-buffer-overflow；默认 143/143、ASan/UBSan 154/154（b80a6b4）"
   source: b80a6b4
+  affects: [quality-audit-security-hardening]
+
+- time: 2026-12-21T07:35:30
+  kind: decision
+  summary: "static 补 If-Match / If-Unmodified-Since（RFC 9110 §13.2.2 前两步）：If-Match 强比较（* 任意、弱标签不匹配），无 If-Match 时查 If-Unmodified-Since；缓存/sendfile/缓冲三条路径在 INM/IMS 之前回 412。过期 If-Match 此前被正常服务。变异负控；默认 143/143、ASan/UBSan 154/154（12583a8）"
+  source: 12583a8
   affects: [quality-audit-security-hardening]
