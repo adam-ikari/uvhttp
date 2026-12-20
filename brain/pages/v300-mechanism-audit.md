@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T14:38:21"
+updated: "2026-12-20T15:00:08"
 ---
 
 <!-- compiled_truth -->
@@ -302,4 +302,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "asterisk-form 只对 OPTIONS 合法：GET * 此前 404，现在用户代码前回 400；OPTIONS * 的 200 不变。与 OptionsAsteriskGets200Not404 成对测试，变异负控；默认 143/143、ASan/UBSan 154/154（7cd6055）"
   source: 7cd6055
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T15:00:08
+  kind: decision
+  summary: "CRL 吊销正向行为有线级测试：测试 CA 签发吊销 client.crt 的 CRL（test/certs/ca.crl，generate_certs.sh 可重生），mTLS server 载入并开启校验后吊销证书握手失败；不载 CRL 时同一证书通过。变异（CRL 不挂 verify config）后红；默认 143/143、ASan/UBSan 154/154（c509c12）"
+  source: c509c12
   affects: [v300-mechanism-audit]
