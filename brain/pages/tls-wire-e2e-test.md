@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, test, e2e, curl]
 created: "2026-12-18T23:01:23"
-updated: "2026-12-19T18:21:24"
+updated: "2026-12-20T20:59:21"
 ---
 
 <!-- compiled_truth -->
@@ -155,4 +155,10 @@ TLS 会话复用、握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖
   kind: evidence
   summary: "空 ciphersuite 列表的线级观测：拒绝后第二次握手仍 200；删掉检查的变异使第二次握手失败、用例红，证实 mbedtls 对空列表的行为（97496ce）"
   source: 97496ce
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-20T20:59:21
+  kind: decision
+  summary: "证书信息 API 不再把截断当成功：get_cert_subject/issuer/serial 返回 mbedtls 的长度，负值映射 0；旧实现 strlen(buf) 会在缓冲区不足时报正长度。8/512 字节对照用例 + 变异负控；默认 143/143、ASan/UBSan 154/154（611a382）"
+  source: 611a382
   affects: [tls-wire-e2e-test]
