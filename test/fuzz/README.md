@@ -101,6 +101,12 @@ clang -g -O1 -fsanitize=fuzzer,address -fno-omit-frame-pointer \
 A clean run exits 0 with no `ERROR:` line. libFuzzer writes any crashing input
 to `crash-*`; reproduce with `./fuzz_router crash-<hash>`.
 
+On a host with high ASLR entropy (newer kernels), an ASan-instrumented binary
+can crash intermittently *before or after* the fuzz run with no report and no
+`crash-*` artifact. Measured on this project's dev host: 2 of 20 `-runs=0`
+invocations segfaulted, 0 of 20 under `setarch $(uname -m) -R` (ASLR off). If
+that happens, prefix the run with `setarch $(uname -m) -R`.
+
 ## CI
 
 Fuzzing runs nightly in `.github/workflows/ci-fuzz.yml` (clang on
