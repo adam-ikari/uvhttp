@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [response, http, rfc9110, caching]
 created: "2026-12-18T21:54:05"
-updated: "2026-12-19T09:49:41"
+updated: "2026-12-21T05:54:19"
 ---
 
 <!-- compiled_truth -->
@@ -78,4 +78,10 @@ Date 每秒可变，当前每响应跑一次 time/gmtime_r/strftime；若基准�
   kind: evidence
   summary: "Date 引入的跨秒抖动：test_zerocopy_threshold_wire 的 header 等值比较改为同时归一化 Date（5307bfe）；MALLOC_PERTURB_ 并行跑时复现"
   source: 5307bfe
+  affects: [date-header-required]
+
+- time: 2026-12-21T05:54:19
+  kind: decision
+  summary: "遗留关闭：实测 Date 生成 126 ns/响应（time+gmtime_r+strftime，2000 万次），按秒缓存版 3 ns；以每请求 45.7 µs 计约 0.28%，远低于 10% 的基准门禁和 runner 方差，不做缓存。同轮 TSAN 全量 154/154、0 warnings"
+  source: "2026-12-21 本机测量"
   affects: [date-header-required]
