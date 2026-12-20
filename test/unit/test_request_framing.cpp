@@ -192,3 +192,18 @@ TEST_F(RequestFramingTest, Http11RequiresExactlyOneHostHeader) {
     raw = Exchange(loop_, port_, "GET /echo HTTP/1.1\r\nHost: a\r\n\r\n");
     EXPECT_NE(raw.find("HTTP/1.1 200"), std::string::npos) << raw;
 }
+
+/* RFC 9110 §9.3.6: a 2xx to CONNECT tells the client the tunnel is
+ * established. This server has no tunnel support, so CONNECT must be refused
+ * rather than dispatched through an ANY route like a normal request. */
+TEST_F(RequestFramingTest, ConnectIsRefusedNeverDispatched) {
+    for (const char* req :
+         {"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n",
+          "CONNECT /echo HTTP/1.1\r\nHost: x\r\n\r\n"}) {
+        std::string raw = Exchange(loop_, port_, req);
+        EXPECT_NE(raw.find("HTTP/1.1 501"), std::string::npos)
+            << req << " -> " << raw;
+        EXPECT_EQ(raw.find("HTTP/1.1 200"), std::string::npos)
+            << "CONNECT was dispatched as a normal request: " << raw;
+    }
+}

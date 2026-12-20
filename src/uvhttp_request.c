@@ -552,6 +552,21 @@ static int on_message_complete(llhttp_t* parser) {
         }
     }
 
+    /* RFC 9110 §9.3.6: a 2xx to CONNECT means "tunnel established". There is
+     * no tunnel support here, and dispatching it through an ANY route would
+     * let a normal handler answer 200, so refuse before user code runs. */
+    if (llhttp_get_method(parser) == HTTP_CONNECT) {
+        conn->response->keepalive = 0;
+        uvhttp_response_set_status(conn->response,
+                                   UVHTTP_STATUS_NOT_IMPLEMENTED);
+        uvhttp_response_set_header(conn->response, UVHTTP_HEADER_CONTENT_TYPE,
+                                   UVHTTP_CONTENT_TYPE_TEXT);
+        uvhttp_response_set_body(conn->response, "CONNECT not supported",
+                                 strlen("CONNECT not supported"));
+        uvhttp_response_send(conn->response);
+        return 0;
+    }
+
     /* Pre-dispatch filter: the library runs the seam, the caller owns the
      * policy (rate limiting, admission control, allow/deny lists). */
     if (conn->server && conn->server->request_filter) {
