@@ -23,6 +23,7 @@
 #    include "uvhttp_utils.h"
 #    include "uvhttp_validation.h"
 
+#    include <ctype.h>
 #    include <dirent.h>
 #    include <errno.h>
 #    include <fcntl.h>
@@ -940,17 +941,67 @@ void uvhttp_static_free(uvhttp_static_context_t* ctx) {
     uvhttp_free(ctx);
 }
 
+/* Percent-decode a URL path for filesystem lookup. '%2F' stays escaped:
+ * RFC 3986 treats it as data inside a segment, and decoding it would turn a
+ * file name into a path separator. '%00' cannot be a file name and is
+ * rejected (the URL validator already refuses it). Returns 0 on success,
+ * -1 when the result does not fit or contains %00. */
+static int url_path_decode(const char* in, char* out, size_t out_size) {
+    size_t o = 0;
+    for (const char* p = in; *p; p++) {
+        if (*p == '%' && *(p + 1) && *(p + 2) &&
+            isxdigit((unsigned char)*(p + 1)) &&
+            isxdigit((unsigned char)*(p + 2))) {
+            int hi = isdigit((unsigned char)*(p + 1))
+                         ? *(p + 1) - '0'
+                         : (tolower((unsigned char)*(p + 1)) - 'a' + 10);
+            int lo = isdigit((unsigned char)*(p + 2))
+                         ? *(p + 2) - '0'
+                         : (tolower((unsigned char)*(p + 2)) - 'a' + 10);
+            int v = hi * 16 + lo;
+            if (v == 0) {
+                return -1;
+            }
+            if (v == '/') {
+                if (o + 3 >= out_size) {
+                    return -1;
+                }
+                memcpy(out + o, p, 3);
+                o += 3;
+                p += 2;
+                continue;
+            }
+            if (o + 1 >= out_size) {
+                return -1;
+            }
+            out[o++] = (char)v;
+            p += 2;
+            continue;
+        }
+        if (o + 1 >= out_size) {
+            return -1;
+        }
+        out[o++] = *p;
+    }
+    out[o] = '\0';
+    return 0;
+}
+
 /**
  * check if file path is safe (prevent path traversal attack)
  */
-int uvhttp_static_resolve_safe_path(const char* root_dir, const char* file_path,
-                                    char* resolved_path, size_t buffer_size) {
-    if (!root_dir || !file_path || !resolved_path || buffer_size == 0) {
+static int resolve_safe_path_validated(const char* root_dir,
+                                       const char* validate_path,
+                                       const char* file_path,
+                                       char* resolved_path,
+                                       size_t buffer_size) {
+    if (!root_dir || !validate_path || !file_path || !resolved_path ||
+        buffer_size == 0) {
         return 0;
     }
 
-    /* verifyinputpath */
-    if (!uvhttp_validate_url_path(file_path)) {
+    /* verifyinputpath: the URL form, before percent-decoding */
+    if (!uvhttp_validate_url_path(validate_path)) {
         return 0;
     }
 
@@ -1033,6 +1084,12 @@ int uvhttp_static_resolve_safe_path(const char* root_dir, const char* file_path,
     return 1;
 }
 
+int uvhttp_static_resolve_safe_path(const char* root_dir, const char* file_path,
+                                    char* resolved_path, size_t buffer_size) {
+    return resolve_safe_path_validated(root_dir, file_path, file_path,
+                                       resolved_path, buffer_size);
+}
+
 /**
  * apply configured custom headers: "Name: value" lines separated by CRLF
  */
@@ -1111,10 +1168,18 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
      * absent - resolve_safe_path() requires an existing path, so the request
      * turned into a blanket 403. */
 
-    /* build safe file path */
+    /* build safe file path. The URL is validated in its encoded form and
+     * decoded only for the filesystem lookup, so a file name with spaces or
+     * non-ASCII bytes is reachable without weakening the traversal checks. */
+    char decoded_path[UVHTTP_MAX_PATH_SIZE];
+    if (url_path_decode(clean_path, decoded_path, sizeof(decoded_path)) != 0) {
+        uvhttp_send_error_response(response, 414, "URI Too Long", NULL);
+        return UVHTTP_OK;
+    }
     char safe_path[UVHTTP_MAX_FILE_PATH_SIZE];
-    if (!uvhttp_static_resolve_safe_path(ctx->config.root_directory, clean_path,
-                                         safe_path, sizeof(safe_path))) {
+    if (!resolve_safe_path_validated(ctx->config.root_directory, clean_path,
+                                     decoded_path, safe_path,
+                                     sizeof(safe_path))) {
         /* Invalid (traversal) and nonexistent paths are indistinguishable here;
          * 404 avoids leaking which candidate paths exist under the root. */
         uvhttp_response_set_status(response, 404);

@@ -273,6 +273,58 @@ TEST_F(StaticRangeTest, DirectoryWithoutTrailingSlashRedirects) {
     rmdir(sub.c_str());
 }
 
+/* The URL is percent-encoded on the wire: a file name with a space or
+ * non-ASCII bytes must still be reachable. The router matches the encoded
+ * path, the filesystem lookup uses the decoded one. */
+TEST_F(StaticRangeTest, PercentEncodedFileNameIsServed) {
+    WritePatternFile(dir_, "space name.txt", 700, 3);
+    ASSERT_EQ(uvhttp_router_add_route(server_->router, "/space%20name.txt",
+                                      StaticHandler),
+              UVHTTP_OK);
+    std::string body;
+    std::string hdr = Request("/space%20name.txt", nullptr, &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+    EXPECT_EQ(body, PatternSlice(0, 700, 3));
+
+    const char* utf8_name = "\xE4\xB8\xAD\xE6\x96\x87.txt"; /* 中文.txt */
+    WritePatternFile(dir_, utf8_name, 600, 5);
+    ASSERT_EQ(uvhttp_router_add_route(server_->router,
+                                      "/%E4%B8%AD%E6%96%87.txt", StaticHandler),
+              UVHTTP_OK);
+    hdr = Request("/%E4%B8%AD%E6%96%87.txt", nullptr, &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+    EXPECT_EQ(body, PatternSlice(0, 600, 5));
+
+    unlink((dir_ + "/space name.txt").c_str());
+    unlink((dir_ + "/" + utf8_name).c_str());
+}
+
+/* '%2F' is data inside a segment, not a separator: it must not resolve to a
+ * nested path. */
+TEST_F(StaticRangeTest, EncodedSlashDoesNotBecomeSeparator) {
+    ASSERT_EQ(mkdir((dir_ + "/sub").c_str(), 0755), 0);
+    WritePatternFile(dir_ + "/sub", "file.txt", 300, 4);
+    ASSERT_EQ(uvhttp_router_add_route(server_->router, "/sub%2Ffile.txt",
+                                      StaticHandler),
+              UVHTTP_OK);
+    std::string body;
+    std::string hdr = Request("/sub%2Ffile.txt", nullptr, &body);
+    EXPECT_EQ(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+    unlink((dir_ + "/sub/file.txt").c_str());
+    rmdir((dir_ + "/sub").c_str());
+}
+
+/* Encoded traversal is rejected by the validator before the filesystem is
+ * touched, even though the route matches the encoded path. */
+TEST_F(StaticRangeTest, EncodedTraversalIsRejected) {
+    ASSERT_EQ(uvhttp_router_add_route(server_->router, "/%2e%2e%2fetc%2fpasswd",
+                                      StaticHandler),
+              UVHTTP_OK);
+    std::string body;
+    std::string hdr = Request("/%2e%2e%2fetc%2fpasswd", nullptr, &body);
+    EXPECT_EQ(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+}
+
 TEST_F(StaticRangeTest, PrecompressedVariantHonoursAcceptEncoding) {
     const std::string gz = "fake-gzip-payload";
     FILE* f = fopen((dir_ + "/small.txt.gz").c_str(), "wb");
