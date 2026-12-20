@@ -1481,6 +1481,71 @@ TEST_F(E2EAutomatedTest, DisablingCrlCheckingKeepsMutualTls) {
 }
 #endif
 
+#if UVHTTP_FEATURE_COMPRESSION
+#    include "miniz.h"
+
+/* Deterministic, highly compressible body shared by the handler and the
+ * assertions. */
+static std::string CompressibleBody() {
+    std::string body;
+    body.reserve(4096);
+    for (int i = 0; i < 4096; ++i) {
+        body.push_back((char)('a' + (i % 26)));
+    }
+    return body;
+}
+
+static int handler_compressed(uvhttp_request_t* request,
+                              uvhttp_response_t* response) {
+    (void)request;
+    const std::string body = CompressibleBody();
+    uvhttp_response_set_header(response, "Content-Type", "text/plain");
+    uvhttp_response_set_compress(response, 1);
+    uvhttp_response_set_body(response, body.data(), body.size());
+    uvhttp_response_send(response);
+    return 0;
+}
+
+/* The compressed response must be valid gzip on the wire, not merely
+ * smaller: curl decodes it back to the original body. The raw-bytes check
+ * keeps the test from passing on an identity response. */
+TEST_F(E2EAutomatedTest, CompressedResponseIsValidGzipOnTheWire) {
+    server_->add_route_method("/compressed", UVHTTP_GET, handler_compressed);
+    server_->set_router();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string url =
+        "http://127.0.0.1:" + std::to_string(port) + "/compressed";
+    std::string raw =
+        run_capture("curl -s --max-time 5 '" + url + "' 2>/dev/null");
+    ASSERT_GE(raw.size(), 2u);
+    EXPECT_EQ((unsigned char)raw[0], 0x1f) << "not a gzip stream";
+    EXPECT_EQ((unsigned char)raw[1], 0x8b) << "not a gzip stream";
+
+    /* Check the trailer ourselves: curl decodes a stream with a bad CRC
+     * without failing, so the round-trip alone would not catch it. */
+    const std::string body = CompressibleBody();
+    ASSERT_GE(raw.size(), 18u);
+    const unsigned char* tp = (const unsigned char*)raw.data() + raw.size() - 8;
+    unsigned long crc = (unsigned long)mz_crc32(
+        MZ_CRC32_INIT, (const unsigned char*)body.data(), body.size());
+    unsigned long got_crc = (unsigned long)tp[0] | ((unsigned long)tp[1] << 8) |
+                            ((unsigned long)tp[2] << 16) |
+                            ((unsigned long)tp[3] << 24);
+    EXPECT_EQ(got_crc, crc & 0xffffffffUL) << "gzip CRC does not match";
+    unsigned long got_isize =
+        (unsigned long)tp[4] | ((unsigned long)tp[5] << 8) |
+        ((unsigned long)tp[6] << 16) | ((unsigned long)tp[7] << 24);
+    EXPECT_EQ(got_isize, (unsigned long)(body.size() & 0xffffffffUL))
+        << "gzip ISIZE does not match";
+
+    std::string decoded = run_capture("curl -s --compressed --max-time 5 '" +
+                                      url + "' 2>/dev/null");
+    EXPECT_EQ(decoded, body) << "gzip stream did not round-trip";
+}
+#endif /* UVHTTP_FEATURE_COMPRESSION */
+
 #if UVHTTP_FEATURE_TLS
 /* Echo the subject of the verified client certificate. This is the public
  * get_peer_cert/get_cert_subject pair used from a handler during a real
