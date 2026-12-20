@@ -869,7 +869,7 @@ static int split_path_segments(const char* path, char* path_copy,
     return 0;
 }
 
-uvhttp_request_handler_t uvhttp_router_find_handler(
+static uvhttp_request_handler_t find_handler_for_method(
     const uvhttp_router_t* router, const char* path, const char* method) {
     if (UVHTTP_UNLIKELY(!router || !path || !method)) {
         return NULL;
@@ -943,9 +943,9 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
     return NULL;
 }
 
-uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
-                                   const char* path, const char* method,
-                                   uvhttp_route_match_t* match) {
+static uvhttp_error_t match_for_method(const uvhttp_router_t* router,
+                                       const char* path, const char* method,
+                                       uvhttp_route_match_t* match) {
     if (!router || !path || !method || !match) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
@@ -1017,6 +1017,36 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
         return UVHTTP_OK;
     }
     return UVHTTP_ERROR_NOT_FOUND;
+}
+
+uvhttp_request_handler_t uvhttp_router_find_handler(
+    const uvhttp_router_t* router, const char* path, const char* method) {
+    if (!router || !path || !method) {
+        return NULL;
+    }
+    uvhttp_request_handler_t handler =
+        find_handler_for_method(router, path, method);
+    /* RFC 9110 §9.1: a server that supports GET must support HEAD. An exact
+     * HEAD route wins; otherwise HEAD is served by the GET route and the
+     * response layer suppresses the body (head_request). */
+    if (!handler && strcasecmp(method, "HEAD") == 0) {
+        handler = find_handler_for_method(router, path, "GET");
+    }
+    return handler;
+}
+
+uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
+                                   const char* path, const char* method,
+                                   uvhttp_route_match_t* match) {
+    if (!router || !path || !method || !match) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+    uvhttp_error_t rc = match_for_method(router, path, method, match);
+    /* Same GET fallback as find_handler (RFC 9110 §9.1). */
+    if (rc == UVHTTP_ERROR_NOT_FOUND && strcasecmp(method, "HEAD") == 0) {
+        rc = match_for_method(router, path, "GET", match);
+    }
+    return rc;
 }
 
 uvhttp_error_t uvhttp_parse_path_params(const char* path,

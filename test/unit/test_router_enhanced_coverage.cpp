@@ -464,3 +464,55 @@ TEST(UvhttpRouterEnhancedCoverageTest, LargeNumberOfRoutes) {
 
     uvhttp_router_free(router);
 }
+/* ========== HEAD 回退到 GET ========== */
+
+static int head_get_handler(uvhttp_request_t*, uvhttp_response_t*) {
+    return 0;
+}
+static int head_explicit_handler(uvhttp_request_t*, uvhttp_response_t*) {
+    return 0;
+}
+static int head_post_handler(uvhttp_request_t*, uvhttp_response_t*) {
+    return 0;
+}
+
+/* RFC 9110 §9.1: a server that supports GET must support HEAD. HEAD uses
+ * the GET route when no HEAD route exists; an explicit HEAD route wins. */
+TEST(UvhttpRouterEnhancedCoverageTest, HeadFallsBackToGetRoute) {
+    uvhttp_router_t* router = NULL;
+    ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/get-only", UVHTTP_GET,
+                                             head_get_handler),
+              UVHTTP_OK);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/get-only", "GET"),
+              head_get_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/get-only", "HEAD"),
+              head_get_handler);
+
+    uvhttp_route_match_t match{};
+    EXPECT_EQ(uvhttp_router_match(router, "/get-only", "HEAD", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, head_get_handler);
+
+    /* An explicit HEAD route wins over the GET fallback. */
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/explicit", UVHTTP_HEAD,
+                                             head_explicit_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/explicit", UVHTTP_GET,
+                                             head_get_handler),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/explicit", "HEAD"),
+              head_explicit_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/explicit", "GET"),
+              head_get_handler);
+
+    /* POST-only: HEAD is not implied. */
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/post-only", UVHTTP_POST,
+                                             head_post_handler),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/post-only", "HEAD"),
+              nullptr);
+
+    uvhttp_router_free(router);
+}
