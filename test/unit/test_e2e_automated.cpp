@@ -1458,6 +1458,27 @@ TEST_F(E2EAutomatedTest, MutualTlsRequiresClientCert) {
         run_capture(common + "'" + url + "' 2>/dev/null");
     EXPECT_NE(without_cert, "200") << "mTLS accepted a client without a cert";
 }
+/* Disabling CRL checking must not silently disable certificate
+ * verification: enable_crl_checking(ctx, 0) used to set authmode to
+ * VERIFY_NONE, so mTLS stopped rejecting clients without a certificate. */
+TEST_F(E2EAutomatedTest, DisablingCrlCheckingKeepsMutualTls) {
+    server_->add_route_method("/mtls", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls(/*require_client_cert=*/true);
+    ASSERT_EQ(uvhttp_tls_context_enable_crl_checking(server_->tls_context(), 0),
+              UVHTTP_OK);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string url =
+        "https://127.0.0.1:" + std::to_string(port) + "/mtls";
+    std::string without_cert =
+        run_capture("curl -sk --connect-timeout 2 --max-time 5 -o /dev/null "
+                    "-w '%{http_code}' '" +
+                    url + "' 2>/dev/null");
+    EXPECT_NE(without_cert, "200")
+        << "disabling CRL checking disabled client-certificate verification";
+}
 #endif
 
 #if UVHTTP_FEATURE_TLS

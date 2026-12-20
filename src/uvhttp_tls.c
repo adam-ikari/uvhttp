@@ -682,7 +682,10 @@ uvhttp_error_t uvhttp_tls_context_enable_crl_checking(uvhttp_tls_context_t* ctx,
         mbedtls_x509_crl_init(&ctx->crl);
         mbedtls_ssl_conf_authmode(&ctx->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
     } else {
-        mbedtls_ssl_conf_authmode(&ctx->conf, MBEDTLS_SSL_VERIFY_NONE);
+        /* Detach the CRL instead of disabling verification: authmode may be
+         * REQUIRED because client auth (mTLS) is on, and setting it to
+         * VERIFY_NONE here would silently drop certificate checking. */
+        mbedtls_ssl_conf_ca_chain(&ctx->conf, &ctx->cacert, NULL);
     }
 
     return UVHTTP_OK;
