@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T16:58:37"
+updated: "2026-12-20T19:03:03"
 ---
 
 <!-- compiled_truth -->
@@ -320,4 +320,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "压缩响应补 Vary: Accept-Encoding：压缩与 q=0 拒绝让表示随该头变化，缺 Vary 会让共享缓存把 gzip 发给不支持者；4 字节名字分派同时识别 Date/Vary。变异负控；默认 143/143、ASan/UBSan 154/154（66b0c82）"
   source: 66b0c82
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T19:03:03
+  kind: decision
+  summary: "Vary 合并：应用已设 Vary: Origin 时不能抑制自动的 Vary: Accept-Encoding；改为检查 Vary 值是否真的含该 token，没有则追加第二条 Vary。变异负控；默认 143/143、ASan/UBSan 154/154（b5eae7a）"
+  source: b5eae7a
   affects: [v300-mechanism-audit]
