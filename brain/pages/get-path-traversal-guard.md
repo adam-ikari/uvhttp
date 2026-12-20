@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [request, path, security, defect]
 created: "2026-12-18T02:39:51"
-updated: "2026-12-20T17:39:26"
+updated: "2026-12-20T20:19:19"
 ---
 
 <!-- compiled_truth -->
@@ -99,4 +99,10 @@ url 由客户端控制（`GET /../etc/passwd HTTP/1.1`），所以无查询串�
   kind: decision
   summary: "校验器拒绝 %00：解码后是 C 字符串结尾，/safe%00.php 对调用方显示为 /safe；文件名不可能含 NUL。顺带修 isxdigit 负 char 的 UB。两个用例（validator + get_path）在变异后都红；默认 143/143、ASan/UBSan 154/154（360a1e5）"
   source: 360a1e5
+  affects: [get-path-traversal-guard]
+
+- time: 2026-12-20T20:19:19
+  kind: decision
+  summary: "static 文件名先解码再查文件系统：url_path_decode 解码 %XX、保留 %2F（段内数据）、拒 %00；resolve_safe_path 拆出 validated 变体，校验仍针对编码形式，拼接用解码形式，公开 API 不变。空格/UTF-8 文件名可服务，%2F 不成为分隔符；两个变异负控独立红；默认 143/143、ASan/UBSan 154/154（d0bf8f9）"
+  source: d0bf8f9
   affects: [get-path-traversal-guard]
