@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T21:56:20"
+updated: "2026-12-20T23:26:42"
 ---
 
 <!-- compiled_truth -->
@@ -338,4 +338,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "enable_crl_checking(1) 不再 mbedtls_x509_crl_init：先 load_crl_file 再 enable 会把已解析 CRL 清零（泄漏 + 吊销检查静默失效而 authmode REQUIRED）。crl 在 calloc 时已归零。两种顺序各一用例，恢复 init 则先 load 的用例红而先 enable 的仍绿；默认 143/143、ASan/UBSan 154/154（d29dac2）"
   source: d29dac2
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T23:26:42
+  kind: decision
+  summary: "Host 值校验对任意 HTTP 版本生效（RFC 9112 §3.2 只把「缺失 Host」限定到 1.1）：HTTP/1.0 + Host: evil/path 此前被派发。1.0 非法值 400、1.0 无 Host 200 的用例，修复前红；默认 143/143、ASan/UBSan 154/154（b78bf3c）"
+  source: b78bf3c
   affects: [v300-mechanism-audit]
