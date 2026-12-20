@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [request, path, security, defect]
 created: "2026-12-18T02:39:51"
-updated: "2026-12-19T12:54:21"
+updated: "2026-12-20T12:05:30"
 ---
 
 <!-- compiled_truth -->
@@ -26,20 +26,29 @@ url 由客户端控制（`GET /../etc/passwd HTTP/1.1`），所以无查询串�
 无查询串分支同样校验：`url[0] && !uvhttp_validate_url_path(url)` 时返回
 `"/"`。空 url 仍返回 `""`（既有调用方以此判断“无路径”，不是路径）。
 
+## 混合编码补强（2c2d23c）
+
+`uvhttp_validate_url_path` 此前只拦相邻的 `%2e%2e`，`..%2e`、`.%2e`、
+`%2e.`、`..%2f`、`..%5c` 等混合拼写能过（上一版把这一点记为既有契约）。
+现在流式解码 `%XX` 后按段判断：一段里 >=2 个点且无其它字符即拒绝，解码
+出的 NUL 当数据而不是结尾。`file..txt` 这类文件名不受影响。
+
 ## 测试
 
-- `test_request_boost_coverage.cpp` 新增 `GetPath_NoQuery_TraversalReturnsRoot`：
-  `/../etc/passwd` 与 `/static/%2E%2e/secret` 均须返回 `"/"`。修复前为红
-  （返回原串），修复后为绿；变异（把条件改成 `if (0)`）后复现红。
-  `..%2e` 这类混合拼写不被 `uvhttp_validate_url_path` 拦截，属该校验器的
-  既有契约，未在本页范围。
+- `test_request_boost_coverage.cpp` 的 `GetPath_NoQuery_TraversalReturnsRoot`：
+  `/../etc/passwd`、`/static/%2E%2e/secret`、`/a/..%2e/b` 均须返回 `"/"`。
+  修复前为红（返回原串），修复后为绿；变异（把条件改成 `if (0)`）后复现红。
+- `test_url_path_encoding.cpp`：`MixedEncodedDotDotTraversalIsRejected`
+  （6 种混合拼写 + 结尾 `..`）与 `DotRunsInsideNamesAreAccepted`。
+  变异（关掉段判断）后两个用例都红。
 - `test_request_comprehensive_coverage.cpp` 三处断言原钉死“返回原 url”，
   行为改变后更新为“返回 /”。
 
 ## 验证
 
-- 默认构建：ctest 140/140。
-- ASan（static + router cache ON）：两个测试文件全过，无 sanitizer 报告。
+- 默认构建：修复时 ctest 140/140；混合编码补强后 143/143。
+- ASan（static + router cache ON）：两个测试文件全过，无 sanitizer 报告；
+  补强后 154/154；UBSan 154/154。
 
 
 ## Timeline
@@ -72,4 +81,16 @@ url 由客户端控制（`GET /../etc/passwd HTTP/1.1`），所以无查询串�
   kind: evidence
   summary: "分层变异：单层关闭仍绿（两层互为备份）；同时关 URL 校验与 resolve_safe_path 两个包含检查后 /../、/./../、//../ 都能取到根外 sentinel（59bb356）"
   source: 59bb356
+  affects: [get-path-traversal-guard]
+
+- time: 2026-12-20T12:04:26
+  kind: decision
+  summary: "混合编码穿越也已拦截"
+  source: 2c2d23c
+  affects: [get-path-traversal-guard]
+
+- time: 2026-12-20T12:05:30
+  kind: reversal
+  summary: "上一版「..%2e 等混合拼写作废：2c2d23c 让 uvhttp_validate_url_path 流式解码 %XX 后按段判断，混合拼写与 ..%2f/..%5c 都被拒绝；文件名点串不受影响。变异负控；默认 143/143、ASan/UBSan 154/154"
+  source: 2c2d23c
   affects: [get-path-traversal-guard]
