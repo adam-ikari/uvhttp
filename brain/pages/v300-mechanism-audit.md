@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T07:43:18"
+updated: "2026-12-20T08:00:12"
 ---
 
 <!-- compiled_truth -->
@@ -224,4 +224,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "static 预压缩 .gz 变体的 Accept-Encoding 解析改为 RFC 9110 §12.5.3：token 大小写不敏感、q 值取最具体匹配（gzip > *）、q=0 拒绝；字段缺失仍按 identity（.gz 响应无 Content-Encoding）。真实 server 测试覆盖 gzip/GZIP/*/q=0/混合/br/无字段，换回 strstr 旧判断则用例红；默认 143/143、ASan/UBSan 154/154（c6e9604）"
   source: c6e9604
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T08:00:12
+  kind: decision
+  summary: "uvhttp_tls_verify_hostname 按 RFC 6125 重写：只认 dNSName SAN（长度定界、大小写不敏感），有 dNSName SAN 时不回退 CN，无 SAN 才用 CN；左端 *. 只匹配一个 label。四个合成证书用例各有独立变异负控；默认 143/143、ASan/UBSan 154/154（5521c0a）"
+  source: 5521c0a
   affects: [v300-mechanism-audit]
