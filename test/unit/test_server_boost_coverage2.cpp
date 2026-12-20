@@ -911,4 +911,38 @@ TEST_F(WsBroadcastOpenTest, ZeroSizedRecvBufferDoesNotSpin) {
     }
 }
 
+/* The timeout timer callback has never actually run in a test: fire the real
+ * timer early and check it closes the idle connection and releases its node. */
+TEST_F(WsBroadcastOpenTest, TimeoutTimerClosesIdleConnection) {
+    ASSERT_EQ(uvhttp_server_ws_enable_connection_management(server, 10, 5),
+              UVHTTP_OK);
+    int fds[2];
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    uvhttp_ws_connection_t* ws_conn =
+        uvhttp_ws_connection_create(fds[0], nullptr, 1, nullptr);
+    ASSERT_NE(ws_conn, nullptr);
+    ws_conn->state = UVHTTP_WS_STATE_OPEN;
+    uvhttp_server_ws_add_connection(server, ws_conn, "/chat");
+    ws_connection_node_t* node = server->ws_connection_manager->connections;
+    ASSERT_NE(node, nullptr);
+    node->last_activity = 0; /* ancient: must time out */
+
+    /* The timer normally waits timeout_seconds; make it fire now. */
+    ws_connection_manager_t* mgr = server->ws_connection_manager;
+    mgr->timeout_timer.repeat = 1;
+    ASSERT_EQ(uv_timer_again(&mgr->timeout_timer), 0);
+    usleep(5000);
+    uv_run(&loop, UV_RUN_NOWAIT);
+    uv_timer_stop(&mgr->timeout_timer);
+
+    EXPECT_EQ(server->ws_connection_manager->connection_count, 0);
+
+    char buf[64];
+    while (recv(fds[1], buf, sizeof(buf), MSG_DONTWAIT) > 0) {
+    }
+    uvhttp_ws_connection_free(ws_conn);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 #endif  // UVHTTP_FEATURE_WEBSOCKET
