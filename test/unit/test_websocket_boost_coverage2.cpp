@@ -1459,6 +1459,66 @@ TEST_F(WsRecvFrameTest, RecvFrame_PartialHeader) {
     EXPECT_NE(ret, UVHTTP_OK);
 }
 
+/* Control frames are limited to 125 bytes total (RFC 6455 §5.5): a longer
+ * close reason used to make the length byte 126/127, i.e. an extended-length
+ * header, and the peer would misread the frame. */
+TEST_F(WsBoost2Test, CloseLongReasonStaysWithinControlFrameLimit) {
+    int fds[2];
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    uvhttp_ws_connection_t* conn =
+        uvhttp_ws_connection_create(fds[0], NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    conn->state = UVHTTP_WS_STATE_OPEN;
+
+    char long_reason[200];
+    memset(long_reason, 'X', sizeof(long_reason) - 1);
+    long_reason[sizeof(long_reason) - 1] = '\0';
+
+    EXPECT_EQ(uvhttp_ws_close(&ctx_, conn, 1000, long_reason), UVHTTP_OK);
+
+    unsigned char hdr[2] = {0};
+    /* Non-blocking: a regression that fails to send must fail, not hang. */
+    ASSERT_EQ(recv(fds[1], hdr, 2, MSG_DONTWAIT), 2);
+    EXPECT_EQ(hdr[0] & 0x0F, 0x8); /* CLOSE opcode */
+    size_t payload_len = (size_t)(hdr[1] & 0x7F);
+    EXPECT_LE(payload_len, 125u)
+        << "control frame length must not become an extended-length code";
+    if (payload_len <= 125) {
+        char payload[125];
+        ASSERT_EQ(recv(fds[1], payload, payload_len, MSG_DONTWAIT),
+                  (ssize_t)payload_len);
+        EXPECT_EQ(((unsigned char)payload[0] << 8) | (unsigned char)payload[1],
+                  1000);
+    }
+
+    uvhttp_ws_connection_free(conn);
+    close(fds[0]);
+    close(fds[1]);
+}
+
+/* Ping/Pong share the control-frame limit. */
+TEST_F(WsBoost2Test, PingOverControlFrameLimitIsRejected) {
+    int fds[2];
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    uvhttp_ws_connection_t* conn =
+        uvhttp_ws_connection_create(fds[0], NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    conn->state = UVHTTP_WS_STATE_OPEN;
+
+    const uint8_t payload[126] = {0};
+    EXPECT_EQ(uvhttp_ws_send_ping(&ctx_, conn, payload, 126),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_ws_send_ping(&ctx_, conn, payload, 125), UVHTTP_OK);
+
+    char drain[256];
+    while (recv(fds[1], drain, sizeof(drain), MSG_DONTWAIT) > 0) {
+    }
+
+    uvhttp_ws_connection_free(conn);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 #else
 
 /* WebSocket feature disabled: empty placeholder test */

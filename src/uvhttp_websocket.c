@@ -205,6 +205,14 @@ long uvhttp_ws_build_frame(uvhttp_context_t* context, uint8_t* buffer,
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* RFC 6455 §5.5: control frames carry at most 125 bytes and are never
+     * fragmented. Without this a 126+ byte Ping/Pong/Close would be encoded
+     * with length byte 126/127, i.e. an extended-length header the peer
+     * reads as payload length - a corrupt frame. */
+    if (opcode >= UVHTTP_WS_OPCODE_CLOSE && (payload_len > 125 || !fin)) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
     /* Determine real header size first so total_size matches the actual frame
      * (126/127 extended length bytes are part of the header). */
     size_t header_size;
@@ -669,8 +677,11 @@ uvhttp_error_t uvhttp_ws_close(uvhttp_context_t* context,
     uvhttp_error_t ret;
     if (reason) {
         size_t reason_len = strlen(reason);
-        if (reason_len > 125) {
-            reason_len = 125;
+        /* A close frame is a control frame: 2-byte code + reason must stay
+         * within 125 bytes, so the reason is capped at 123. A longer one
+         * would set the length byte to 126/127 and corrupt the frame. */
+        if (reason_len > 123) {
+            reason_len = 123;
         }
         memcpy(payload + 2, reason, reason_len);
 
