@@ -716,11 +716,13 @@ uvhttp_error_t uvhttp_tls_context_enable_tls13(uvhttp_tls_context_t* ctx,
     }
 
     if (enable) {
-        mbedtls_ssl_conf_min_version(&ctx->conf, MBEDTLS_SSL_MAJOR_VERSION_3,
-                                     MBEDTLS_SSL_MINOR_VERSION_4);
+        /* Offer 1.3 without dropping 1.2: raising the MINIMUM version (the
+         * old behaviour) rejects every TLS 1.2-only client. */
+        mbedtls_ssl_conf_max_tls_version(&ctx->conf,
+                                         MBEDTLS_SSL_VERSION_TLS1_3);
     } else {
-        mbedtls_ssl_conf_min_version(&ctx->conf, MBEDTLS_SSL_MAJOR_VERSION_3,
-                                     MBEDTLS_SSL_MINOR_VERSION_3);
+        mbedtls_ssl_conf_max_tls_version(&ctx->conf,
+                                         MBEDTLS_SSL_VERSION_TLS1_2);
     }
 
     return UVHTTP_OK;

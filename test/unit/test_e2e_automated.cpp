@@ -1479,6 +1479,52 @@ TEST_F(E2EAutomatedTest, DisablingCrlCheckingKeepsMutualTls) {
     EXPECT_NE(without_cert, "200")
         << "disabling CRL checking disabled client-certificate verification";
 }
+
+/* Enabling TLS 1.3 must not drop TLS 1.2: the switch used to raise the
+ * MINIMUM protocol version to 1.3, silently rejecting every 1.2-only
+ * client. It should only decide whether 1.3 is offered. */
+TEST_F(E2EAutomatedTest, EnablingTls13KeepsTls12Clients) {
+    server_->add_route_method("/tls-version", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls();
+    ASSERT_EQ(uvhttp_tls_context_enable_tls13(server_->tls_context(), 1),
+              UVHTTP_OK);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string url =
+        "https://127.0.0.1:" + std::to_string(port) + "/tls-version";
+    const std::string opts =
+        "-sk --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' ";
+    std::string tls12 = run_capture(
+        "curl " + opts + "--tlsv1.2 --tls-max 1.2 '" + url + "' 2>/dev/null");
+    EXPECT_EQ(tls12, "200") << "TLS 1.2 client was rejected after enable_tls13";
+    std::string tls13 = run_capture(
+        "curl " + opts + "--tlsv1.3 --tls-max 1.3 '" + url + "' 2>/dev/null");
+    EXPECT_EQ(tls13, "200");
+}
+
+/* The other direction: enable_tls13(0) must stop offering 1.3. */
+TEST_F(E2EAutomatedTest, DisablingTls13RejectsTls13Clients) {
+    server_->add_route_method("/tls-version", UVHTTP_GET, handler_hello);
+    server_->set_router();
+    server_->enable_tls();
+    ASSERT_EQ(uvhttp_tls_context_enable_tls13(server_->tls_context(), 0),
+              UVHTTP_OK);
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string url =
+        "https://127.0.0.1:" + std::to_string(port) + "/tls-version";
+    const std::string opts =
+        "-sk --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' ";
+    std::string tls12 = run_capture(
+        "curl " + opts + "--tlsv1.2 --tls-max 1.2 '" + url + "' 2>/dev/null");
+    EXPECT_EQ(tls12, "200");
+    std::string tls13 = run_capture(
+        "curl " + opts + "--tlsv1.3 --tls-max 1.3 '" + url + "' 2>/dev/null");
+    EXPECT_NE(tls13, "200") << "TLS 1.3 was still offered after disabling it";
+}
 #endif
 
 #if UVHTTP_FEATURE_COMPRESSION
