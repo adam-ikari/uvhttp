@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-21T03:29:50"
+updated: "2026-12-21T05:20:03"
 ---
 
 <!-- compiled_truth -->
@@ -362,4 +362,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "发出的 Close 码也校验：1005/1006/1015 与未注册段不下线（收到时早就有校验），不合法则发空 Close；合法应用码（4000）原样。用例含 1006+reason 与 4000 对照，变异负控；默认 143/143、ASan/UBSan 154/154（9e8da38）"
   source: 9e8da38
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-21T05:20:03
+  kind: decision
+  summary: "HEAD 回退到 GET 路由（RFC 9110 §9.1）：公共入口先精确匹配，HEAD 未命中再用 GET 重试；array/trie/router-cache 三处实现同一行为，显式 HEAD 路由优先。变异负控分别关掉两个实现的回退都红；默认 143/143、ASan/UBSan 154/154（ed78a7b）"
+  source: ed78a7b
   affects: [v300-mechanism-audit]
