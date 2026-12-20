@@ -1194,6 +1194,27 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
         /* check if it's a directory */
         struct stat st;
         if (stat(safe_path, &st) == 0 && S_ISDIR(st.st_mode)) {
+            /* A directory URL is canonical only with the trailing slash:
+             * every href in the index/listing is relative to it. Redirect
+             * before serving anything, keeping the query string. */
+            size_t clean_len = strlen(clean_path);
+            if (clean_len > 0 && clean_path[clean_len - 1] != '/') {
+                const char* query = strchr(url, '?');
+                char location[UVHTTP_MAX_PATH_SIZE + UVHTTP_MAX_URL_SIZE];
+                int n = snprintf(location, sizeof(location), "%s/%s",
+                                 clean_path, query ? query : "");
+                if (n < 0 || (size_t)n >= sizeof(location)) {
+                    uvhttp_send_error_response(response, 414, "URI Too Long",
+                                               NULL);
+                    return UVHTTP_OK;
+                }
+                uvhttp_response_set_status(response, 301);
+                uvhttp_response_set_header(response, "Location", location);
+                uvhttp_response_set_header(response, "Content-Type",
+                                           "text/plain");
+                uvhttp_response_send(response);
+                return UVHTTP_OK;
+            }
             if (ctx->config.enable_directory_listing) {
                 /* generate directory list */
                 char* dir_html =

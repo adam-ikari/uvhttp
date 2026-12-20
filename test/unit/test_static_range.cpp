@@ -29,6 +29,7 @@
 #    include <stdlib.h>
 #    include <string.h>
 #    include <sys/socket.h>
+#    include <sys/stat.h>
 #    include <unistd.h>
 #    include <uv.h>
 
@@ -249,6 +250,27 @@ TEST_F(StaticRangeTest, SmallFileFullResponseUnchanged) {
     EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
     EXPECT_EQ(HeaderValue(hdr, "Accept-Ranges"), "bytes");
     EXPECT_EQ(body, PatternSlice(0, kSmallSize, 1));
+}
+
+/* A directory URL is canonical only with the trailing slash: the listing and
+ * index links are relative to it. The server must redirect, not serve. */
+TEST_F(StaticRangeTest, DirectoryWithoutTrailingSlashRedirects) {
+    std::string sub = dir_ + "/sub";
+    ASSERT_EQ(mkdir(sub.c_str(), 0755), 0);
+    ASSERT_EQ(uvhttp_router_add_route(server_->router, "/sub", StaticHandler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(server_->router, "/sub/", StaticHandler),
+              UVHTTP_OK);
+
+    std::string body;
+    std::string hdr = Request("/sub", nullptr, &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 301"), std::string::npos) << hdr;
+    EXPECT_EQ(HeaderValue(hdr, "Location"), "/sub/");
+
+    std::string hdr2 = Request("/sub/", nullptr, &body);
+    EXPECT_EQ(hdr2.find("HTTP/1.1 301"), std::string::npos) << hdr2;
+
+    rmdir(sub.c_str());
 }
 
 TEST_F(StaticRangeTest, PrecompressedVariantHonoursAcceptEncoding) {
