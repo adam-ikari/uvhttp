@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, test, e2e, curl]
 created: "2026-12-18T23:01:23"
-updated: "2026-12-20T20:59:21"
+updated: "2026-12-21T04:10:50"
 ---
 
 <!-- compiled_truth -->
@@ -161,4 +161,10 @@ TLS 会话复用、握手 EAGAIN/WANT_WRITE 的 poll 路径仍未有线级覆盖
   kind: decision
   summary: "证书信息 API 不再把截断当成功：get_cert_subject/issuer/serial 返回 mbedtls 的长度，负值映射 0；旧实现 strlen(buf) 会在缓冲区不足时报正长度。8/512 字节对照用例 + 变异负控；默认 143/143、ASan/UBSan 154/154（611a382）"
   source: 611a382
+  affects: [tls-wire-e2e-test]
+
+- time: 2026-12-21T04:10:50
+  kind: reversal
+  summary: "「TLS 会话复用、握手 WANT_WRITE 无线级覆盖」的遗留作废：TlsSessionIsReused（7293707）与 TlsHandshakeResumesAfterWantWrite（36a210e）已覆盖"
+  source: "2026-12-21 巡检"
   affects: [tls-wire-e2e-test]

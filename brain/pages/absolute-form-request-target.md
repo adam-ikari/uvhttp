@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [request, http, rfc9112, router]
 created: "2026-12-18T21:38:05"
-updated: "2026-12-18T21:38:06"
+updated: "2026-12-21T04:10:50"
 ---
 
 <!-- compiled_truth -->
@@ -71,4 +71,10 @@ updated: "2026-12-18T21:38:06"
   kind: decision
   summary: "absolute-form 规范化为 origin-form；4 形态线级测试 + 变异负控"
   source: 5ca712f
+  affects: [absolute-form-request-target]
+
+- time: 2026-12-21T04:10:50
+  kind: reversal
+  summary: "「OPTIONS * 仍 404」的遗留作废：OPTIONS * 在 on_message_complete 里由服务器直接回 200 + Allow: OPTIONS（test_http_response_semantics.OptionsAsteriskGets200Not404），非 OPTIONS 的 asterisk-form 现在回 400（7cd6055）"
+  source: "2026-12-21 巡检"
   affects: [absolute-form-request-target]

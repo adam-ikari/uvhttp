@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [response, rfc9110, content-length, keep-alive]
 created: "2026-12-18T21:31:01"
-updated: "2026-12-18T21:31:14"
+updated: "2026-12-21T04:10:50"
 ---
 
 <!-- compiled_truth -->
@@ -89,4 +89,10 @@ updated: "2026-12-18T21:31:14"
   kind: decision
   summary: "修复：无 body 状态码统一抑制 body 与 CL；205 保留 CL:0；测试+变异负控通过"
   source: 09ea677
+  affects: [nobody-statuses-suppress-body]
+
+- time: 2026-12-21T04:10:50
+  kind: reversal
+  summary: "「解析错误静默关连接」的遗留作废：parse-error-400-before-close 已实现（400/414/431/500 状态行先发再关，754f80e + 8f435c4），并有流水线顺序测试"
+  source: "2026-12-21 巡检"
   affects: [nobody-statuses-suppress-body]
