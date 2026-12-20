@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T13:21:11"
+updated: "2026-12-20T13:51:01"
 ---
 
 <!-- compiled_truth -->
@@ -284,4 +284,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: evidence
   summary: "get_client_ip 的 IPv4/IPv6 分支用真实 socket 钉住（/ip 路由回显；127.0.0.1→\"127.0.0.1\"、::1→\"::1\"）。AF_INET6 分支变异后只有 IPv6 用例红；默认 143/143、ASan/UBSan 154/154（e1bb9bf）"
   source: e1bb9bf
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T13:51:01
+  kind: decision
+  summary: "get_client_ip 在信任代理时改取 X-Forwarded-For 最右非空项：最左项是客户端可伪造的（代理逐个追加），会绕过基于 IP 的 allow/deny 与限流。三处旧断言改为最右项并新增伪造前缀用例；变异负控（首个非空项 break）；默认 143/143、ASan/UBSan 154/154（f7d0a04）"
+  source: f7d0a04
   affects: [v300-mechanism-audit]
