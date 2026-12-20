@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [router, test, parity, trie]
 created: "2026-12-19T10:51:39"
-updated: "2026-12-19T11:09:10"
+updated: "2026-12-20T15:30:09"
 ---
 
 <!-- compiled_truth -->
@@ -71,4 +71,10 @@ remain functional」，已改为说明原子失败。`include/uvhttp_router.h`
   kind: evidence
   summary: "补上变异负控：同路径 GET/POST 双路由；去掉「不同 method 建兄弟节点」逻辑后用例红（7775ed9）"
   source: 7775ed9
+  affects: [router-array-trie-parity]
+
+- time: 2026-12-20T15:30:09
+  kind: reversal
+  summary: "「差分测试无变异负控」作废：补 /a/ 与 /a//b 查询后，把 trie 的 path_has_empty_segment 改成 if(0)，FindHandlerAgrees 报 modes disagree（fa35f45）。参数提取仍只在 trie 模式有直接断言"
+  source: fa35f45
   affects: [router-array-trie-parity]
