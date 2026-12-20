@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T10:49:33"
+updated: "2026-12-20T11:24:35"
 ---
 
 <!-- compiled_truth -->
@@ -272,4 +272,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "ticket key 空实现的处置：set_ticket_key / rotate_ticket_key 改为返回 UVHTTP_ERROR_NOT_SUPPORTED（mbedTLS 自管 key，无法应用），与 enable_early_data 同一判据；set_ticket_lifetime 真实生效保持 OK。变异负控；默认 143/143、ASan/UBSan 154/154（3dcda82）"
   source: 3dcda82
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T11:24:35
+  kind: decision
+  summary: "enable_tls13 由设 MIN version 改为设 MAX version：enable=1 同时提供 1.2/1.3（旧实现会静默拒绝 1.2-only 客户端），enable=0 只提供 1.2（旧实现下 1.3 仍可用，开关单向）。真实 TLS server + curl 双向用例，恢复旧实现则两个都红；默认 143/143、ASan/UBSan 154/154（8f2254b）"
+  source: 8f2254b
   affects: [v300-mechanism-audit]
