@@ -1579,6 +1579,19 @@ static int handler_compressed(uvhttp_request_t* request,
     return 0;
 }
 
+/* Sets an application Vary before enabling compression. */
+static int handler_compressed_with_vary(uvhttp_request_t* request,
+                                        uvhttp_response_t* response) {
+    (void)request;
+    const std::string body = CompressibleBody();
+    uvhttp_response_set_header(response, "Vary", "Origin");
+    uvhttp_response_set_header(response, "Content-Type", "text/plain");
+    uvhttp_response_set_compress(response, 1);
+    uvhttp_response_set_body(response, body.data(), body.size());
+    uvhttp_response_send(response);
+    return 0;
+}
+
 /* The compressed response must be valid gzip on the wire, not merely
  * smaller: curl decodes it back to the original body. The raw-bytes check
  * keeps the test from passing on an identity response. */
@@ -1653,6 +1666,27 @@ TEST_F(E2EAutomatedTest, ExplicitGzipRefusalDisablesCompression) {
                     url + "' 2>/dev/null");
     EXPECT_NE(headers.find("Vary: Accept-Encoding"), std::string::npos)
         << headers.substr(0, headers.find("\r\n\r\n"));
+}
+
+/* An application-set Vary must not suppress the Accept-Encoding one: the
+ * body is still negotiated. Both field lines may be sent (Vary is a list). */
+TEST_F(E2EAutomatedTest, AppVaryDoesNotHideAcceptEncoding) {
+    server_->add_route_method("/compressed-vary", UVHTTP_GET,
+                              handler_compressed_with_vary);
+    server_->set_router();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+
+    const std::string url =
+        "http://127.0.0.1:" + std::to_string(port) + "/compressed-vary";
+    std::string raw =
+        run_capture("curl -s -i --max-time 5 '" + url + "' 2>/dev/null");
+    size_t hdr_end = raw.find("\r\n\r\n");
+    ASSERT_NE(hdr_end, std::string::npos);
+    std::string headers = raw.substr(0, hdr_end);
+    EXPECT_NE(headers.find("Vary: Origin"), std::string::npos) << headers;
+    EXPECT_NE(headers.find("Vary: Accept-Encoding"), std::string::npos)
+        << headers;
 }
 #endif /* UVHTTP_FEATURE_COMPRESSION */
 
