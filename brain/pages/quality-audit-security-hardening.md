@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [security, http, static, ci, coverage]
 created: "2026-11-10T05:19:04"
-updated: "2026-12-16T10:28:49"
+updated: "2026-12-21T06:34:54"
 ---
 
 <!-- compiled_truth -->
@@ -65,4 +65,10 @@ updated: "2026-12-16T10:28:49"
   kind: note
   summary: "目录列表的可达性：路由只对精确路径匹配（根路由只接 \"/\"），且 static 不 percent-decode，所以请求路径里的 \"/<script>/\" 到不了列表生成，实际的反射面只有根路径本身；但 generate_directory_listing 仍把 request_path 原样插入 title/h1，作为公共 API 输入必须转义。另：列表超过 UVHTTP_MAX_BODY_SIZE 时 set_body 失败被忽略，曾发出 200 + 空 body，现已改为 500。"
   source: "src/uvhttp_static.c generate_directory_listing + uvhttp_static_handle_request"
+  affects: [quality-audit-security-hardening]
+
+- time: 2026-12-21T06:34:54
+  kind: decision
+  summary: "目录清单 HTML 容量下溢：snprintf 截断返回「本应长度」，offset 超过 buffer_size 后下一次写入 size 回绕成巨大值（堆溢出）。头部两次写转义路径，长 '&' 目录路径即可触发；remaining_capacity 越界返回 0。真实目录 + 开启清单的用例；恢复旧写法则 ASan 报 heap-buffer-overflow；默认 143/143、ASan/UBSan 154/154（b80a6b4）"
+  source: b80a6b4
   affects: [quality-audit-security-hardening]
