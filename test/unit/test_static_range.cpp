@@ -626,3 +626,26 @@ TEST_F(StaticRangeListingTest, LongEscapedPathDoesNotOverflow) {
     rmdir((dir_ + "/" + amp255 + "/" + amp255).c_str());
     rmdir((dir_ + "/" + amp255).c_str());
 }
+
+/* RFC 9110 §13.2.2: If-Match (strong) and If-Unmodified-Since are evaluated
+ * before If-None-Match/If-Modified-Since, and a failure is a 412. */
+TEST_F(StaticRangeTest, PreconditionsProduce412) {
+    std::string body;
+    std::string hdr = Request("/small.txt", nullptr, &body);
+    std::string etag = HeaderValue(hdr, "ETag");
+    ASSERT_FALSE(etag.empty()) << hdr;
+
+    /* A matching If-Match keeps serving. */
+    hdr = Request("/small.txt", ("If-Match: " + etag + "\r\n").c_str(), &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 200"), std::string::npos) << hdr;
+
+    /* A stale If-Match fails (small.txt is cached by now: cache path). */
+    hdr = Request("/small.txt", "If-Match: \"stale\"\r\n", &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 412"), std::string::npos) << hdr;
+
+    /* A stale If-Unmodified-Since fails (sendfile path). */
+    hdr = Request("/large.bin",
+                  "If-Unmodified-Since: Thu, 01 Jan 1970 00:00:00 GMT\r\n",
+                  &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 412"), std::string::npos) << hdr;
+}

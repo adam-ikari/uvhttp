@@ -879,6 +879,63 @@ int uvhttp_static_check_conditional_request(void* request, const char* etag,
                                           last_modified);
 }
 
+/* RFC 9110 §13.2.2 evaluation order, first two steps: If-Match (strong
+ * comparison, "*" matches any current representation) and, when If-Match is
+ * absent, If-Unmodified-Since. Returns 1 when the precondition fails (412). */
+static int precondition_failed(uvhttp_request_t* request, const char* etag,
+                               time_t last_modified) {
+    const char* if_match = uvhttp_request_get_header(request, "If-Match");
+    if (if_match) {
+        const char* p = if_match;
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        if (*p == '*') {
+            return 0; /* any current representation matches */
+        }
+        size_t etag_len = etag ? strlen(etag) : 0;
+        int etag_strong = etag_len > 0 && strncmp(etag, "W/", 2) != 0;
+        const char* cur = if_match;
+        while (*cur) {
+            while (*cur == ' ' || *cur == ',' || *cur == '\t') {
+                cur++;
+            }
+            const char* start = cur;
+            int in_quotes = 0;
+            while (*cur) {
+                if (*cur == '"') {
+                    in_quotes = !in_quotes;
+                } else if (*cur == ',' && !in_quotes) {
+                    break;
+                }
+                cur++;
+            }
+            const char* end = cur;
+            while (end > start && (end[-1] == ' ' || end[-1] == '\t')) {
+                end--;
+            }
+            size_t len = (size_t)(end - start);
+            /* Strong comparison: a weak tag on either side never matches. */
+            if (etag_strong && len == etag_len &&
+                strncmp(start, etag, len) == 0 &&
+                !(len >= 2 && start[0] == 'W' && start[1] == '/')) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+
+    const char* ius =
+        uvhttp_request_get_header(request, "If-Unmodified-Since");
+    if (ius && last_modified > 0) {
+        time_t t;
+        if (uvhttp_parse_http_date(ius, &t) && last_modified > t) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
  * create static file service context
  */
@@ -1218,6 +1275,13 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
             uvhttp_response_set_header(response, "Vary", "Accept-Encoding");
         }
         /* send response from cache */
+        if (precondition_failed(request, cache_entry->etag,
+                                cache_entry->last_modified)) {
+            uvhttp_response_set_status(response, 412);
+            uvhttp_response_set_header(response, "Content-Type", "text/plain");
+            uvhttp_response_send(response);
+            return UVHTTP_OK;
+        }
         if (uvhttp_static_check_conditional_request(
                 request, cache_entry->etag, cache_entry->last_modified)) {
             uvhttp_response_set_status(response, 304); /* Not Modified */
@@ -1407,6 +1471,12 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                                     sizeof(etag));
 
         /* checkconditionrequest */
+        if (precondition_failed(request, etag, last_modified)) {
+            uvhttp_response_set_status(response, 412);
+            uvhttp_response_set_header(response, "Content-Type", "text/plain");
+            uvhttp_response_send(response);
+            return UVHTTP_OK;
+        }
         if (uvhttp_static_check_conditional_request(request, etag,
                                                     last_modified)) {
             uvhttp_response_set_status(response, 304); /* Not Modified */
@@ -1478,6 +1548,12 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                                 sizeof(etag));
 
     /* checkconditionrequest */
+    if (precondition_failed(request, etag, last_modified)) {
+        uvhttp_response_set_status(response, 412);
+        uvhttp_response_set_header(response, "Content-Type", "text/plain");
+        uvhttp_response_send(response);
+        return UVHTTP_OK;
+    }
     if (uvhttp_static_check_conditional_request(request, etag, last_modified)) {
         uvhttp_free(file_content);
             uvhttp_response_set_status(response, 304); /* Not Modified */
