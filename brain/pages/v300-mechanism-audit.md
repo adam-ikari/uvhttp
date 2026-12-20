@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-21T00:56:52"
+updated: "2026-12-21T02:33:31"
 ---
 
 <!-- compiled_truth -->
@@ -350,4 +350,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "两处 WS 缺陷：①PONG 现在清除 heartbeat 的 ping_pending（此前只有数据消息更新 activity，空闲但健康的客户端会在 ping_timeout 后被关）；②process_data 扩容从零长缓冲起步（new_size*=2 永远 0 → 零初始化公开结构体死循环）。两个用例各有变异负控（后者变异后挂起，exit 124）；默认 143/143、ASan/UBSan 154/154（69dc5f9）"
   source: 69dc5f9
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-21T02:33:31
+  kind: decision
+  summary: "WS control 帧上限：build_frame 拒绝 payload>125 或 FIN=0，close reason 上限 125→123（2 字节码 + reason <=125）；否则长度字节变 126/127，对端会当扩展长度头解析。两个用例各有变异负控；默认 143/143、ASan/UBSan 154/154（2fcd300）"
+  source: 2fcd300
   affects: [v300-mechanism-audit]
