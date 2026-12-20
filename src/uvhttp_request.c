@@ -593,11 +593,11 @@ static int on_message_complete(llhttp_t* parser) {
         return 0;
     }
 
-    /* RFC 9112 §3.2: an HTTP/1.1 request must carry exactly one Host field,
-     * with a valid value. Missing, repeated or malformed Host is ambiguous
-     * for virtual hosting and cache keys, so reject it before any user code
-     * runs. HTTP/1.0 has no such requirement. */
-    if (parser->http_major == 1 && parser->http_minor >= 1) {
+    /* RFC 9112 §3.2: a repeated Host or an invalid Host value is always a
+     * 400; a missing Host is an error only for HTTP/1.1. Missing, repeated
+     * or malformed Host is ambiguous for virtual hosting and cache keys, so
+     * reject it before any user code runs. */
+    {
         size_t host_count = 0;
         for (size_t i = 0; i < conn->request->header_count; ++i) {
             uvhttp_header_t* h = uvhttp_request_get_header_at(conn->request, i);
@@ -608,7 +608,9 @@ static int on_message_complete(llhttp_t* parser) {
         const char* host =
             host_count == 1 ? uvhttp_request_get_header(conn->request, "Host")
                             : NULL;
-        if (!host_header_valid(host)) {
+        int host_required = parser->http_major == 1 && parser->http_minor >= 1;
+        if (host_count > 1 || (host && !host_header_valid(host)) ||
+            (host_required && host_count == 0)) {
             conn->response->keepalive = 0;
             uvhttp_response_set_status(conn->response,
                                        UVHTTP_STATUS_BAD_REQUEST);

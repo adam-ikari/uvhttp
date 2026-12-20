@@ -287,3 +287,14 @@ TEST_F(RequestFramingTest, InvalidHostValueIsRejected) {
             << "Host: " << host << " -> " << raw;
     }
 }
+
+/* RFC 9112 §3.2: an invalid Host value is a 400 for any HTTP version; only
+ * the "missing Host" requirement is HTTP/1.1-specific. */
+TEST_F(RequestFramingTest, Http10InvalidHostValueIsRejected) {
+    std::string raw =
+        Exchange(loop_, port_, "GET /echo HTTP/1.0\r\nHost: evil/path\r\n\r\n");
+    EXPECT_NE(raw.find("HTTP/1.1 400"), std::string::npos) << raw;
+    /* Without a Host, HTTP/1.0 is still valid. */
+    raw = Exchange(loop_, port_, "GET /echo HTTP/1.0\r\n\r\n");
+    EXPECT_NE(raw.find("HTTP/1.1 200"), std::string::npos) << raw;
+}
