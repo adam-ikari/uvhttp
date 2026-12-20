@@ -623,8 +623,9 @@ uvhttp_error_t uvhttp_server_listen(uvhttp_server_t* server, const char* host,
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
-    /* Range-check the port here rather than trusting uv_ip4_addr: libuv
-     * writes it with htons(), so an out-of-range value is silently truncated
+    /* Range-check the port here rather than trusting the libuv address
+     * helpers: libuv writes it with htons(), so an out-of-range value is
+     * silently truncated
      * (65536 -> 0, i.e. an ephemeral port; 99999 -> 34463) and the caller
      * ends up listening somewhere else with no error. This used to live in
      * uvhttp_serve, which was the only caller that validated it; when that
@@ -651,8 +652,18 @@ uvhttp_error_t uvhttp_server_listen(uvhttp_server_t* server, const char* host,
         }
     }
 
-    struct sockaddr_in addr;
-    if (uv_ip4_addr(host, port, &addr) != 0) {
+    /* IPv4 and IPv6: libuv binds a sockaddr, so pick the family from the
+     * literal. A host containing ':' can only be IPv6 (a malformed string is
+     * rejected by uv_ip6_addr). */
+    struct sockaddr_storage addr;
+    memset(&addr, 0, sizeof(addr));
+    int addr_rc;
+    if (strchr(host, ':')) {
+        addr_rc = uv_ip6_addr(host, port, (struct sockaddr_in6*)&addr);
+    } else {
+        addr_rc = uv_ip4_addr(host, port, (struct sockaddr_in*)&addr);
+    }
+    if (addr_rc != 0) {
         UVHTTP_LOG_ERROR("Invalid listen host: %s\n", host);
         return UVHTTP_ERROR_INVALID_PARAM;
     }

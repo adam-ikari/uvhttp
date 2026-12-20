@@ -277,7 +277,8 @@ uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server);
  * @brief Start listening for incoming connections
  *
  * @param server Server created with uvhttp_server_new
- * @param host Bind address (e.g. "0.0.0.0" or "127.0.0.1")
+ * @param host Bind address, IPv4 or IPv6 literal (e.g. "0.0.0.0",
+ *             "127.0.0.1", "::1", "::")
  * @param port TCP port to bind
  * @return UVHTTP_OK on success, error code otherwise
  *
@@ -368,7 +369,8 @@ uvhttp_error_t uvhttp_server_close_connections(uvhttp_server_t* server);
  * @param loop Event loop (owned by the caller; the server never closes it)
  * @param routes Route table (may be NULL only when route_count is 0)
  * @param route_count Number of entries in routes
- * @param host Bind address (e.g. "0.0.0.0" or "127.0.0.1")
+ * @param host Bind address, IPv4 or IPv6 literal (e.g. "0.0.0.0",
+ *             "127.0.0.1", "::1", "::")
  * @param port TCP port to bind
  * @param server Output parameter; set to NULL on every failure path
  * @return UVHTTP_OK on success, error code otherwise

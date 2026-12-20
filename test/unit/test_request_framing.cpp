@@ -44,10 +44,22 @@ void Pump(uv_loop_t* loop, int ms) {
     uv_run(loop, UV_RUN_NOWAIT);
 }
 
-int ConnectTo(int port) {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+int ConnectTo(int port, int family = AF_INET) {
+    int fd = socket(family, SOCK_STREAM, 0);
     if (fd < 0) {
         return -1;
+    }
+    if (family == AF_INET6) {
+        struct sockaddr_in6 addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sin6_family = AF_INET6;
+        addr.sin6_port = htons((uint16_t)port);
+        addr.sin6_addr = in6addr_loopback;
+        if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+            close(fd);
+            return -1;
+        }
+        return fd;
     }
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
@@ -63,8 +75,9 @@ int ConnectTo(int port) {
 
 /* Send the raw bytes and collect everything the server writes until it goes
  * quiet or closes. */
-std::string Exchange(uv_loop_t* loop, int port, const std::string& request) {
-    int fd = ConnectTo(port);
+std::string Exchange(uv_loop_t* loop, int port, const std::string& request,
+                     int family = AF_INET) {
+    int fd = ConnectTo(port, family);
     if (fd < 0) {
         return "";
     }
@@ -97,6 +110,8 @@ std::string Exchange(uv_loop_t* loop, int port, const std::string& request) {
 
 class RequestFramingTest : public ::testing::Test {
    protected:
+    std::string listen_host_ = "127.0.0.1";
+
     void SetUp() override {
         loop_ = uv_loop_new();
         ASSERT_NE(loop_, nullptr);
@@ -106,14 +121,17 @@ class RequestFramingTest : public ::testing::Test {
         ASSERT_EQ(uvhttp_router_add_route(router, "/echo", EchoHandler),
                   UVHTTP_OK);
         uvhttp_server_take_router(server_, router);
-        ASSERT_EQ(uvhttp_server_listen(server_, "127.0.0.1", 0), UVHTTP_OK);
-        struct sockaddr_in addr;
+        ASSERT_EQ(uvhttp_server_listen(server_, listen_host_.c_str(), 0),
+                  UVHTTP_OK);
+        struct sockaddr_storage addr;
         int len = sizeof(addr);
         memset(&addr, 0, sizeof(addr));
         ASSERT_EQ(uv_tcp_getsockname(&server_->tcp_handle,
                                      (struct sockaddr*)&addr, &len),
                   0);
-        port_ = ntohs(addr.sin_port);
+        port_ = ntohs(addr.ss_family == AF_INET6
+                          ? ((struct sockaddr_in6*)&addr)->sin6_port
+                          : ((struct sockaddr_in*)&addr)->sin_port);
     }
     void TearDown() override {
         if (server_) {
@@ -206,4 +224,19 @@ TEST_F(RequestFramingTest, ConnectIsRefusedNeverDispatched) {
         EXPECT_EQ(raw.find("HTTP/1.1 200"), std::string::npos)
             << "CONNECT was dispatched as a normal request: " << raw;
     }
+}
+
+/* Listening on an IPv6 literal: uvhttp_server_listen used to always call
+ * uv_ip4_addr, so "::1" was rejected before the socket existed. */
+class RequestFramingIpv6Test : public RequestFramingTest {
+   protected:
+    RequestFramingIpv6Test() {
+        listen_host_ = "::1";
+    }
+};
+
+TEST_F(RequestFramingIpv6Test, Ipv6LoopbackServesRequests) {
+    std::string raw = Exchange(
+        loop_, port_, "GET /echo HTTP/1.1\r\nHost: [::1]\r\n\r\n", AF_INET6);
+    EXPECT_EQ(raw.find("HTTP/1.1 200 OK"), 0u) << raw;
 }
