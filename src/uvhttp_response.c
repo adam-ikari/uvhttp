@@ -393,6 +393,14 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
             continue;
         }
 
+        /* Only the first Content-Length is emitted: two framing headers let
+         * a downstream cache and a client disagree (response smuggling).
+         * prepare() has already synced the first one to the body. */
+        if (has_content_length &&
+            strcasecmp(header->name, "Content-Length") == 0) {
+            continue;
+        }
+
         UVHTTP_APPEND_STR(header->name);
         UVHTTP_APPEND_STR(": ");
         UVHTTP_APPEND_STR(header->value);

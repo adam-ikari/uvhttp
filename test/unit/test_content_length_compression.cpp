@@ -151,3 +151,30 @@ TEST_F(ContentLengthCompression, SmallBodyNoCompressionPreservesManualCL) {
     EXPECT_EQ(declared, 5);
     EXPECT_EQ(actual, body.size());
 }
+
+/* Two caller-set Content-Length headers must not reach the wire: a cache and
+ * a client can pick different ones (response smuggling). Only the first is
+ * emitted and prepare() syncs it to the body. */
+TEST_F(ContentLengthCompression, DuplicateManualContentLengthIsEmittedOnce) {
+    uvhttp_response_t res;
+    memset(&res, 0, sizeof(res));
+    uvhttp_response_init(&res, (void*)0x1234);
+    uvhttp_response_set_status(&res, 200);
+    uvhttp_response_set_body(&res, "hello", 5);
+    uvhttp_response_set_header(&res, "Content-Length", "5");
+    uvhttp_response_set_header(&res, "Content-Length", "999");
+
+    char* data = nullptr;
+    size_t len = 0;
+    ASSERT_EQ(uvhttp_response_build_data(&res, &data, &len), UVHTTP_OK);
+    ASSERT_NE(data, nullptr);
+    std::string out(data, len);
+    free(data);
+
+    size_t first = out.find("Content-Length:");
+    ASSERT_NE(first, std::string::npos);
+    EXPECT_EQ(out.find("Content-Length:", first + 1), std::string::npos)
+        << "two framing headers on the wire";
+    EXPECT_EQ(out.find("Content-Length: 999"), std::string::npos);
+    uvhttp_response_cleanup(&res);
+}
