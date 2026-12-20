@@ -189,7 +189,8 @@ class StaticRangeTest : public ::testing::Test {
             uvhttp_static_free(g_static_ctx);
             g_static_ctx = nullptr;
         }
-        for (const char* name : {"small.txt", "small.txt.gz", "large.bin"}) {
+        for (const char* name :
+             {"small.txt", "small.txt.gz", "large.bin", "large.bin.gz"}) {
             unlink((dir_ + "/" + name).c_str());
         }
         if (!dir_.empty()) {
@@ -259,23 +260,59 @@ TEST_F(StaticRangeTest, PrecompressedVariantHonoursAcceptEncoding) {
     const std::string plain = PatternSlice(0, kSmallSize, 1);
 
     std::string body;
-    /* Advertised, wildcard and mixed-case gzip all select the .gz file. */
-    Request("/small.txt", "Accept-Encoding: gzip\r\n", &body);
+    /* Advertised, wildcard and mixed-case gzip all select the .gz file. The
+     * response must describe the decoded representation: text/plain plus
+     * Content-Encoding: gzip, and Vary so caches key on the negotiation. */
+    std::string hdr = Request("/small.txt", "Accept-Encoding: gzip\r\n", &body);
     EXPECT_EQ(body, gz);
+    EXPECT_EQ(HeaderValue(hdr, "Content-Encoding"), "gzip");
+    EXPECT_EQ(HeaderValue(hdr, "Content-Type"), "text/plain");
+    EXPECT_EQ(HeaderValue(hdr, "Vary"), "Accept-Encoding");
     Request("/small.txt", "Accept-Encoding: GZIP\r\n", &body);
     EXPECT_EQ(body, gz);
     Request("/small.txt", "Accept-Encoding: *\r\n", &body);
     EXPECT_EQ(body, gz);
 
     /* q=0 refuses gzip; the more specific gzip entry beats the wildcard. */
-    Request("/small.txt", "Accept-Encoding: gzip;q=0\r\n", &body);
+    hdr = Request("/small.txt", "Accept-Encoding: gzip;q=0\r\n", &body);
     EXPECT_EQ(body, plain);
+    EXPECT_EQ(HeaderValue(hdr, "Content-Encoding"), "");
+    EXPECT_EQ(HeaderValue(hdr, "Vary"), "Accept-Encoding");
     Request("/small.txt", "Accept-Encoding: gzip;q=0, *\r\n", &body);
     EXPECT_EQ(body, plain);
     Request("/small.txt", "Accept-Encoding: br\r\n", &body);
     EXPECT_EQ(body, plain);
     Request("/small.txt", nullptr, &body);
     EXPECT_EQ(body, plain);
+
+    /* Without a .gz sibling the representation cannot vary. */
+    unlink((dir_ + "/small.txt.gz").c_str());
+    hdr = Request("/small.txt", "Accept-Encoding: gzip\r\n", &body);
+    EXPECT_EQ(body, plain);
+    EXPECT_EQ(HeaderValue(hdr, "Vary"), "");
+}
+
+/* The sendfile path (>64 KiB) must apply the same representation headers as
+ * the buffered path; it used to serve the .gz bytes as application/gzip. */
+TEST_F(StaticRangeTest, PrecompressedLargeFileHasEncodingAndOriginalType) {
+    std::string gz;
+    gz.reserve(100 * 1024);
+    for (size_t i = 0; i < 100 * 1024; ++i) {
+        gz.push_back(PatternByte(i, 9));
+    }
+    FILE* f = fopen((dir_ + "/large.bin.gz").c_str(), "wb");
+    ASSERT_NE(f, nullptr);
+    ASSERT_EQ(fwrite(gz.data(), 1, gz.size(), f), gz.size());
+    fclose(f);
+
+    std::string body;
+    std::string hdr = Request("/large.bin", "Accept-Encoding: gzip\r\n", &body);
+    EXPECT_EQ(body, gz);
+    EXPECT_EQ(HeaderValue(hdr, "Content-Encoding"), "gzip");
+    EXPECT_EQ(HeaderValue(hdr, "Content-Type"), "application/octet-stream");
+    EXPECT_EQ(HeaderValue(hdr, "Vary"), "Accept-Encoding");
+
+    unlink((dir_ + "/large.bin.gz").c_str());
 }
 
 TEST_F(StaticRangeTest, SmallFileRange) {

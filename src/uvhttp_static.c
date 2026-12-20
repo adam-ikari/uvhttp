@@ -104,8 +104,8 @@ static const char* get_file_extension(const char* file_path) {
 
 /* forward declaration */
 static uvhttp_result_t uvhttp_static_sendfile_with_config(
-    const char* file_path, void* response,
-    const uvhttp_static_config_t* config, size_t offset, size_t length);
+    const char* file_path, void* response, const uvhttp_static_config_t* config,
+    size_t offset, size_t length, const char* mime_path);
 
 /**
  * HTML escape function - prevent XSS attack
@@ -1318,23 +1318,29 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
     }
 
     /* check if a pre-compressed .gz version exists and client accepts gzip */
+    int serving_gz = 0;
+    char identity_path[UVHTTP_MAX_FILE_PATH_SIZE];
+    uvhttp_safe_strncpy(identity_path, safe_path, sizeof(identity_path));
     if (file_size >= 512) { /* only precompress files >= 512 bytes */
-        const char* accept_encoding =
-            uvhttp_request_get_header(request, "Accept-Encoding");
-        if (accepts_gzip(accept_encoding)) {
-            char gz_path[UVHTTP_MAX_FILE_PATH_SIZE];
-            int ret = snprintf(gz_path, sizeof(gz_path), "%s.gz", safe_path);
-            if (ret > 0 && ret < (int)sizeof(gz_path)) {
-                size_t gz_size;
-                time_t gz_mtime;
-                /* The .gz variant must obey the same limit as the original:
-                 * switching after the check above would bypass it. */
-                if (get_file_info(gz_path, &gz_size, &gz_mtime) == 0 &&
-                    gz_size > 0 && gz_size <= ctx->config.max_file_size) {
-                    uvhttp_safe_strncpy(safe_path, gz_path, sizeof(safe_path));
-                    file_size = gz_size;
-                    last_modified = gz_mtime;
-                }
+        char gz_path[UVHTTP_MAX_FILE_PATH_SIZE];
+        int ret = snprintf(gz_path, sizeof(gz_path), "%s.gz", safe_path);
+        size_t gz_size;
+        time_t gz_mtime;
+        /* The .gz variant must obey the same limit as the original: switching
+         * after the check above would bypass it. */
+        if (ret > 0 && ret < (int)sizeof(gz_path) &&
+            get_file_info(gz_path, &gz_size, &gz_mtime) == 0 && gz_size > 0 &&
+            gz_size <= ctx->config.max_file_size) {
+            /* Which representation is sent depends on Accept-Encoding, so a
+             * shared cache must key on it whichever variant is chosen. */
+            uvhttp_response_set_header(response, "Vary", "Accept-Encoding");
+            const char* accept_encoding =
+                uvhttp_request_get_header(request, "Accept-Encoding");
+            if (accepts_gzip(accept_encoding)) {
+                uvhttp_safe_strncpy(safe_path, gz_path, sizeof(safe_path));
+                file_size = gz_size;
+                last_modified = gz_mtime;
+                serving_gz = 1;
             }
         }
     }
@@ -1388,7 +1394,8 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
 
         /* use sendfile to send (pass config) */
         uvhttp_result_t sendfile_result = uvhttp_static_sendfile_with_config(
-            safe_path, response, &ctx->config, range_off, range_len);
+            safe_path, response, &ctx->config, range_off, range_len,
+            serving_gz ? identity_path : NULL);
         if (sendfile_result != UVHTTP_OK) {
             UVHTTP_LOG_ERROR("sendfile failed: %s",
                              uvhttp_error_string(sendfile_result));
@@ -2099,8 +2106,8 @@ uvhttp_error_t uvhttp_static_set_cache_config(uvhttp_static_context_t* ctx,
 
 /* internal function: sendfile with config */
 static uvhttp_result_t uvhttp_static_sendfile_with_config(
-    const char* file_path, void* response,
-    const uvhttp_static_config_t* config, size_t offset, size_t length) {
+    const char* file_path, void* response, const uvhttp_static_config_t* config,
+    size_t offset, size_t length, const char* mime_path) {
     /* Reject NULL arguments before open()/dereferences: open(NULL) is
      * undefined behavior (glibc returns EFAULT, other libcs may crash) and a
      * NULL response was only "safe" because that open failed first. */
@@ -2162,16 +2169,21 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
 
         /* setresponse */
         char mime_type[UVHTTP_MAX_HEADER_VALUE_SIZE];
-        uvhttp_static_get_mime_type(file_path, mime_type, sizeof(mime_type));
+        uvhttp_static_get_mime_type(mime_path ? mime_path : file_path,
+                                    mime_type, sizeof(mime_type));
 
         partial = (offset != 0) || (length != file_size);
         uvhttp_response_set_status(resp, partial ? 206 : 200);
         uvhttp_response_set_header(resp, "Content-Type", mime_type);
+        if (mime_path) {
+            /* The file on disk is the pre-compressed .gz variant; the MIME
+             * type above describes the decoded representation. */
+            uvhttp_response_set_header(resp, "Content-Encoding", "gzip");
+        }
         uvhttp_response_set_header(resp, "Accept-Ranges", "bytes");
         if (partial) {
-            snprintf(content_range, sizeof(content_range),
-                     "bytes %zu-%zu/%zu", offset,
-                     offset + (size_t)bytes_read - 1, file_size);
+            snprintf(content_range, sizeof(content_range), "bytes %zu-%zu/%zu",
+                     offset, offset + (size_t)bytes_read - 1, file_size);
             uvhttp_response_set_header(resp, "Content-Range", content_range);
         }
         uvhttp_response_set_body(resp, buffer, (size_t)bytes_read);
@@ -2239,7 +2251,8 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
 
         /* getMIMEtype */
         char mime_type[UVHTTP_MAX_HEADER_VALUE_SIZE];
-        uvhttp_static_get_mime_type(file_path, mime_type, sizeof(mime_type));
+        uvhttp_static_get_mime_type(mime_path ? mime_path : file_path,
+                                    mime_type, sizeof(mime_type));
 
         char content_length[64];
         snprintf(content_length, sizeof(content_length), "%zu", length);
@@ -2247,12 +2260,14 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         partial = (offset != 0) || (length != file_size);
         uvhttp_response_set_status(resp, partial ? 206 : 200);
         uvhttp_response_set_header(resp, "Content-Type", mime_type);
+        if (mime_path) {
+            uvhttp_response_set_header(resp, "Content-Encoding", "gzip");
+        }
         uvhttp_response_set_header(resp, "Content-Length", content_length);
         uvhttp_response_set_header(resp, "Accept-Ranges", "bytes");
         if (partial) {
-            snprintf(content_range, sizeof(content_range),
-                     "bytes %zu-%zu/%zu", offset, offset + length - 1,
-                     file_size);
+            snprintf(content_range, sizeof(content_range), "bytes %zu-%zu/%zu",
+                     offset, offset + length - 1, file_size);
             uvhttp_response_set_header(resp, "Content-Range", content_range);
         }
 
@@ -2359,7 +2374,8 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
 uvhttp_result_t uvhttp_static_sendfile(const char* file_path, void* response) {
     /* call internal function, use NULL config (use default value);
      * offset 0 + length 0 means "the whole file" */
-    return uvhttp_static_sendfile_with_config(file_path, response, NULL, 0, 0);
+    return uvhttp_static_sendfile_with_config(file_path, response, NULL, 0, 0,
+                                              NULL);
 }
 
 #endif /* UVHTTP_FEATURE_STATIC_FILES */
