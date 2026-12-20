@@ -653,6 +653,8 @@ uvhttp_error_t uvhttp_ws_send_pong(uvhttp_context_t* context,
 }
 
 /* closeconnection */
+static int uvhttp_ws_peer_close_code_valid(int code);
+
 uvhttp_error_t uvhttp_ws_close(uvhttp_context_t* context,
                                struct uvhttp_ws_connection* conn, int code,
                                const char* reason) {
@@ -675,7 +677,14 @@ uvhttp_error_t uvhttp_ws_close(uvhttp_context_t* context,
     payload[1] = code & 0xFF;
 
     uvhttp_error_t ret;
-    if (reason) {
+    if (!uvhttp_ws_peer_close_code_valid(code)) {
+        /* RFC 6455 §7.4.1: 1005/1006/1015 and unregistered codes MUST NOT be
+         * put on the wire. Send an empty Close (no status code) - the only
+         * honest representation of "closing without a valid status". */
+        uint8_t empty = 0;
+        ret = uvhttp_ws_send_frame(context, conn, &empty, 0,
+                                   UVHTTP_WS_OPCODE_CLOSE);
+    } else if (reason) {
         size_t reason_len = strlen(reason);
         /* A close frame is a control frame: 2-byte code + reason must stay
          * within 125 bytes, so the reason is capped at 123. A longer one

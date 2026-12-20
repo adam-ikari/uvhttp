@@ -1249,6 +1249,46 @@ TEST_F(WsBoost2Test, Close_LongReasonTruncated) {
 /*
  * Test close with zero code.
  */
+/* RFC 6455 §7.4.1: 1005/1006/1015 must never be sent. Asking for one sends
+ * an empty Close instead of an invalid frame; a legal application code is
+ * still sent unchanged. */
+TEST_F(WsBoost2Test, CloseCodeOnWireIsAlwaysValid) {
+    int fds[2];
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    uvhttp_ws_connection_t* conn =
+        uvhttp_ws_connection_create(fds[0], NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    conn->state = UVHTTP_WS_STATE_OPEN;
+
+    EXPECT_EQ(uvhttp_ws_close(&ctx_, conn, 1006, "abnormal"), UVHTTP_OK);
+
+    unsigned char hdr[2] = {0};
+    ASSERT_EQ(recv(fds[1], hdr, 2, MSG_DONTWAIT), 2);
+    EXPECT_EQ(hdr[0] & 0x0F, 0x8); /* CLOSE */
+    EXPECT_EQ(hdr[1] & 0x7F, 0)
+        << "a reserved close code must not reach the wire";
+    uvhttp_ws_connection_free(conn);
+    close(fds[0]);
+    close(fds[1]);
+
+    /* Control: a registered application code is preserved. */
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    conn = uvhttp_ws_connection_create(fds[0], NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    conn->state = UVHTTP_WS_STATE_OPEN;
+
+    EXPECT_EQ(uvhttp_ws_close(&ctx_, conn, 4000, nullptr), UVHTTP_OK);
+    ASSERT_EQ(recv(fds[1], hdr, 2, MSG_DONTWAIT), 2);
+    EXPECT_EQ(hdr[1] & 0x7F, 2);
+    unsigned char code[2] = {0};
+    ASSERT_EQ(recv(fds[1], code, 2, MSG_DONTWAIT), 2);
+    EXPECT_EQ((code[0] << 8) | code[1], 4000);
+
+    uvhttp_ws_connection_free(conn);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 TEST_F(WsBoost2Test, Close_ZeroCode) {
     int fds[2];
     ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
