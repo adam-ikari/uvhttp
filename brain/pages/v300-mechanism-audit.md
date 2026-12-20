@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T14:16:48"
+updated: "2026-12-20T14:38:21"
 ---
 
 <!-- compiled_truth -->
@@ -296,4 +296,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "Host 字段值也校验（RFC 9112 §3.2 要求缺失/重复/非法值都 400）：reg-name 字符集、可选数字端口、方括号 IPv6 字面量；evil.com/path、空值、example.com: 此前都被派发 200。变异负控；默认 143/143、ASan/UBSan 154/154（f4526cf）"
   source: f4526cf
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T14:38:21
+  kind: decision
+  summary: "asterisk-form 只对 OPTIONS 合法：GET * 此前 404，现在用户代码前回 400；OPTIONS * 的 200 不变。与 OptionsAsteriskGets200Not404 成对测试，变异负控；默认 143/143、ASan/UBSan 154/154（7cd6055）"
+  source: 7cd6055
   affects: [v300-mechanism-audit]
