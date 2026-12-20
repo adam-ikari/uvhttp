@@ -69,7 +69,8 @@ struct uvhttp_response {
     size_t headers_capacity; /* 8 bytes - Total headers capacity */
     void* gzip_cache;        /* 8 bytes - Gzip compression cache
                                 (uvhttp_gzip_cache_t*), borrowed from server */
-    int _padding2[8];        /* 32 bytes - Padding to 64 bytes */
+    int accept_gzip;  /* 4 bytes - peer accepts gzip (RFC 9110 §12.5.3) */
+    int _padding2[7]; /* 28 bytes - Padding to 64 bytes */
     /* Cache line 2 total: 64 bytes */
 
     /* ========== Cache line 3+ (128+ bytes): Headers array ========== */

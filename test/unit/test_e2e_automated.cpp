@@ -1617,6 +1617,34 @@ TEST_F(E2EAutomatedTest, CompressedResponseIsValidGzipOnTheWire) {
                                       url + "' 2>/dev/null");
     EXPECT_EQ(decoded, body) << "gzip stream did not round-trip";
 }
+
+/* A peer that explicitly refuses gzip gets the identity body even when the
+ * handler asks for compression; an absent field keeps the old behaviour. */
+TEST_F(E2EAutomatedTest, ExplicitGzipRefusalDisablesCompression) {
+    server_->add_route_method("/compressed", UVHTTP_GET, handler_compressed);
+    server_->set_router();
+    int port = server_->start();
+    ASSERT_GT(port, 0);
+    const std::string url =
+        "http://127.0.0.1:" + std::to_string(port) + "/compressed";
+
+    std::string refused =
+        run_capture("curl -s --max-time 5 -H 'Accept-Encoding: gzip;q=0' '" +
+                    url + "' 2>/dev/null");
+    EXPECT_EQ(refused, CompressibleBody()) << "gzip was sent despite q=0";
+
+    std::string accepted =
+        run_capture("curl -s --max-time 5 -H 'Accept-Encoding: gzip' '" + url +
+                    "' 2>/dev/null");
+    ASSERT_GE(accepted.size(), 2u);
+    EXPECT_EQ((unsigned char)accepted[0], 0x1f);
+
+    /* No Accept-Encoding: unchanged, still compressed. */
+    std::string absent =
+        run_capture("curl -s --max-time 5 '" + url + "' 2>/dev/null");
+    ASSERT_GE(absent.size(), 2u);
+    EXPECT_EQ((unsigned char)absent[0], 0x1f);
+}
 #endif /* UVHTTP_FEATURE_COMPRESSION */
 
 #if UVHTTP_FEATURE_TLS

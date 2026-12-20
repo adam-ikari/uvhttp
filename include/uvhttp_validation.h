@@ -17,7 +17,9 @@
 
 #include <ctype.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -141,6 +143,76 @@ static inline int uvhttp_validate_url_path(const char* path) {
     }
 
     return TRUE;
+}
+
+/**
+ * @brief Whether an Accept-Encoding field value accepts a content coding
+ *
+ * @param header Accept-Encoding field value (NULL: any coding acceptable)
+ * @param coding Content coding token, e.g. "gzip"
+ * @return int TRUE if the coding is acceptable, FALSE otherwise
+ *
+ * @note RFC 9110 §12.5.3: q=0 refuses the coding, the most specific entry
+ *       wins (coding beats "*"), tokens are case-insensitive
+ * @note A field value that does not list the coding (and has no "*")
+ *       refuses it
+ */
+static inline int uvhttp_accepts_content_coding(const char* header,
+                                                const char* coding) {
+    if (!header)
+        return TRUE;
+    size_t coding_len = strlen(coding);
+    int coding_q = -1;
+    int star_q = -1;
+    const char* p = header;
+    while (*p) {
+        while (*p == ',' || *p == ' ' || *p == '\t') {
+            p++;
+        }
+        const char* tok = p;
+        while (*p && *p != ',' && *p != ';') {
+            p++;
+        }
+        const char* tok_end = p;
+        while (tok_end > tok && (tok_end[-1] == ' ' || tok_end[-1] == '\t')) {
+            tok_end--;
+        }
+        int q = 1000; /* q=1 unless an explicit q-value follows */
+        if (*p == ';') {
+            p++;
+            while (*p && *p != ',') {
+                if (*p == 'q' || *p == 'Q') {
+                    p++;
+                    while (*p == ' ' || *p == '\t') {
+                        p++;
+                    }
+                    if (*p == '=') {
+                        p++;
+                        while (*p == ' ' || *p == '\t') {
+                            p++;
+                        }
+                        q = (int)(strtod(p, NULL) * 1000.0);
+                    }
+                    break;
+                }
+                p++;
+            }
+            while (*p && *p != ',') {
+                p++;
+            }
+        }
+        size_t len = (size_t)(tok_end - tok);
+        if (len == coding_len && strncasecmp(tok, coding, coding_len) == 0) {
+            coding_q = q;
+        } else if (len == 1 && tok[0] == '*') {
+            star_q = q;
+        }
+    }
+    if (coding_q >= 0)
+        return coding_q > 0 ? TRUE : FALSE;
+    if (star_q >= 0)
+        return star_q > 0 ? TRUE : FALSE;
+    return FALSE;
 }
 
 /**

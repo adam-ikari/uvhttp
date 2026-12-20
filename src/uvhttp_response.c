@@ -498,6 +498,10 @@ uvhttp_error_t uvhttp_response_init(uvhttp_response_t* response, void* client) {
     response->status_code = UVHTTP_STATUS_OK;
     response->sent = 0;      // not sent
     response->finished = 0;  // not complete
+    /* No Accept-Encoding seen yet: keep the historical behaviour of
+     * compressing when the application opts in. on_message_complete narrows
+     * this to 0 when the peer explicitly refuses gzip. */
+    response->accept_gzip = 1;
     response->headers_capacity =
         UVHTTP_INLINE_HEADERS_CAPACITY; /* initial capacity: 32 inline headers
                                          */
@@ -897,7 +901,7 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
 
 #if UVHTTP_FEATURE_COMPRESSION
     /* Zero-overhead check: the compiler removes this branch entirely */
-    if (response->compress && response->body &&
+    if (response->compress && response->accept_gzip && response->body &&
         !status_forbids_body(response->status_code) &&
         response->body_length >= (size_t)response->compress_threshold) {
 

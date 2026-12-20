@@ -543,6 +543,11 @@ static int on_message_complete(llhttp_t* parser) {
      * are not aligned; a direct cast would corrupt POST/PUT/DELETE/HEAD) */
     conn->request->method = llhttp_method_to_uvhttp(llhttp_get_method(parser));
     normalize_absolute_form(conn->request);
+    /* RFC 9110 §12.5.3: never compress for a peer that explicitly refuses
+     * gzip. An absent field keeps the historical behaviour of compressing
+     * when the application opts in. */
+    conn->response->accept_gzip = uvhttp_accepts_content_coding(
+        uvhttp_request_get_header(conn->request, "Accept-Encoding"), "gzip");
     conn->parsing_complete = 1;
     /* A parsed request is activity: re-arm the idle timer so a busy keep-alive
      * connection is not closed at a fixed age from accept. */
