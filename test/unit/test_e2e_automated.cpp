@@ -1644,6 +1644,15 @@ TEST_F(E2EAutomatedTest, ExplicitGzipRefusalDisablesCompression) {
         run_capture("curl -s --max-time 5 '" + url + "' 2>/dev/null");
     ASSERT_GE(absent.size(), 2u);
     EXPECT_EQ((unsigned char)absent[0], 0x1f);
+
+    /* The representation depends on Accept-Encoding, so caches must key on
+     * it even when this particular client gets identity.
+     */
+    std::string headers =
+        run_capture("curl -s -i --max-time 5 -H 'Accept-Encoding: gzip;q=0' '" +
+                    url + "' 2>/dev/null");
+    EXPECT_NE(headers.find("Vary: Accept-Encoding"), std::string::npos)
+        << headers.substr(0, headers.find("\r\n\r\n"));
 }
 #endif /* UVHTTP_FEATURE_COMPRESSION */
 

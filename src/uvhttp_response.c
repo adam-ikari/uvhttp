@@ -361,6 +361,7 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
     int has_content_length = 0;
     int has_connection = 0;
     int has_date = 0;
+    int has_vary = 0;
     int body_forbidden = status_forbids_body(response->status_code);
     int content_length_forbidden =
         status_forbids_content_length(response->status_code);
@@ -409,7 +410,11 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
             has_connection |= strcasecmp(header->name, "Connection") == 0;
             break;
         case 4:
-            has_date |= strcasecmp(header->name, "Date") == 0;
+            if (strcasecmp(header->name, "Date") == 0) {
+                has_date = 1;
+            } else {
+                has_vary |= strcasecmp(header->name, "Vary") == 0;
+            }
             break;
         default:
             break;
@@ -454,6 +459,14 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
             UVHTTP_APPEND_STR("\r\n");
         }
     }
+
+    /* Compression is negotiated with Accept-Encoding (RFC 9110 §12.5.3), so
+     * a response that could be compressed must tell caches to key on it. */
+#if UVHTTP_FEATURE_COMPRESSION
+    if (response->compress && !has_vary) {
+        UVHTTP_APPEND_STR("Vary: Accept-Encoding\r\n");
+    }
+#endif
 
     // HTTP/1.1 optimization: set Connection header based on keep-alive
     if (!has_connection) {
