@@ -267,3 +267,23 @@ TEST_F(RequestFramingIpv6Test, ClientIpIsIpv6PeerAddress) {
         loop_, port_, "GET /ip HTTP/1.1\r\nHost: [::1]\r\n\r\n", AF_INET6);
     EXPECT_NE(raw.find("\r\n\r\n::1"), std::string::npos) << raw;
 }
+
+/* RFC 9112 §3.2: a Host header field with an invalid field value gets a 400,
+ * not a dispatched request (Host feeds vhost selection and absolute links). */
+TEST_F(RequestFramingTest, InvalidHostValueIsRejected) {
+    for (const char* host : {"a b", "evil.com/path", "", "example.com:"}) {
+        std::string req =
+            std::string("GET /echo HTTP/1.1\r\nHost: ") + host + "\r\n\r\n";
+        std::string raw = Exchange(loop_, port_, req);
+        EXPECT_NE(raw.find("HTTP/1.1 400"), std::string::npos)
+            << "Host: " << host << " -> " << raw;
+    }
+    for (const char* host :
+         {"example.com", "example.com:8080", "[::1]:8080", "127.0.0.1"}) {
+        std::string req =
+            std::string("GET /echo HTTP/1.1\r\nHost: ") + host + "\r\n\r\n";
+        std::string raw = Exchange(loop_, port_, req);
+        EXPECT_NE(raw.find("HTTP/1.1 200"), std::string::npos)
+            << "Host: " << host << " -> " << raw;
+    }
+}

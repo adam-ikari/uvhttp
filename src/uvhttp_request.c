@@ -16,6 +16,7 @@
 #include "uvhttp_utils.h"
 #include "uvhttp_validation.h"
 
+#include <arpa/inet.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -456,6 +457,67 @@ static void normalize_absolute_form(uvhttp_request_t* request) {
     uvhttp_safe_strncpy(request->url, normalized, sizeof(request->url));
 }
 
+/* Host = uri-host [ ":" port ] (RFC 9110 §7.2). Reject values that are not a
+ * host: empty, whitespace, path separators, userinfo, a non-numeric or empty
+ * port. These are the raw material for vhost confusion and absolute-link
+ * injection, and RFC 9112 §3.2 requires a 400 for an invalid Host value. */
+static int host_header_valid(const char* host) {
+    if (!host || !*host) {
+        return 0;
+    }
+    const char* p = host;
+    if (*p == '[') {
+        /* IP-literal: [ IPv6address ] */
+        const char* end = strchr(p + 1, ']');
+        if (!end) {
+            return 0;
+        }
+        char literal[64];
+        size_t n = (size_t)(end - (p + 1));
+        if (n == 0 || n >= sizeof(literal)) {
+            return 0;
+        }
+        memcpy(literal, p + 1, n);
+        literal[n] = '\0';
+        struct in6_addr addr6;
+        if (inet_pton(AF_INET6, literal, &addr6) != 1) {
+            return 0;
+        }
+        p = end + 1;
+    } else {
+        const char* colon = strrchr(p, ':');
+        size_t host_len = colon ? (size_t)(colon - p) : strlen(p);
+        if (host_len == 0) {
+            return 0;
+        }
+        for (size_t i = 0; i < host_len; ++i) {
+            unsigned char c = (unsigned char)p[i];
+            /* reg-name = *( unreserved / sub-delims / pct-encoded ) */
+            if (isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~' ||
+                c == '!' || c == '$' || c == '&' || c == '\'' || c == '(' ||
+                c == ')' || c == '*' || c == '+' || c == ',' || c == ';' ||
+                c == '=' || c == '%') {
+                continue;
+            }
+            return 0;
+        }
+        p += host_len;
+    }
+    if (*p == ':') {
+        p++;
+        if (!*p) {
+            return 0; /* "host:" has an empty port */
+        }
+        while (*p) {
+            if (!isdigit((unsigned char)*p)) {
+                return 0;
+            }
+            p++;
+        }
+    }
+    return *p == '\0';
+}
+
 /* single-threaded event-driven HTTP request complete processing
  * executed in libuv event loop thread, process complete HTTP request
  * single-thread advantage: no race condition, request processing order is
@@ -526,10 +588,10 @@ static int on_message_complete(llhttp_t* parser) {
         return 0;
     }
 
-    /* RFC 9112 §3.2: an HTTP/1.1 request must carry exactly one Host field.
-     * Missing or repeated Host is ambiguous for virtual hosting and cache
-     * keys, so reject it before any user code runs. HTTP/1.0 has no such
-     * requirement. */
+    /* RFC 9112 §3.2: an HTTP/1.1 request must carry exactly one Host field,
+     * with a valid value. Missing, repeated or malformed Host is ambiguous
+     * for virtual hosting and cache keys, so reject it before any user code
+     * runs. HTTP/1.0 has no such requirement. */
     if (parser->http_major == 1 && parser->http_minor >= 1) {
         size_t host_count = 0;
         for (size_t i = 0; i < conn->request->header_count; ++i) {
@@ -538,7 +600,10 @@ static int on_message_complete(llhttp_t* parser) {
                 host_count++;
             }
         }
-        if (host_count != 1) {
+        const char* host =
+            host_count == 1 ? uvhttp_request_get_header(conn->request, "Host")
+                            : NULL;
+        if (!host_header_valid(host)) {
             conn->response->keepalive = 0;
             uvhttp_response_set_status(conn->response,
                                        UVHTTP_STATUS_BAD_REQUEST);
