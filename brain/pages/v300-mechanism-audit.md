@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T16:10:07"
+updated: "2026-12-20T16:58:37"
 ---
 
 <!-- compiled_truth -->
@@ -314,4 +314,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "响应压缩尊重 Accept-Encoding：客户端 q=0 明确拒绝 gzip 时，即使 set_compress 也不压缩（字段缺失保持原行为）；uvhttp_accepts_content_coding 改为 validation.h 的共享 inline，response 的 padding 字段改名 accept_gzip（布局不变）。变异负控；默认 143/143、ASan/UBSan 154/154（9412922）"
   source: 9412922
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T16:58:37
+  kind: decision
+  summary: "压缩响应补 Vary: Accept-Encoding：压缩与 q=0 拒绝让表示随该头变化，缺 Vary 会让共享缓存把 gzip 发给不支持者；4 字节名字分派同时识别 Date/Vary。变异负控；默认 143/143、ASan/UBSan 154/154（66b0c82）"
+  source: 66b0c82
   affects: [v300-mechanism-audit]
