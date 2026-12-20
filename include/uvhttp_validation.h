@@ -129,8 +129,16 @@ static inline int uvhttp_validate_url_path(const char* path) {
             // Check if there are at least 2 more characters
             if (!*(p + 1) || !*(p + 2))
                 return FALSE;
+            // isxdigit takes the value of an unsigned char (or EOF); a plain
+            // char may be negative here.
+            unsigned char hi = (unsigned char)*(p + 1);
+            unsigned char lo = (unsigned char)*(p + 2);
             // Check if next 2 characters are valid hex digits
-            if (!isxdigit(*(p + 1)) || !isxdigit(*(p + 2)))
+            if (!isxdigit(hi) || !isxdigit(lo))
+                return FALSE;
+            /* %00 decodes to NUL: any C-string consumer would see a
+             * truncated path, and no file name can contain NUL. */
+            if (hi == '0' && lo == '0')
                 return FALSE;
             p += 2;  // Skip the hex digits
         }

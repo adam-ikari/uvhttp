@@ -126,6 +126,15 @@ TEST_F(UrlPathEncoding, DotRunsInsideNamesAreAccepted) {
     EXPECT_EQ(uvhttp_validate_url_path("/a/%2e/b"), 1);
 }
 
+/* %00 解码为 NUL：任何 C 字符串消费者都会看到被截断的路径，且文件名
+ * 不允许 NUL。相邻的其它控制字节不在此列。 */
+TEST_F(UrlPathEncoding, EncodedNulIsRejected) {
+    EXPECT_EQ(uvhttp_validate_url_path("/a%00b"), 0);
+    EXPECT_EQ(uvhttp_validate_url_path("/a%00/../b"), 0);
+    EXPECT_EQ(uvhttp_validate_url_path("/%00"), 0);
+    EXPECT_EQ(uvhttp_validate_url_path("/a%01b"), 1);
+}
+
 TEST_F(UrlPathEncoding, HexDigitsContainingPercentLikeValuesAreValid) {
     /* %2e 解码为 '.'，不是编码穿越（不是连续 %2e%2e），应通过 */
     EXPECT_EQ(uvhttp_validate_url_path("/file%2ename"), 1);

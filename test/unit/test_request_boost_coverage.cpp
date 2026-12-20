@@ -211,6 +211,9 @@ TEST_F(RequestBoostTest, GetPath_NoQuery_TraversalReturnsRoot) {
     /* Mixed literal/encoded dots: the validator decodes before judging. */
     strncpy(req->url, "/a/..%2e/b", sizeof(req->url));
     EXPECT_STREQ(uvhttp_request_get_path(req), "/");
+    /* Encoded NUL would truncate any C-string consumer after decoding. */
+    strncpy(req->url, "/safe%00.php", sizeof(req->url));
+    EXPECT_STREQ(uvhttp_request_get_path(req), "/");
 }
 
 TEST_F(RequestBoostTest, GetPath_EmptyUrl_ReturnsEmpty) {
