@@ -189,4 +189,20 @@ TEST_F(TlsCertVerify, ExpiredCertificateRejected) {
     EXPECT_EQ(uvhttp_tls_check_cert_validity(&expired), 0);
 }
 
+/* ========== get_cert_*：缓冲区不足必须报错 ========== */
+
+/* mbedtls 在缓冲区不足时返回负值并把 buf 写成截断串；旧实现忽略返回值，
+ * 用 strlen 报「成功」，调用方会把截断的对端身份当完整的打印。 */
+TEST_F(TlsCertVerify, CertInfoReportsBufferTooSmall) {
+    char small[8];
+    EXPECT_EQ(uvhttp_tls_get_cert_subject(&cert_, small, sizeof(small)), 0);
+    EXPECT_EQ(uvhttp_tls_get_cert_issuer(&cert_, small, sizeof(small)), 0);
+    EXPECT_EQ(uvhttp_tls_get_cert_serial(&cert_, small, sizeof(small)), 0);
+
+    char big[512];
+    EXPECT_GT(uvhttp_tls_get_cert_subject(&cert_, big, sizeof(big)), 0);
+    EXPECT_GT(uvhttp_tls_get_cert_issuer(&cert_, big, sizeof(big)), 0);
+    EXPECT_GT(uvhttp_tls_get_cert_serial(&cert_, big, sizeof(big)), 0);
+}
+
 #endif /* UVHTTP_FEATURE_TLS */

@@ -646,8 +646,10 @@ int uvhttp_tls_get_cert_subject(mbedtls_x509_crt* cert, char* buf,
         return 0;
     }
 
-    mbedtls_x509_dn_gets(buf, buf_size, &cert->subject);
-    return strlen(buf);
+    /* A truncated DN reported as success is worse than the error: callers
+     * print the result as the peer identity. */
+    int ret = mbedtls_x509_dn_gets(buf, buf_size, &cert->subject);
+    return ret < 0 ? 0 : ret;
 }
 
 int uvhttp_tls_get_cert_issuer(mbedtls_x509_crt* cert, char* buf,
@@ -656,8 +658,8 @@ int uvhttp_tls_get_cert_issuer(mbedtls_x509_crt* cert, char* buf,
         return 0;
     }
 
-    mbedtls_x509_dn_gets(buf, buf_size, &cert->issuer);
-    return strlen(buf);
+    int ret = mbedtls_x509_dn_gets(buf, buf_size, &cert->issuer);
+    return ret < 0 ? 0 : ret;
 }
 
 int uvhttp_tls_get_cert_serial(mbedtls_x509_crt* cert, char* buf,
@@ -666,8 +668,8 @@ int uvhttp_tls_get_cert_serial(mbedtls_x509_crt* cert, char* buf,
         return 0;
     }
 
-    mbedtls_x509_serial_gets(buf, buf_size, &cert->serial);
-    return strlen(buf);
+    int ret = mbedtls_x509_serial_gets(buf, buf_size, &cert->serial);
+    return ret < 0 ? 0 : ret;
 }
 
 // certificate revocation check
