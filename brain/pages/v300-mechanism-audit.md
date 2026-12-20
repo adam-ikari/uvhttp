@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T09:15:41"
+updated: "2026-12-20T10:10:36"
 ---
 
 <!-- compiled_truth -->
@@ -248,4 +248,16 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "CONNECT 在用户代码前直接回 501（keepalive=0）：它此前映射 UVHTTP_ANY 并命中 ANY 路由返回 200，而 2xx 对 CONNECT 表示隧道已建立（RFC 9110 §9.3.6），本库无隧道支持。变异负控；默认 143/143、ASan/UBSan 154/154（62a39dd）"
   source: 62a39dd
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T10:10:36
+  kind: decision
+  summary: "enable_crl_checking(0) 不再把 authmode 设为 VERIFY_NONE（那会静默关闭 mTLS）：改为只把 CRL 从 CA 链摘掉。真实 TLS server + curl 测试修复前红；默认 143/143、ASan/UBSan 154/154（485f70f）"
+  source: 485f70f
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T10:10:36
+  kind: evidence
+  summary: "uvhttp_tls_context_set_ticket_key / rotate_ticket_key 是返回 UVHTTP_OK 的空实现（注释称 mbedTLS 内部管理）。按机制审计判据属「公共入口无真实执行路径」，待决定实现或删除；本轮未改"
+  source: "2026-12-20 巡检"
   affects: [v300-mechanism-audit]
