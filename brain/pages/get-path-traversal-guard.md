@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [request, path, security, defect]
 created: "2026-12-18T02:39:51"
-updated: "2026-12-20T12:05:30"
+updated: "2026-12-20T17:39:26"
 ---
 
 <!-- compiled_truth -->
@@ -93,4 +93,10 @@ url 由客户端控制（`GET /../etc/passwd HTTP/1.1`），所以无查询串�
   kind: reversal
   summary: "上一版「..%2e 等混合拼写作废：2c2d23c 让 uvhttp_validate_url_path 流式解码 %XX 后按段判断，混合拼写与 ..%2f/..%5c 都被拒绝；文件名点串不受影响。变异负控；默认 143/143、ASan/UBSan 154/154"
   source: 2c2d23c
+  affects: [get-path-traversal-guard]
+
+- time: 2026-12-20T17:39:26
+  kind: decision
+  summary: "校验器拒绝 %00：解码后是 C 字符串结尾，/safe%00.php 对调用方显示为 /safe；文件名不可能含 NUL。顺带修 isxdigit 负 char 的 UB。两个用例（validator + get_path）在变异后都红；默认 143/143、ASan/UBSan 154/154（360a1e5）"
+  source: 360a1e5
   affects: [get-path-traversal-guard]
