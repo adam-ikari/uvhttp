@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T08:00:12"
+updated: "2026-12-20T08:38:48"
 ---
 
 <!-- compiled_truth -->
@@ -230,4 +230,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "uvhttp_tls_verify_hostname 按 RFC 6125 重写：只认 dNSName SAN（长度定界、大小写不敏感），有 dNSName SAN 时不回退 CN，无 SAN 才用 CN；左端 *. 只匹配一个 label。四个合成证书用例各有独立变异负控；默认 143/143、ASan/UBSan 154/154（5521c0a）"
   source: 5521c0a
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-20T08:38:48
+  kind: decision
+  summary: "static 预压缩 .gz：sendfile 路径的 MIME 改按原始文件查并补 Content-Encoding: gzip；.gz 兄弟文件存在时两种变体都设 Vary: Accept-Encoding。100KB .gz 用例覆盖 sendfile，三个变异负控（去 Vary、去 CE、call site 传 NULL）；默认 143/143、ASan/UBSan 154/154（5713e27）"
+  source: 5713e27
   affects: [v300-mechanism-audit]
