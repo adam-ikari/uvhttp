@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [bug, compression, response, content-length]
 created: "2026-10-06T01:19:19"
-updated: "2026-12-19T00:47:57"
+updated: "2026-12-20T18:27:19"
 ---
 
 <!-- compiled_truth -->
@@ -84,4 +84,10 @@ COMPRESSION=OFF 时 unused-function，build-matrix minimal/no-compression
   kind: decision
   summary: "推广到所有响应：有 body 时调用方 CL 一律纠正为真实长度（14f90b5），不再只在压缩路径同步；无 body（sendfile/HEAD）保持调用方值"
   source: 14f90b5
+  affects: [content-length-compression-misalign]
+
+- time: 2026-12-20T18:27:19
+  kind: decision
+  summary: "重复 Content-Length 只发第一个：调用方两次 set_header 会让线上出现两个 framing 头，缓存与客户端可能取值不同（smuggling 原料）；首个仍由 sync_content_length 校正。线级用例 + 变异负控；默认 143/143、ASan/UBSan 154/154（b68f72d）"
+  source: b68f72d
   affects: [content-length-compression-misalign]
