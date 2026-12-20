@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, tsan, threading, ci]
 created: "2026-12-17T09:58:44"
-updated: "2026-12-20T05:36:25"
+updated: "2026-12-20T23:03:42"
 ---
 
 <!-- compiled_truth -->
@@ -99,4 +99,10 @@ TSAN 只有在噪声清零后才有价值；先修脚手架，再把门禁接进
   kind: decision
   summary: "TearDown 释放 loop 前必须确认 uv_loop_close 返回 0：EBUSY 时 uv_run(NOWAIT) 重试（test_loop_drain.h，1ms 间隔上限 1s），四个 sendfile/server 测试改用它；确定性用例（先投递 sleep 的 uv_queue_work，首次 close 必 EBUSY）+ 变异负控（重试改 0 则 ASSERT 红，且失败路径不释放 busy loop）（0f71825）"
   source: 0f71825
+  affects: [tsan-not-a-gate-races-in-tests]
+
+- time: 2026-12-20T23:03:42
+  kind: evidence
+  summary: "ASan 插桩程序同样受高熵 ASLR 影响：fuzz_static_path 在 -runs=0（不进目标代码）时 20 次里 2 次段错误、无 crash-* 产物，setarch -R 下 0/20；不是库缺陷。fuzz README 已写 workaround（4c4e7c9）"
+  source: 4c4e7c9
   affects: [tsan-not-a-gate-races-in-tests]
