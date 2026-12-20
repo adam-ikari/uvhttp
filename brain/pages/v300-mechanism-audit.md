@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-20T23:26:42"
+updated: "2026-12-21T00:56:52"
 ---
 
 <!-- compiled_truth -->
@@ -344,4 +344,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "Host 值校验对任意 HTTP 版本生效（RFC 9112 §3.2 只把「缺失 Host」限定到 1.1）：HTTP/1.0 + Host: evil/path 此前被派发。1.0 非法值 400、1.0 无 Host 200 的用例，修复前红；默认 143/143、ASan/UBSan 154/154（b78bf3c）"
   source: b78bf3c
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-21T00:56:52
+  kind: decision
+  summary: "两处 WS 缺陷：①PONG 现在清除 heartbeat 的 ping_pending（此前只有数据消息更新 activity，空闲但健康的客户端会在 ping_timeout 后被关）；②process_data 扩容从零长缓冲起步（new_size*=2 永远 0 → 零初始化公开结构体死循环）。两个用例各有变异负控（后者变异后挂起，exit 124）；默认 143/143、ASan/UBSan 154/154（69dc5f9）"
+  source: 69dc5f9
   affects: [v300-mechanism-audit]
