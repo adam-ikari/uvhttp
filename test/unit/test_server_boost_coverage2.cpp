@@ -865,4 +865,50 @@ TEST_F(WsEnableConnMgmtSuccessTest, Enable_TimersAreInitialized) {
     EXPECT_NE(mgr->heartbeat_timer.timer_cb, nullptr);
 }
 
+/* A Pong answers the heartbeat's Ping and must clear the pending flag:
+ * otherwise an idle but healthy client is closed after ping_timeout. */
+TEST_F(WsBroadcastOpenTest, PongClearsPendingPing) {
+    ASSERT_EQ(uvhttp_server_ws_enable_connection_management(server, 60, 5),
+              UVHTTP_OK);
+
+    uvhttp_ws_connection_t* ws_conn =
+        uvhttp_ws_connection_create(0, nullptr, 1, nullptr);
+    ASSERT_NE(ws_conn, nullptr);
+    ws_conn->state = UVHTTP_WS_STATE_OPEN;
+    uvhttp_connection_t http_conn{};
+    http_conn.server = server;
+    uvhttp_ws_wrapper_t wrapper{};
+    wrapper.conn = &http_conn;
+    ws_conn->user_data = &wrapper;
+
+    uvhttp_server_ws_add_connection(server, ws_conn, "/chat");
+    ws_connection_node_t* node = server->ws_connection_manager->connections;
+    ASSERT_NE(node, nullptr);
+    node->ping_pending = 1;
+
+    /* masked PONG with no payload */
+    const unsigned char pong[] = {0x8A, 0x80, 0x00, 0x00, 0x00, 0x00};
+    EXPECT_EQ(uvhttp_ws_process_data(ws_conn, pong, sizeof(pong)), UVHTTP_OK);
+    EXPECT_EQ(node->ping_pending, 0)
+        << "an answered Ping must not be treated as a timeout";
+
+    uvhttp_server_ws_remove_connection(server, ws_conn);
+    uvhttp_ws_connection_free(ws_conn);
+}
+
+/* process_data on a zero-initialized connection (public struct, never run
+ * through create) must not spin growing a zero-sized buffer forever. */
+TEST_F(WsBroadcastOpenTest, ZeroSizedRecvBufferDoesNotSpin) {
+    uvhttp_ws_connection_t ws_conn{};
+    ws_conn.state = UVHTTP_WS_STATE_OPEN;
+    ws_conn.is_server = 1;
+    ws_conn.config.max_frame_size = UVHTTP_WEBSOCKET_DEFAULT_MAX_FRAME_SIZE;
+
+    const unsigned char pong[] = {0x8A, 0x80, 0x00, 0x00, 0x00, 0x00};
+    EXPECT_EQ(uvhttp_ws_process_data(&ws_conn, pong, sizeof(pong)), UVHTTP_OK);
+    if (ws_conn.recv_buffer) {
+        uvhttp_free(ws_conn.recv_buffer);
+    }
+}
+
 #endif  // UVHTTP_FEATURE_WEBSOCKET

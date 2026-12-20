@@ -932,6 +932,12 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
     if (conn->recv_buffer_pos + len > conn->recv_buffer_size) {
         /* buffer insufficient, need to expand */
         size_t new_size = conn->recv_buffer_size;
+        if (new_size == 0) {
+            /* Doubling a zero-sized buffer never grows: a zero-initialized
+             * public struct (no uvhttp_ws_connection_create) would spin here
+             * forever. Start from the default. */
+            new_size = UVHTTP_WEBSOCKET_DEFAULT_RECV_BUFFER_SIZE;
+        }
 
         /* check if exceeds maximum limit */
         if (new_size > SIZE_MAX / 2) {
@@ -1233,9 +1239,17 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
                                         payload, header.payload_length);
                 }
             }
+        } else if (header.opcode == UVHTTP_WS_OPCODE_PONG) {
+            /* A Pong answers our Ping: clear the heartbeat's pending flag
+             * through the same activity update the data path uses. Without
+             * this an idle but healthy client is closed after ping_timeout.
+             */
+            uvhttp_ws_wrapper_t* wrapper =
+                (uvhttp_ws_wrapper_t*)conn->user_data;
+            if (wrapper && wrapper->conn && wrapper->conn->server) {
+                uvhttp_server_ws_update_activity(wrapper->conn->server, conn);
+            }
         }
-        /* PONG frame usually does not need special processing */
-
         /* remove processed frame from buffer */
         size_t remaining = conn->recv_buffer_pos - total_frame_size;
         if (remaining > 0) {
