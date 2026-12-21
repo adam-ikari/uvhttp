@@ -1252,6 +1252,26 @@ TEST_F(WsBoost2Test, Close_LongReasonTruncated) {
 /* RFC 6455 §7.4.1: 1005/1006/1015 must never be sent. Asking for one sends
  * an empty Close instead of an invalid frame; a legal application code is
  * still sent unchanged. */
+/* A declared payload with no bytes would put a length on the wire that the
+ * peer waits for forever: NULL data with len > 0 is rejected, an empty
+ * control frame is still allowed. */
+TEST_F(WsBoost2Test, SendFrameRejectsNullPayloadWithLength) {
+    int fds[2];
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    uvhttp_ws_connection_t* conn =
+        uvhttp_ws_connection_create(fds[0], NULL, 1, NULL);
+    ASSERT_NE(conn, nullptr);
+    conn->state = UVHTTP_WS_STATE_OPEN;
+
+    EXPECT_EQ(uvhttp_ws_send_ping(&ctx_, conn, NULL, 5),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_ws_send_ping(&ctx_, conn, NULL, 0), UVHTTP_OK);
+
+    uvhttp_ws_connection_free(conn);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 TEST_F(WsBoost2Test, CloseCodeOnWireIsAlwaysValid) {
     int fds[2];
     ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);

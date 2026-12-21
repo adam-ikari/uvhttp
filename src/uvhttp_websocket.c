@@ -205,6 +205,12 @@ long uvhttp_ws_build_frame(uvhttp_context_t* context, uint8_t* buffer,
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* A declared payload with no bytes would put a length on the wire that
+     * the peer waits for forever. */
+    if (!payload && payload_len > 0) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
     /* RFC 6455 §5.5: control frames carry at most 125 bytes and are never
      * fragmented. Without this a 126+ byte Ping/Pong/Close would be encoded
      * with length byte 126/127, i.e. an extended-length header the peer
