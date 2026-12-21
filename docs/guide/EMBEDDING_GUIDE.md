@@ -70,7 +70,7 @@ project(myapp C)
 include(FetchContent)
 FetchContent_Declare(uvhttp
   GIT_REPOSITORY https://github.com/adam-ikari/uvhttp.git
-  GIT_TAG        v3.2.0
+  GIT_TAG        v4.0.0
 )
 FetchContent_MakeAvailable(uvhttp)
 
