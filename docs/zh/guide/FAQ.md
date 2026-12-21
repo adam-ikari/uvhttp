@@ -173,9 +173,14 @@ const char* content_length = uvhttp_request_get_header(request, "Content-Length"
 // 获取所有查询参数
 const char* query = uvhttp_request_get_query_string(request);
 
-// 获取特定查询参数
-const char* search = uvhttp_request_get_query_param(request, "q");
-const char* page = uvhttp_request_get_query_param(request, "page");
+// 获取特定查询参数。返回的是每次调用共享的静态缓冲：下一次
+// get_query_param() 会覆盖它，需要保留的值要立即拷贝。
+char search[128] = "";
+char page[16] = "";
+const char* v = uvhttp_request_get_query_param(request, "q");
+if (v) snprintf(search, sizeof(search), "%s", v);
+v = uvhttp_request_get_query_param(request, "page");
+if (v) snprintf(page, sizeof(page), "%s", v);
 ```
 
 ---
