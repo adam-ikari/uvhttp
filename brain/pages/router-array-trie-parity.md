@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [router, test, parity, trie]
 created: "2026-12-19T10:51:39"
-updated: "2026-12-20T15:30:09"
+updated: "2026-12-21T08:37:18"
 ---
 
 <!-- compiled_truth -->
@@ -77,4 +77,10 @@ remain functional」，已改为说明原子失败。`include/uvhttp_router.h`
   kind: reversal
   summary: "「差分测试无变异负控」作废：补 /a/ 与 /a//b 查询后，把 trie 的 path_has_empty_segment 改成 if(0)，FindHandlerAgrees 报 modes disagree（fa35f45）。参数提取仍只在 trie 模式有直接断言"
   source: fa35f45
+  affects: [router-array-trie-parity]
+
+- time: 2026-12-21T08:37:18
+  kind: reversal
+  summary: "遗留的「参数提取上限只在 trie 模式断言」已有边界测试：test_router_boost_coverage 覆盖恰好 MAX_PARAMS 可完整提取、MAX_PARAMS+1 被拒"
+  source: "2026-12-21 巡检"
   affects: [router-array-trie-parity]
