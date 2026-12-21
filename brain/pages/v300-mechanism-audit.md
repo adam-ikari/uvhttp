@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-21T10:42:17"
+updated: "2026-12-21T16:19:07"
 ---
 
 <!-- compiled_truth -->
@@ -386,4 +386,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "代理头条目必须是 IP 字面量：XFF 最右项或 X-Real-IP 非 IPv4/IPv6 时忽略代理头、退回对端地址（此前垃圾串会成为 client IP）。旧的超长截断用例改为「非地址被忽略 + 最长 IPv6 原样」。变异负控；默认 143/143、ASan/UBSan 154/154（9ddafe3）"
   source: 9ddafe3
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-21T16:19:07
+  kind: decision
+  summary: "actionlint 1.7.12 验证全部 10 个 workflow（HEAD 与 origin/main）: 自身检查全 PASS；唯一错误是未被引用的 reusable/test.yml 的 （GitHub 表达式没有算术运算符），已改为显式 job_timeout_minutes 输入。语法排除，startup_failure 指向账号级 billing/标记（3bd32db）"
+  source: 3bd32db
   affects: [v300-mechanism-audit]
