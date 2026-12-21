@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-21T05:20:03"
+updated: "2026-12-21T08:19:12"
 ---
 
 <!-- compiled_truth -->
@@ -368,4 +368,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "HEAD 回退到 GET 路由（RFC 9110 §9.1）：公共入口先精确匹配，HEAD 未命中再用 GET 重试；array/trie/router-cache 三处实现同一行为，显式 HEAD 路由优先。变异负控分别关掉两个实现的回退都红；默认 143/143、ASan/UBSan 154/154（ed78a7b）"
   source: ed78a7b
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-21T08:19:12
+  kind: decision
+  summary: "WS build_frame 拒绝 payload=NULL 且 len>0：帧头声明长度却不拷载荷，对端会一直等（send_frame 会发出截断帧）；空 control 帧仍合法。变异负控；默认 143/143、ASan/UBSan 154/154（867f029）"
+  source: 867f029
   affects: [v300-mechanism-audit]
