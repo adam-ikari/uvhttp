@@ -525,6 +525,26 @@ TEST_F(RequestFilter, ClientIpSkipsEmptyForwardedForEntries) {
     EXPECT_EQ(seen_ip, "10.0.0.2");
 }
 
+/* 不是 IP 的代理头条目不能成为 client IP：右侧（受信代理追加的）
+ * 条目非法时退回真实对端地址。 */
+TEST_F(RequestFilter, ClientIpIgnoresNonIpProxyEntries) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
+
+    auto got =
+        fetch(srv.url("/"), " -H 'X-Forwarded-For: 10.0.0.1, not-an-ip'");
+    EXPECT_EQ(code_of(got), "200");
+    std::string seen_ip;
+    srv.on_loop([&] { seen_ip = g_filter_client_ip; });
+    EXPECT_EQ(seen_ip, "127.0.0.1")
+        << "a non-address proxy entry must not become the client IP";
+}
+
 /* X-Forwarded-For 全为空时退到 X-Real-IP，而不是返回空串。 */
 TEST_F(RequestFilter, ClientIpFallsBackToRealIpWhenForwardedForEmpty) {
     LiveServer srv;

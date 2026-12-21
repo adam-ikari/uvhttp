@@ -1129,6 +1129,21 @@ const char* uvhttp_request_get_query_param(uvhttp_request_t* request,
     return NULL;
 }
 
+/* True when entry[0..len) is an IPv4 or IPv6 literal (no port, no brackets).
+ * A proxy header that is not an address must not become the client IP. */
+static int ip_literal_valid(const char* entry, size_t len) {
+    char buf[UVHTTP_IPV6_MAX_STRING_LENGTH];
+    if (!entry || len == 0 || len >= sizeof(buf)) {
+        return 0;
+    }
+    memcpy(buf, entry, len);
+    buf[len] = '\0';
+    struct in_addr v4;
+    struct in6_addr v6;
+    return inet_pton(AF_INET, buf, &v4) == 1 ||
+           inet_pton(AF_INET6, buf, &v6) == 1;
+}
+
 const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
     if (!request) {
         return NULL;
@@ -1195,7 +1210,7 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
                 }
                 p = comma + 1;
             }
-            if (last) {
+            if (last && ip_literal_valid(last, last_len)) {
                 if (last_len >= sizeof(client_ip)) {
                     last_len = sizeof(client_ip) - 1;
                 }
@@ -1219,7 +1234,7 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
                    (entry[ip_len - 1] == ' ' || entry[ip_len - 1] == '\t')) {
                 ip_len--;
             }
-            if (ip_len > 0) {
+            if (ip_len > 0 && ip_literal_valid(entry, ip_len)) {
                 static char real_ip_buf[UVHTTP_IPV6_MAX_STRING_LENGTH];
                 if (ip_len >= sizeof(real_ip_buf)) {
                     ip_len = sizeof(real_ip_buf) - 1;

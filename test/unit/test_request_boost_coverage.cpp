@@ -729,7 +729,7 @@ TEST_F(RequestBoostTest, GetClientIp_TrustedProxy_SingleAndOverlongValues) {
 /* A single X-Forwarded-For value longer than UVHTTP_IPV6_MAX_STRING_LENGTH
  * (46) but within the header value field: the clamp is what bounds the copy
  * into the static result buffer. Without it the buffer overflows (ASan). */
-TEST_F(RequestBoostTest, GetClientIp_TrustedProxy_OverlongValueIsClamped) {
+TEST_F(RequestBoostTest, GetClientIp_TrustedProxy_OverlongValueIsIgnored) {
     uv_loop_t* loop = uv_loop_new();
     ASSERT_NE(loop, nullptr);
     uvhttp_server_t* server = nullptr;
@@ -744,11 +744,21 @@ TEST_F(RequestBoostTest, GetClientIp_TrustedProxy_OverlongValueIsClamped) {
     req->parser = conn->request->parser;
     ASSERT_NE(req->parser, nullptr);
 
+    /* Not an address: ignored, so the peer address wins instead of a
+     * truncated 45-char string of garbage. */
     std::string huge(256, '1');
     add_test_header("X-Forwarded-For", huge.c_str());
     const char* ip = uvhttp_request_get_client_ip(req);
     ASSERT_NE(ip, nullptr);
-    EXPECT_EQ(strlen(ip), (size_t)UVHTTP_IPV6_MAX_STRING_LENGTH - 1);
+    EXPECT_STREQ(ip, "127.0.0.1");
+
+    /* A valid maximum-length IPv6 comes back intact, not truncated. */
+    const char* max_v6 = "0000:0000:0000:0000:0000:ffff:255.255.255.255";
+    ASSERT_EQ(strlen(max_v6), (size_t)UVHTTP_IPV6_MAX_STRING_LENGTH - 1);
+    strcpy(req->headers[0].value, max_v6);
+    ip = uvhttp_request_get_client_ip(req);
+    ASSERT_NE(ip, nullptr);
+    EXPECT_STREQ(ip, max_v6);
 
     req->parser = nullptr;
     uvhttp_connection_close(conn);
