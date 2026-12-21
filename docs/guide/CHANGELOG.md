@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **IPv6 listen**: `uvhttp_server_listen` accepts IPv6 literals (`"::1"`,
+  `"::"`) in addition to IPv4 addresses.
+
 ### Fixed
+- **Request validation**: an HTTP/1.1 request needs exactly one valid Host
+  (any version rejects an invalid one); CONNECT is refused with 501 instead
+  of being dispatched; asterisk-form is OPTIONS-only; percent-encoded NUL and
+  mixed literal/encoded `..` are rejected.
+- **WebSocket**: a Pong clears the heartbeat's pending Ping; control frames
+  are capped at 125 bytes; outgoing Close codes are validated; text messages
+  and close reasons must be valid UTF-8 (1007).
+- **TLS**: `enable_tls13` no longer drops TLS 1.2 clients and
+  `enable_crl_checking(0)` no longer disables certificate verification;
+  hostname verification follows RFC 6125 (SAN precedence, length-delimited,
+  one-label wildcards).
+- **Static files**: directory URLs redirect to the trailing slash;
+  percent-encoded file names resolve; the directory listing no longer
+  overflows on long escaped paths; If-Match / If-Unmodified-Since produce
+  412.
+- **Proxy headers**: X-Forwarded-For uses the rightmost entry when proxy
+  headers are trusted.
 - **Server free lifetime**: `uvhttp_server_free` no longer frees the server
   after a bounded drain. Its memory and owned resources are released by the
   last close callback, so no libuv callback can run after the memory is gone.

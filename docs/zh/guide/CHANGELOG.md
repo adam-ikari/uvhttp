@@ -12,7 +12,15 @@ description: UVHTTP 全部重要变更记录。格式基于 Keep a Changelog，�
 
 ## [Unreleased]
 
+### 新增
+- **IPv6 监听**：`uvhttp_server_listen` 除 IPv4 外也接受 IPv6 字面量（`"::1"`、`"::"`）。
+
 ### 修复
+- **请求校验**：HTTP/1.1 必须恰好一个合法 Host（任何版本都拒绝非法值）；CONNECT 直接回 501 而不再按普通请求派发；asterisk-form 只对 OPTIONS 合法；拒绝 `%00` 编码 NUL 与字面/编码混合的 `..`。
+- **WebSocket**：Pong 清除 heartbeat 的 pending Ping；control 帧上限 125 字节；发出的 Close 码必须合法；TEXT 消息与 Close reason 必须是合法 UTF-8（1007）。
+- **TLS**：`enable_tls13` 不再丢弃 TLS 1.2 客户端，`enable_crl_checking(0)` 不再关闭证书验证；主机名校验遵循 RFC 6125（SAN 优先、长度定界、单 label 通配）。
+- **静态文件**：目录 URL 重定向到带尾斜杠；百分号编码的文件名可解析；目录清单在长转义路径下不再溢出；If-Match / If-Unmodified-Since 返回 412。
+- **代理头**：信任代理时 X-Forwarded-For 取最右项。
 - **server 释放生命周期**：`uvhttp_server_free` 不再在有界 drain 后直接释放。内存与所拥有的资源由最后一个 close 回调释放，因此不会有 libuv 回调在内存释放后运行。通过 `uvhttp_connection_new` 直接创建的连接现在也登记到其 server，stop 与 free 能覆盖它们。
 
 ### 变更
