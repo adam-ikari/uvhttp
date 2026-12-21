@@ -12,7 +12,6 @@ C 写的 HTTP/1.1 服务器库，直接架在 libuv 上，中间没有隐藏的�
 |---|---|
 | HTTP/2 | 多路复用与 libuv「每连接透明复用」的事件模型不兼容 |
 | HTTP/3（QUIC） | 需要完全不同的传输层，超出轻量级 C 库的范围 |
-| IPv6 **监听** | 网关 / 网络栈职责。客户端侧 IPv6 地址提取**已支持** |
 | YAML/JSON 配置文件 | 嵌入本库的框架或应用自行拥有其配置格式 |
 | 每用户 / 每 IP 限流 | 网关 / 反向代理职责。全局令牌桶已于 v3.0.0 删除，改由分派前请求过滤器实现 |
 | 可观测性（指标、追踪、仪表盘） | Prometheus / OpenTelemetry 的领域 |
@@ -20,7 +19,7 @@ C 写的 HTTP/1.1 服务器库，直接架在 libuv 上，中间没有隐藏的�
 | 插件系统、微服务、云原生、serverless | 基础设施。能力需求由编译期裁剪（27 个 CMake 选项）覆盖 |
 | 热重载 | 进程 / 监管者职责 |
 
-## 当前状态（v3.2.0）
+## 当前状态（v4.0.0）
 
 ### 已交付
 
@@ -31,16 +30,16 @@ C 写的 HTTP/1.1 服务器库，直接架在 libuv 上，中间没有隐藏的�
 - **gzip** 压缩 + LRU 缓存
 - **请求过滤器** —— 分派前接缝，限流等准入策略由调用方实现
 - **中间件** —— 编译期实现，零运行时开销
-- **32 位嵌入式**支持
+- **32 位嵌入式**支持；IPv4 与 IPv6 监听
 - **27 个编译期选项**用于能力裁剪
 - **3.x API**：原子响应（`uvhttp_respond` 系列）、配置单通道、统计/排水/错误观测器、`Expect: 100-continue`、Cookie 助手、条件响应助手、流式请求体与 multipart 解析、SO_REUSEPORT 监听、Unix domain socket 监听、多证书 TLS SNI、静态字节范围、WebSocket 子协议协商
 
 ### 质量基础设施
 
-- 默认配置 140 个 CTest 目标（全特性 150、最小裁剪 103），全绿
+- 默认配置 143 个 CTest 目标（全特性 154、最小裁剪 103），全绿
 - ASan 在预发布门禁中运行；UBSan、压力测试与覆盖率夜间跑
 - 覆盖率地板门禁（79% 行 / 93% 函数 / 71% 分支；基线 80.4 / 94.8 / 72.5）
-- `make verify-release-gate` 本地镜像发布门禁的六个配置
+- `make verify-release-gate` 本地镜像发布门禁的 14 个配置
 - 5 个 libFuzzer harness（router / request / websocket / static-path / multipart）
 - 同 runner 配对性能门禁：head vs base，10% 阈值，fail-closed
 - cppcheck 静态分析，零告警

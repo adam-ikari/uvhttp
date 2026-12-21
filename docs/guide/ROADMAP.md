@@ -12,7 +12,6 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 |---|---|
 | HTTP/2 | Multiplexing is incompatible with libuv's transparent per-connection event model |
 | HTTP/3 (QUIC) | Requires a different transport layer; outside the scope of a lightweight C library |
-| IPv6 **listening** | Gateway / network-stack concern. Client-side IPv6 address extraction *is* supported |
 | YAML/JSON config files | The framework or application embedding this library owns its own configuration format |
 | Per-user / per-IP rate limiting | Gateway / reverse-proxy concern. The global token bucket was removed in v3.0.0; the pre-dispatch request filter is where you implement it |
 | Observability (metrics, tracing, dashboards) | Prometheus / OpenTelemetry territory |
@@ -20,7 +19,7 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 | Plugin system, microservices, cloud-native, serverless | Infrastructure. Compile-time feature selection (27 CMake options) covers capability needs |
 | Hot reload | Process/supervisor concern |
 
-## Current Status (v3.2.0)
+## Current Status (v4.0.0)
 
 ### Delivered
 
@@ -31,16 +30,16 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 - gzip compression with an LRU cache.
 - Rate limiting runs in the pre-dispatch request filter; the library ships no limiter.
 - Middleware is compile-time and adds no runtime overhead.
-- 32-bit embedded support.
+- 32-bit embedded support; IPv4 and IPv6 listening.
 - 27 compile-time options trim capabilities.
 - 3.x API: atomic responses (`uvhttp_respond` family), single config channel, stats/draining/error observer, `Expect: 100-continue`, cookie helpers, conditional-response helpers, streaming request bodies with a multipart parser, SO_REUSEPORT listening, Unix-domain socket listening, TLS SNI with multiple certificates, static byte ranges, WebSocket subprotocol negotiation.
 
 ### Quality Infrastructure
 
-- 140 CTest targets in the default configuration (150 with all features, 103 in the minimal cut), all green
+- 143 CTest targets in the default configuration (154 with all features, 103 in the minimal cut), all green
 - ASan runs in the pre-release gate; UBSan, stress, and coverage run nightly
 - Coverage floor enforced (79% lines / 93% functions / 71% branches; baseline 80.4 / 94.8 / 72.5)
-- `make verify-release-gate` mirrors the six release-gate configurations locally
+- `make verify-release-gate` mirrors the 14 release-gate configurations locally
 - 5 libFuzzer harnesses (router / request / websocket / static-path / multipart)
 - Same-runner paired performance gate: head vs base, 10% threshold, fail-closed
 - cppcheck static analysis, zero warnings
