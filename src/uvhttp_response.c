@@ -950,16 +950,22 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
         }
 
         if (cached) {
-            /* Cache hit: use the cached compressed result (send cleanup only
-             * frees compressed_body, so this is safe) */
-            body_to_send = cached;
-            body_length = cached_len;
+            /* Cache hit: use the cached compressed result only when the
+             * Content-Encoding header can be recorded. With a full header
+             * array it would send gzip bytes the peer cannot identify.
+             * (send cleanup only frees compressed_body, so cached is safe) */
             response->body_length = cached_len;
-            uvhttp_response_set_header(response, "Content-Encoding", "gzip");
-            uvhttp_response_sync_content_length(response, cached_len);
-            UVHTTP_LOG_DEBUG(
-                "Response compressed (cache hit): %zu -> %zu bytes\n",
-                original_body_length, cached_len);
+            if (uvhttp_response_set_header(response, "Content-Encoding",
+                                           "gzip") == UVHTTP_OK) {
+                body_to_send = cached;
+                body_length = cached_len;
+                uvhttp_response_sync_content_length(response, cached_len);
+                UVHTTP_LOG_DEBUG(
+                    "Response compressed (cache hit): %zu -> %zu bytes\n",
+                    original_body_length, cached_len);
+            } else {
+                response->body_length = original_body_length;
+            }
         } else {
             /* Try compressing the body */
             size_t compressed_len = 0;
@@ -970,7 +976,12 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
 
             /* If compression succeeded and helped (smaller output), use it */
             if (compress_result == UVHTTP_OK && compressed_body &&
-                compressed_len < response->body_length) {
+                compressed_len < response->body_length &&
+                /* The header must be recordable: without it the peer reads
+                 * gzip bytes as identity (corrupt response). A full header
+                 * array falls back to sending the original body. */
+                uvhttp_response_set_header(response, "Content-Encoding",
+                                           "gzip") == UVHTTP_OK) {
 
                 body_to_send = compressed_body;
                 body_length = compressed_len;
@@ -978,10 +989,6 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
                 /* Temporarily update response->body_length so
                  * build_response_headers uses the compressed size */
                 response->body_length = compressed_len;
-
-                /* Add the Content-Encoding header */
-                uvhttp_response_set_header(response, "Content-Encoding",
-                                           "gzip");
 
                 uvhttp_response_sync_content_length(response, compressed_len);
                 /* Cache the compressed result (copied internally, so it is

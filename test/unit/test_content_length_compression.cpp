@@ -178,3 +178,37 @@ TEST_F(ContentLengthCompression, DuplicateManualContentLengthIsEmittedOnce) {
     EXPECT_EQ(out.find("Content-Length: 999"), std::string::npos);
     uvhttp_response_cleanup(&res);
 }
+
+/* A full header array must not produce a compressed body without
+ * Content-Encoding: the response falls back to identity bytes. */
+TEST_F(ContentLengthCompression,
+       CompressionFallsBackToIdentityWhenHeadersFull) {
+    uvhttp_response_t res;
+    memset(&res, 0, sizeof(res));
+    uvhttp_response_init(&res, (void*)0x1234);
+    uvhttp_response_set_status(&res, 200);
+    res.compress = 1;
+    res.compress_threshold = 1;
+    const std::string body = CompressibleBody(4096);
+    ASSERT_EQ(uvhttp_response_set_body(&res, body.data(), body.size()),
+              UVHTTP_OK);
+    int filled = 0;
+    while (uvhttp_response_set_header(&res, "X-Fill", "v") == UVHTTP_OK) {
+        filled++;
+    }
+    ASSERT_GT(filled, 0) << "the header array never filled";
+
+    char* data = nullptr;
+    size_t len = 0;
+    ASSERT_EQ(uvhttp_response_build_data(&res, &data, &len), UVHTTP_OK);
+    ASSERT_NE(data, nullptr);
+    std::string out(data, len);
+    free(data);
+    uvhttp_response_cleanup(&res);
+
+    EXPECT_EQ(out.find("Content-Encoding: gzip"), std::string::npos);
+    size_t sep = out.find("\r\n\r\n");
+    ASSERT_NE(sep, std::string::npos);
+    EXPECT_EQ(out.substr(sep + 4), body)
+        << "unlabelled bytes must be the identity body";
+}
