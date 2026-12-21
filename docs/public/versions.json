@@ -1,10 +1,17 @@
 {
-  "current": "3.0.1",
+  "current": "4.0.0",
   "baseUrl": "/uvhttp",
   "versions": [
     {
-      "version": "3.0.1",
+      "version": "4.0.0",
       "status": "current",
+      "releaseDate": "2026-12-21",
+      "url": "/",
+      "githubUrl": "https://github.com/adam-ikari/uvhttp/releases/tag/v4.0.0"
+    },
+    {
+      "version": "3.0.1",
+      "status": "deprecated",
       "releaseDate": "2026-11-23",
       "url": "/",
       "githubUrl": "https://github.com/adam-ikari/uvhttp/releases/tag/v3.0.1"
