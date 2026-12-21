@@ -2228,6 +2228,20 @@ TEST_F(E2EAutomatedTest, StaticTraversalVariantsNeverEscapeRoot) {
  * openssl prints the negotiated certificate chain, so the subject is the
  * observable: second.example with the matching servername, localhost
  * otherwise. */
+/* openssl prints the subject as "CN = name" in some versions and "CN=name"
+ * in others (the chain line uses "s:...CN=name"): compare with spaces
+ * removed instead of pinning one version's formatting. */
+static bool cert_cn_is(const std::string& out, const std::string& cn) {
+    std::string compact;
+    compact.reserve(out.size());
+    for (char c : out) {
+        if (c != ' ') {
+            compact.push_back(c);
+        }
+    }
+    return compact.find("CN=" + cn) != std::string::npos;
+}
+
 TEST_F(E2EAutomatedTest, TlsSniSelectsCertificate) {
     server_->add_route_method("/sni", UVHTTP_GET, handler_hello);
     server_->set_router();
@@ -2239,29 +2253,23 @@ TEST_F(E2EAutomatedTest, TlsSniSelectsCertificate) {
         "printf 'GET / HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n' | "
         "timeout 2 openssl s_client -connect 127.0.0.1:" +
         std::to_string(port);
-    /* openssl 3 prints "subject=CN = <name>"; match the subject line so a
-     * stray mention of the hostname elsewhere in the output cannot pass. */
     std::string with_sni =
         run_capture(base + " -servername second.example 2>&1");
-    EXPECT_NE(with_sni.find("CN = second.example"), std::string::npos)
-        << with_sni;
+    EXPECT_TRUE(cert_cn_is(with_sni, "second.example")) << with_sni;
 
     /* Hostname matching is case-insensitive (strncasecmp). */
     std::string upper_sni =
         run_capture(base + " -servername SECOND.EXAMPLE 2>&1");
-    EXPECT_NE(upper_sni.find("CN = second.example"), std::string::npos)
-        << upper_sni;
+    EXPECT_TRUE(cert_cn_is(upper_sni, "second.example")) << upper_sni;
 
     /* Unknown name falls back to the default certificate instead of failing
      * the handshake or picking an arbitrary entry. */
     std::string unknown_sni =
         run_capture(base + " -servername no-such.example 2>&1");
-    EXPECT_NE(unknown_sni.find("CN = localhost"), std::string::npos)
-        << unknown_sni;
+    EXPECT_TRUE(cert_cn_is(unknown_sni, "localhost")) << unknown_sni;
 
     std::string without_sni = run_capture(base + " 2>&1");
-    EXPECT_NE(without_sni.find("CN = localhost"), std::string::npos)
-        << without_sni;
+    EXPECT_TRUE(cert_cn_is(without_sni, "localhost")) << without_sni;
 }
 #endif
 
