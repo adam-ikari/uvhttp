@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [release, semver, api]
 created: "2026-12-21T14:45:17"
-updated: "2026-12-21T14:45:17"
+updated: "2026-12-21T15:19:55"
 ---
 
 <!-- compiled_truth -->
@@ -49,4 +49,10 @@ MAJOR，因此下一版是 **4.0.0**，不是 3.3.0/3.2.1。
   kind: decision
   summary: "v4.0.0 定为 MAJOR：公开 API new_with_loop 已删"
   source: 9e6b91a
+  affects: [release-v400]
+
+- time: 2026-12-21T15:19:55
+  kind: evidence
+  summary: "4.0.0 的 CHANGELOG 补齐定版后合入的修复（INM 412、重复 CL、无标注压缩体、压缩 AE/Vary、代理头 IP、CRL 顺序、证书信息截断、ticket key、WS 空载荷、HEAD 回退、v4-mapped）；EN/ZH 同步，release_checklist --pre 8/8（b0afd51）"
+  source: b0afd51
   affects: [release-v400]
