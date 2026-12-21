@@ -261,10 +261,10 @@ The project uses the MIT License; see the [LICENSE](https://github.com/adam-ikar
 
 | Platform | Version | Status |
 |----------|---------|--------|
-| Linux x86_64 | 3.2.0 | ✅ Stable |
-| Linux i386 | 3.2.0 | ✅ Stable |
-| macOS x86_64 | 3.2.0 | ✅ Built on CI (non-blocking) |
-| macOS ARM64 | 3.2.0 | ✅ Built on CI (non-blocking) |
+| Linux x86_64 | 4.0.0 | ✅ Stable |
+| Linux i386 | 4.0.0 | ✅ Stable |
+| macOS x86_64 | 4.0.0 | ✅ Built on CI (non-blocking) |
+| macOS ARM64 | 4.0.0 | ✅ Built on CI (non-blocking) |
 | Windows x86_64 | — | 📋 Planned |
 
 ### Compiler Support

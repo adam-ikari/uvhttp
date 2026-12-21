@@ -542,4 +542,4 @@ make build
 
 - **Document Version**: 1.0.0
 - **Last Updated**: 2026-12-18
-- **UVHTTP Version**: 3.2.0
+- **UVHTTP Version**: 4.0.0
