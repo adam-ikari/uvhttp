@@ -121,7 +121,7 @@ Starts the server listening on the specified address and port.
 
 **Parameters**:
 - `server`: Server object
-- `host`: Listen address (e.g., "0.0.0.0")
+- `host`: Listen address, IPv4 or IPv6 literal (e.g., "0.0.0.0", "::1", "::")
 - `port`: Listen port
 
 **Return Value**:
@@ -159,7 +159,7 @@ internal to the server (its handle is not reachable afterwards).
 - `loop`: Initialized event loop
 - `routes`: Route table; may be NULL only when `route_count` is 0
 - `route_count`: Number of entries in `routes`
-- `host`: Listen address (e.g., "0.0.0.0")
+- `host`: Listen address, IPv4 or IPv6 literal (e.g., "0.0.0.0", "::1", "::")
 - `port`: Listen port
 - `server`: Out pointer; NULL on failure
 
