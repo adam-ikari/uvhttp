@@ -12,6 +12,10 @@ description: UVHTTP 全部重要变更记录。格式基于 Keep a Changelog，�
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-21
+
+MAJOR 版本：库不再拥有事件循环（删除 `uvhttp_server_new_with_loop`），并对 HTTP 请求目标、WebSocket 控制帧与 TLS 做了一轮协议加固。
+
 ### 新增
 - **IPv6 监听**：`uvhttp_server_listen` 除 IPv4 外也接受 IPv6 字面量（`"::1"`、`"::"`）。
 

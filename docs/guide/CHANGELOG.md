@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-21
+
+MAJOR release: the library no longer owns the event loop
+(`uvhttp_server_new_with_loop` is removed), plus a protocol-hardening pass
+over HTTP request targets, WebSocket control frames and TLS.
+
 ### Added
 - **IPv6 listen**: `uvhttp_server_listen` accepts IPv6 literals (`"::1"`,
   `"::"`) in addition to IPv4 addresses.

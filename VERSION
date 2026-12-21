@@ -2,12 +2,12 @@
 # This file defines the current version information for the project
 
 # Current version number (semantic version: MAJOR.MINOR.PATCH)
-VERSION=3.2.0
-VERSION_TYPE=minor
-RELEASE_DATE=2026-12-15
-PREVIOUS_VERSION=3.1.2
-NEXT_VERSION=3.2.1
-VERSION_NAME="HTTP primitives, deployment shapes and performance: Range/Unix socket/SNI/streaming body/multipart" # v3.2.0
+VERSION=4.0.0
+VERSION_TYPE=major
+RELEASE_DATE=2026-12-21
+PREVIOUS_VERSION=3.2.0
+NEXT_VERSION=4.0.1
+VERSION_NAME="Protocol hardening and caller-owned event loop" # v4.0.0
 IS_PRERELEASE=false
 PRERELEASE_IDENTIFIER=""
 

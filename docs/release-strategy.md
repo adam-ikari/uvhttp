@@ -79,6 +79,7 @@ Version history, the CHANGELOG and `versions.json` record the **tag date**. A Gi
 
 | Version | Date | Main changes |
 |------|------|---------|
+| v4.0.0 | 2026-12-21 | MAJOR: removed `uvhttp_server_new_with_loop` (the caller owns the event loop); IPv6 listening; protocol hardening across HTTP request targets, WebSocket control frames and TLS; static-file negotiation, preconditions and directory handling; rightmost X-Forwarded-For with IP-literal validation |
 | v3.2.0 | 2026-12-15 | Additive MINOR: Expect 100-continue, cookie helpers, conditional helpers, streaming request bodies, multipart parser, static byte ranges (206/416/If-Range), Unix-domain listening, TLS SNI, SO_REUSEPORT, WebSocket subprotocols; `uvhttp_request_t::client` is now `uv_stream_t*`; response header building without snprintf (-26% instructions); CI custom-alloc config and coverage floor |
 | v3.1.2 | 2026-11-27 | Patch: `Makefile.examples` auto-discovers all 52 examples, examples/README rewritten around real commands, umbrella header exposes the logging macros |
 | v3.1.1 | 2026-11-26 | Patch for a source-level break in the upgrade ownership callback signature (it now receives buffered bytes that followed the upgrade headers); follow-up to 3.1.0 |
