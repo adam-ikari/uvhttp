@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![uvhttp](https://img.shields.io/badge/uvhttp-3.2.0-blue.svg)
+![uvhttp](https://img.shields.io/badge/uvhttp-4.0.0-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)
 ![Platform](https://img.shields.io/badge/platform-linux%20%7C%2032--bit-orange.svg)
@@ -208,7 +208,7 @@ cmake -DCMAKE_C_FLAGS="-m32" ..
 int hello_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     (void)req;
     /* One atomic call: validates status/type/body, then sends. */
-    return uvhttp_respond(res, 200, "text/plain", "Hello from UVHTTP v3.2.0!", 24);
+    return uvhttp_respond(res, 200, "text/plain", "Hello from UVHTTP v4.0.0!", 24);
 }
 
 int main() {
@@ -497,6 +497,11 @@ UVHTTP is built upon excellent open-source projects:
 - [x] RFC correctness: HEAD bodyless, `Connection: close`, 413 oversized body, sendfile keep-alive ordering, WS coalesced frame
 - [x] mbedTLS 3.6.8; 32-bit blocking CI gate; production embedder example + Web dashboard
 
+### v4.0.0 (Released 2026-12-21)
+- [x] MAJOR: `uvhttp_server_new_with_loop` removed - the caller owns the event loop
+- [x] Protocol hardening: Host validation, CONNECT 501, asterisk-form, %00/mixed-encoding traversal, WS control frames/close codes/UTF-8
+- [x] TLS 1.3 toggle keeps 1.2, CRL enforcement, RFC 6125 hostname verification; static negotiation and preconditions; IPv6 listening
+
 ### v3.2.0 (Released 2026-12-15)
 - [x] HTTP primitives: 100-continue, cookies, conditional helpers, streaming bodies, multipart, static byte ranges
 - [x] Deployment: Unix-domain socket listening, TLS SNI, SO_REUSEPORT, WebSocket subprotocols
@@ -514,6 +519,7 @@ UVHTTP is built upon excellent open-source projects:
 
 | Version | Date | Highlights |
 |---------|------|------------|
+| **v4.0.0** | 2026-12-21 | MAJOR: caller-owned event loop / protocol hardening / IPv6 listening |
 | **v3.2.0** | 2026-12-15 | HTTP primitives (Range/100-continue/Cookie/multipart/streaming body) / Unix socket / SNI / response-header speedup -26% |
 | **v3.1.2** | 2026-11-27 | Example reachability (52 make targets) / logging API exposed via the umbrella header / stale API string cleanup |
 | **v3.1.1** | 2026-11-26 | TLS WANT_WRITE deadlock fix, custom-upgrade first-frame preservation, response body length gate |
