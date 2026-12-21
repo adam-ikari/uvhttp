@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-21T05:03:17.373Z._
+_Auto-generated. Last updated 2026-12-21T06:45:17.368Z._
 
 - [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
@@ -59,6 +59,7 @@ _Auto-generated. Last updated 2026-12-21T05:03:17.373Z._
 - [release-v290](pages/release-v290.md) — category: decision | tags: [release, v2.9.0, benchmark, quality] | # 发布 v2.9.0
 - [release-v291-prep](pages/release-v291-prep.md) — category: decision | tags: [release, v2.9.1, ci, quality, pre-release] | ## 预发布转正式的条件（来源：docs/release-strategy.md）
 - [release-v300](pages/release-v300.md) — category: decision | tags: [release, versioning, api, roadmap-v2.10] | # 发布 v3.0.0
+- [release-v400](pages/release-v400.md) — category: project | tags: [release, semver, api] | # 发布 v4.0.0：MAJOR
 - [request-filter-seam-replaces-rate-limiter](pages/request-filter-seam-replaces-rate-limiter.md) — category: decision | tags: [api, design, v2.10, rate-limit, roadmap-d3] | # 库不实现限流：只给分派前接缝，策略归调用方
 - [request-framing-smuggling-tests](pages/request-framing-smuggling-tests.md) — category: project | tags: [request, http, security, test] | # 歧义分帧的拒绝测试（请求走私向量）
 - [router-array-trie-parity](pages/router-array-trie-parity.md) — category: project | tags: [router, test, parity, trie] | # array/trie 两种 router 存储的差分测试与 12-child 上限
