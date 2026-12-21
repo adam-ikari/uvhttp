@@ -98,10 +98,11 @@ const char* uvhttp_request_get_query_string(uvhttp_request_t* request);
 const char* uvhttp_request_get_query_param(uvhttp_request_t* request,
                                            const char* name);
 const char* uvhttp_request_get_client_ip(uvhttp_request_t* request);
-/* get_path and get_client_ip return per-call static storage: the value stays
- * valid until the next call of the same function and must be copied to
- * outlive it. Neither is thread-safe. get_query_string/get_query_param point
- * into request->url and follow the request's lifetime. */
+/* get_path, get_query_param and get_client_ip return per-call static
+ * storage: the value stays valid until the next call of the same function
+ * and must be copied to outlive it. None is thread-safe.
+ * get_query_string points into request->url and follows the request's
+ * lifetime. */
 /* First header with that name (case-insensitive), or NULL. HTTP trailers
  * from a chunked request are parsed into the same list after the body, so
  * they are visible here too; a trailer repeating a header name is shadowed
