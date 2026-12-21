@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns NULL for a request without a body (the documented contract) and
   `uvhttp_request_get_body_length` is 0.
 
+### Removed (breaking)
+- **`uvhttp_server_new_with_loop`**: `uvhttp_server_new(loop, ...)` is the
+  only constructor; the library no longer creates, closes or frees an event
+  loop. A release that ships this must be a MAJOR (SemVer).
+
 ## [3.2.0] - 2026-12-15
 
 Additive MINOR release: new HTTP primitives, deployment shapes and a faster

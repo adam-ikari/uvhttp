@@ -26,6 +26,9 @@ description: UVHTTP 全部重要变更记录。格式基于 Keep a Changelog，�
 ### 变更
 - **请求体缓冲惰性分配**：body 缓冲在第一个 body 字节到达时才分配，而不是在请求初始化时，为每个在途的无 body 请求节省 `UVHTTP_INITIAL_BUFFER_SIZE`（默认 8 KiB）。无 body 请求的 `uvhttp_request_get_body` 返回 NULL（既有契约），`uvhttp_request_get_body_length` 为 0。
 
+### 移除（破坏性）
+- **`uvhttp_server_new_with_loop`**：`uvhttp_server_new(loop, ...)` 成为唯一构造入口，库不再创建、关闭或释放事件循环。包含此变更的版本必须是 MAJOR（语义化版本）。
+
 ## [3.2.0] - 2026-12-15
 
 增量 MINOR 版本：新的 HTTP 原语、部署形态与更快的响应路径。除 3.0 窗口外无破坏性变更。
