@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-21T09:44:01"
+updated: "2026-12-21T10:42:17"
 ---
 
 <!-- compiled_truth -->
@@ -380,4 +380,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "双栈监听（\"::\"）下的 IPv4 对端按 IPv4 报告：IN6_IS_ADDR_V4MAPPED 时用 inet_ntop 输出 127.0.0.1 而不是 ::ffff:127.0.0.1，避免同一客户端在按 IP 的策略里出现两个地址。变异负控；默认 143/143、ASan/UBSan 154/154（a54a551）"
   source: a54a551
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-21T10:42:17
+  kind: decision
+  summary: "代理头条目必须是 IP 字面量：XFF 最右项或 X-Real-IP 非 IPv4/IPv6 时忽略代理头、退回对端地址（此前垃圾串会成为 client IP）。旧的超长截断用例改为「非地址被忽略 + 最长 IPv6 原样」。变异负控；默认 143/143、ASan/UBSan 154/154（9ddafe3）"
+  source: 9ddafe3
   affects: [v300-mechanism-audit]
