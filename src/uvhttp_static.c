@@ -308,10 +308,21 @@ static int send_file_chunked(const char* file_path, size_t file_size,
     if (!file_path || !response)
         return UVHTTP_ERROR_INVALID_PARAM;
 
-    /* open file */
-    FILE* file = fopen(file_path, "rb");
-    if (!file) {
+    /* open file without following a final symlink: the path was canonicalized
+     * earlier, so a symlink here means it changed under us */
+    int fd = open(file_path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) {
         return UVHTTP_ERROR_NOT_FOUND;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return UVHTTP_ERROR_NOT_FOUND;
+    }
+    FILE* file = fdopen(fd, "rb");
+    if (!file) {
+        close(fd);
+        return UVHTTP_ERROR_IO_ERROR;
     }
 
     /* allocate chunk buffer */
@@ -441,8 +452,15 @@ typedef struct {
  */
 static dir_entry_t* collect_dir_entries(const char* dir_path,
                                         size_t* actual_count) {
-    DIR* dir = opendir(dir_path);
+    /* O_NOFOLLOW/O_DIRECTORY: the path was canonicalized earlier, so a final
+     * symlink here means it changed under us. fdopendir takes the fd. */
+    int fd = open(dir_path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) {
+        return NULL;
+    }
+    DIR* dir = fdopendir(fd);
     if (!dir) {
+        close(fd);
         return NULL;
     }
 
