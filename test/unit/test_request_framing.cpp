@@ -298,3 +298,20 @@ TEST_F(RequestFramingTest, Http10InvalidHostValueIsRejected) {
     raw = Exchange(loop_, port_, "GET /echo HTTP/1.0\r\n\r\n");
     EXPECT_NE(raw.find("HTTP/1.1 200"), std::string::npos) << raw;
 }
+
+/* A dual-stack listener ("::") accepts IPv4 peers as v4-mapped addresses;
+ * get_client_ip must report them as plain IPv4 (127.0.0.1), not
+ * ::ffff:127.0.0.1, so per-IP policy sees one address per client. */
+class RequestFramingDualStackTest : public RequestFramingTest {
+   protected:
+    RequestFramingDualStackTest() {
+        listen_host_ = "::";
+    }
+};
+
+TEST_F(RequestFramingDualStackTest, MappedIpv4PeerIsReportedAsIpv4) {
+    std::string raw =
+        Exchange(loop_, port_, "GET /ip HTTP/1.1\r\nHost: x\r\n\r\n", AF_INET);
+    ASSERT_FALSE(raw.empty()) << "dual-stack listener did not accept IPv4";
+    EXPECT_NE(raw.find("\r\n\r\n127.0.0.1"), std::string::npos) << raw;
+}

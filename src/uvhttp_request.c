@@ -1245,6 +1245,15 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
                 return ip_string;
             } else if (addr.ss_family == AF_INET6) {
                 struct sockaddr_in6* addr_in6 = (struct sockaddr_in6*)&addr;
+                if (IN6_IS_ADDR_V4MAPPED(&addr_in6->sin6_addr)) {
+                    /* Dual-stack listener ("::"): report the IPv4 peer as
+                     * IPv4 so per-IP policy sees one address per client. */
+                    struct in_addr v4;
+                    memcpy(&v4, addr_in6->sin6_addr.s6_addr + 12, sizeof(v4));
+                    if (inet_ntop(AF_INET, &v4, ip_string, sizeof(ip_string))) {
+                        return ip_string;
+                    }
+                }
                 uv_ip6_name(addr_in6, ip_string, sizeof(ip_string));
                 return ip_string;
             }
