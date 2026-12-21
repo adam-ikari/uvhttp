@@ -169,9 +169,15 @@ const char* content_length = uvhttp_request_get_header(request, "Content-Length"
 // Get all query parameters
 const char* query = uvhttp_request_get_query_string(request);
 
-// Get specific query parameter
-const char* search = uvhttp_request_get_query_param(request, "q");
-const char* page = uvhttp_request_get_query_param(request, "page");
+// Get specific query parameters. The returned pointer is per-call static
+// storage: the next get_query_param() call overwrites it, so copy each value
+// you need to keep.
+char search[128] = "";
+char page[16] = "";
+const char* v = uvhttp_request_get_query_param(request, "q");
+if (v) snprintf(search, sizeof(search), "%s", v);
+v = uvhttp_request_get_query_param(request, "page");
+if (v) snprintf(page, sizeof(page), "%s", v);
 ```
 
 ---
