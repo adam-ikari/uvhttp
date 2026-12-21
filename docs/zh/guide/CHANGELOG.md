@@ -22,9 +22,13 @@ MAJOR 版本：库不再拥有事件循环（删除 `uvhttp_server_new_with_loop
 ### 修复
 - **请求校验**：HTTP/1.1 必须恰好一个合法 Host（任何版本都拒绝非法值）；CONNECT 直接回 501 而不再按普通请求派发；asterisk-form 只对 OPTIONS 合法；拒绝 `%00` 编码 NUL 与字面/编码混合的 `..`。
 - **WebSocket**：Pong 清除 heartbeat 的 pending Ping；control 帧上限 125 字节；发出的 Close 码必须合法；TEXT 消息与 Close reason 必须是合法 UTF-8（1007）。
-- **TLS**：`enable_tls13` 不再丢弃 TLS 1.2 客户端，`enable_crl_checking(0)` 不再关闭证书验证；主机名校验遵循 RFC 6125（SAN 优先、长度定界、单 label 通配）。
-- **静态文件**：目录 URL 重定向到带尾斜杠；百分号编码的文件名可解析；目录清单在长转义路径下不再溢出；If-Match / If-Unmodified-Since 返回 412。
-- **代理头**：信任代理时 X-Forwarded-For 取最右项。
+- **TLS**：`enable_tls13` 不再丢弃 TLS 1.2 客户端，`enable_crl_checking(0)` 不再关闭证书验证；已载入的 CRL 不会被 `enable_crl_checking` 清掉（两种调用顺序都正确）；主机名校验遵循 RFC 6125（SAN 优先、长度定界、单 label 通配）；证书信息 API 缓冲区不足时返回失败而不是截断成功；ticket key API 返回 NOT_SUPPORTED 而不是假装成功。
+- **静态文件**：目录 URL 重定向到带尾斜杠；百分号编码的文件名可解析；目录清单在长转义路径下不再溢出；If-Match / If-Unmodified-Since 返回 412，If-None-Match 命中时非 GET/HEAD 也返回 412。
+- **响应**：客户端明确拒绝 gzip 时不压缩，且响应带 `Vary: Accept-Encoding`；重复的 `Content-Length` 只保留一个；压缩体绝不会缺少 `Content-Encoding`。
+- **代理头**：信任代理时 X-Forwarded-For 取最右项，且不是 IP 字面量的条目不采用（退回对端地址）。
+- **WebSocket**：声明了长度却没有数据的帧被拒绝。
+- **路由**：没有 HEAD 路由时 HEAD 回退到 GET 路由。
+- **IPv4 对端**：双栈监听把 v4-mapped 对端报告为普通 IPv4。
 - **server 释放生命周期**：`uvhttp_server_free` 不再在有界 drain 后直接释放。内存与所拥有的资源由最后一个 close 回调释放，因此不会有 libuv 回调在内存释放后运行。通过 `uvhttp_connection_new` 直接创建的连接现在也登记到其 server，stop 与 free 能覆盖它们。
 
 ### 变更

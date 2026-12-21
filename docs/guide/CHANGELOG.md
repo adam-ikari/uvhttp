@@ -26,15 +26,25 @@ over HTTP request targets, WebSocket control frames and TLS.
   are capped at 125 bytes; outgoing Close codes are validated; text messages
   and close reasons must be valid UTF-8 (1007).
 - **TLS**: `enable_tls13` no longer drops TLS 1.2 clients and
-  `enable_crl_checking(0)` no longer disables certificate verification;
-  hostname verification follows RFC 6125 (SAN precedence, length-delimited,
-  one-label wildcards).
+  `enable_crl_checking(0)` no longer disables certificate verification; a
+  loaded CRL survives `enable_crl_checking` in either call order; hostname
+  verification follows RFC 6125 (SAN precedence, length-delimited, one-label
+  wildcards); certificate-info APIs report failure instead of a truncated
+  success; ticket-key APIs report NOT_SUPPORTED instead of pretending.
 - **Static files**: directory URLs redirect to the trailing slash;
   percent-encoded file names resolve; the directory listing no longer
   overflows on long escaped paths; If-Match / If-Unmodified-Since produce
-  412.
+  412, and a matching If-None-Match is 412 for methods other than GET/HEAD.
+- **Responses**: compression is skipped when the peer explicitly refuses
+  gzip, and the response carries `Vary: Accept-Encoding`; duplicate
+  `Content-Length` headers collapse to one; a compressed body is never sent
+  without its `Content-Encoding`.
 - **Proxy headers**: X-Forwarded-For uses the rightmost entry when proxy
-  headers are trusted.
+  headers are trusted, and entries that are not IP literals are ignored
+  (the peer address is used).
+- **WebSocket**: a declared payload with no bytes is rejected.
+- **Router**: HEAD falls back to the GET route when no HEAD route exists.
+- **IPv4 peers**: dual-stack listeners report v4-mapped peers as plain IPv4.
 - **Server free lifetime**: `uvhttp_server_free` no longer frees the server
   after a bounded drain. Its memory and owned resources are released by the
   last close callback, so no libuv callback can run after the memory is gone.
