@@ -88,7 +88,7 @@ uvhttp_lru_cache_stop_task_queue(cache);
 
 **迁移后:**
 - 容量达到 90% 时开始淘汰
-- 批量大小：2 个条目（可通过 `uvhttp_lru_cache_set_batch_eviction_size()` 配置）
+- 批量大小：默认 10 个条目（可通过 `uvhttp_lru_cache_set_batch_eviction_size()` 配置）
 
 ### 同步淘汰
 
@@ -129,7 +129,7 @@ uvhttp_lru_cache_create(1024 * 1024, 1000, 3600, &cache);
 你可以配置每批次淘汰的条目数量：
 
 ```c
-// 设置批量淘汰大小（默认：2）
+// 设置批量淘汰大小（默认：10）
 uvhttp_lru_cache_set_batch_eviction_size(cache, 5);
 ```
 

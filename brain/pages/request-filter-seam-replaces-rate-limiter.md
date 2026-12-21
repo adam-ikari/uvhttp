@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, design, v2.10, rate-limit, roadmap-d3]
 created: "2026-10-18T06:30:34"
-updated: "2026-10-18T06:33:13"
+updated: "2026-12-21T04:12:29"
 ---
 
 <!-- compiled_truth -->
@@ -91,4 +91,22 @@ API key、要不要信 X-Forwarded-For）本质是应用层决定。本库定位
   kind: decision
   summary: "写入接缝契约与「库不实现限流」的裁决依据"
   source: "2026-10-18 路线 d3 落地"
+  affects: [request-filter-seam-replaces-rate-limiter]
+
+- time: 2026-12-16T07:48:04
+  kind: evidence
+  summary: "2026-12-16: 新增用例：兜底 403 后同连接第二个请求仍被处理（filter 调用两次）。149/149"
+  source: "2026-12-16 Quadra 任务 / filter keep-alive"
+  affects: [request-filter-seam-replaces-rate-limiter]
+
+- time: 2026-12-20T12:59:33
+  kind: reversal
+  summary: "「库无法监听 IPv6」的上限解除：uvhttp_server_listen 现按 host 是否含 ':' 选 uv_ip6_addr/uv_ip4_addr（此前只 uv_ip4_addr）；get_client_ip 本就处理 AF_INET6。::1 真实监听+请求用例，变异负控；默认 143/143、ASan/UBSan 154/154（bd90980）"
+  source: bd90980
+  affects: [request-filter-seam-replaces-rate-limiter]
+
+- time: 2026-12-21T04:12:29
+  kind: reversal
+  summary: "遗留里的「429 reason phrase 打印 Unknown」已不成立：uvhttp_response.c 的状态短语表已含 429 Too Many Requests（生产级推进的状态短语补全）"
+  source: "2026-12-21 巡检"
   affects: [request-filter-seam-replaces-rate-limiter]

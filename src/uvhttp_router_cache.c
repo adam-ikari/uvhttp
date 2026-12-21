@@ -227,6 +227,39 @@ static uint32_t find_slot(hash_table_t* table, const char* path,
     }
 }
 
+/* Same matching set: every segment is identical, or both are parameters at
+ * the same position (parameter names may differ). "/u/:id" and "/u/:name"
+ * match exactly the same requests. */
+static int same_route_shape(const char* a, const char* b) {
+    while (1) {
+        const char* a_end = strchr(a, '/');
+        if (!a_end) {
+            a_end = a + strlen(a);
+        }
+        const char* b_end = strchr(b, '/');
+        if (!b_end) {
+            b_end = b + strlen(b);
+        }
+
+        size_t a_len = (size_t)(a_end - a);
+        size_t b_len = (size_t)(b_end - b);
+        int a_param = (a_len > 0 && a[0] == ':');
+        int b_param = (b_len > 0 && b[0] == ':');
+        if (a_param != b_param) {
+            return 0;
+        }
+        if (!a_param && (a_len != b_len || strncmp(a, b, a_len) != 0)) {
+            return 0;
+        }
+
+        if (*a_end == '\0' || *b_end == '\0') {
+            return *a_end == '\0' && *b_end == '\0';
+        }
+        a = a_end + 1;
+        b = b_end + 1;
+    }
+}
+
 /* Add to hash table */
 static uvhttp_error_t add_to_hash_table(cache_optimized_router_t* cr,
                                         const char* path,
@@ -253,6 +286,18 @@ static uvhttp_error_t add_to_hash_table(cache_optimized_router_t* cr,
             if (err != UVHTTP_OK) {
                 return err;
             }
+        }
+    }
+
+    /* Reject a second route with the same shape and method: the winner would
+     * otherwise depend on hash-table order ("/u/:id" vs "/u/:name"). */
+    for (uint32_t i = 0; i < table->size; i++) {
+        hash_entry_t* existing = &table->entries[i];
+        if (existing->path[0] == '\0' || existing->method != method) {
+            continue;
+        }
+        if (same_route_shape(existing->path, path)) {
+            return UVHTTP_ERROR_ALREADY_EXISTS;
         }
     }
 
@@ -286,6 +331,14 @@ static uvhttp_error_t add_to_hash_table(cache_optimized_router_t* cr,
 }
 
 /* Find in hash table */
+/* A ':' starts a parameter only at the beginning of a path segment; a colon
+ * inside a segment ("/api/v1:batch") is literal text. The trie implementation
+ * splits on '/' and only treats a segment-leading ':' as a parameter, so the
+ * template matcher must agree or it produces false-positive matches. */
+static int is_param_marker(const char* template_path, const char* p) {
+    return *p == ':' && (p == template_path || p[-1] == '/');
+}
+
 /* Find handler and optionally return matched route path.
  * route_path_out (may be NULL): if non-NULL and a param route matched,
  *   set to the entry's path (e.g. "/items/:item_id").
@@ -330,11 +383,18 @@ static uvhttp_request_handler_t find_in_hash_table_ex(
         const char* pp = path;
         int matched = 1;
         while (*rp && *pp) {
-            if (*rp == ':') {
+            if (is_param_marker(entry->path, rp)) {
                 while (*rp && *rp != '/')
                     rp++;
+                const char* value_start = pp;
                 while (*pp && *pp != '/')
                     pp++;
+                /* the value cannot be reported in full: this entry does not
+                 * match (mirrors the trie implementation) */
+                if ((size_t)(pp - value_start) >= MAX_PARAM_VALUE_LEN) {
+                    matched = 0;
+                    break;
+                }
             } else if (*rp == *pp) {
                 rp++;
                 pp++;
@@ -428,6 +488,74 @@ static uvhttp_request_handler_t static_prefix_handler(
     return NULL;
 }
 
+/* Wildcard (trailing '*') routes: mirrors uvhttp_router.c. They live in their
+ * own list, have the lowest route priority, and are never inserted into the
+ * hash table as literal paths. */
+static uvhttp_error_t add_wildcard_route(uvhttp_router_t* router,
+                                         const char* path,
+                                         uvhttp_method_t method,
+                                         uvhttp_request_handler_t handler) {
+    for (size_t i = 0; i < router->wildcard_route_count; i++) {
+        if (router->wildcard_routes[i].method == method &&
+            strcmp(router->wildcard_routes[i].path, path) == 0) {
+            return UVHTTP_ERROR_ALREADY_EXISTS;
+        }
+    }
+
+    if (router->wildcard_route_count >= router->wildcard_capacity) {
+        size_t new_capacity =
+            router->wildcard_capacity ? router->wildcard_capacity * 2 : 4;
+        array_route_t* new_routes = uvhttp_realloc(
+            router->wildcard_routes, new_capacity * sizeof(array_route_t));
+        if (!new_routes) {
+            return UVHTTP_ERROR_OUT_OF_MEMORY;
+        }
+        router->wildcard_routes = new_routes;
+        router->wildcard_capacity = new_capacity;
+    }
+
+    array_route_t* route =
+        &router->wildcard_routes[router->wildcard_route_count];
+    strncpy(route->path, path, sizeof(route->path) - 1);
+    route->path[sizeof(route->path) - 1] = '\0';
+    route->method = method;
+    route->handler = handler;
+    router->wildcard_route_count++;
+    router->route_count++;
+
+    return UVHTTP_OK;
+}
+
+/* Longest matching prefix wins; on equal prefixes a method-specific route
+ * beats UVHTTP_ANY. */
+static uvhttp_request_handler_t find_wildcard_route(
+    const uvhttp_router_t* router, const char* path, uvhttp_method_t method) {
+    uvhttp_request_handler_t best = NULL;
+    size_t best_prefix = 0;
+    int best_specific = 0;
+    size_t path_len = strlen(path);
+
+    for (size_t i = 0; i < router->wildcard_route_count; i++) {
+        const array_route_t* route = &router->wildcard_routes[i];
+        if (route->method != method && route->method != UVHTTP_ANY) {
+            continue;
+        }
+        size_t prefix_len = strlen(route->path) - 1;
+        if (prefix_len > path_len ||
+            strncmp(path, route->path, prefix_len) != 0) {
+            continue;
+        }
+        int specific = route->method != UVHTTP_ANY;
+        if (!best || prefix_len > best_prefix ||
+            (prefix_len == best_prefix && specific && !best_specific)) {
+            best = route->handler;
+            best_prefix = prefix_len;
+            best_specific = specific;
+        }
+    }
+    return best;
+}
+
 uvhttp_error_t uvhttp_router_new(uvhttp_router_t** router) {
     if (!router) {
         return UVHTTP_ERROR_INVALID_PARAM;
@@ -473,6 +601,11 @@ void uvhttp_router_free(uvhttp_router_t* router) {
     if (router->static_prefix) {
         uvhttp_free(router->static_prefix);
         router->static_prefix = NULL;
+    }
+
+    if (router->wildcard_routes) {
+        uvhttp_free(router->wildcard_routes);
+        router->wildcard_routes = NULL;
     }
 
     uvhttp_free(cr);
@@ -575,6 +708,44 @@ uvhttp_error_t uvhttp_router_add_route_method(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Trailing '*' is the prefix wildcard; mirrors uvhttp_router.c. */
+    const char* star = strchr(path, '*');
+    if (star) {
+        if (star[1] != '\0' || strchr(path, ':') != NULL) {
+            return UVHTTP_ERROR_INVALID_PARAM;
+        }
+        return add_wildcard_route(router, path, method, handler);
+    }
+
+    /* a route with more param segments than MAX_PARAMS could never report
+     * them all in uvhttp_route_match_t::params - reject it up front. Same for
+     * a param name or a static segment longer than the trie node stores. */
+    size_t param_segments = 0;
+    const char* segment = path;
+    while (*segment) {
+        while (*segment == '/') {
+            segment++;
+        }
+        if (!*segment) {
+            break;
+        }
+        const char* segment_end = segment;
+        while (*segment_end && *segment_end != '/') {
+            segment_end++;
+        }
+        size_t segment_len = (size_t)(segment_end - segment);
+        if (*segment == ':') {
+            param_segments++;
+            if (segment_len - 1 > MAX_ROUTE_PARAM_NAME_LEN) {
+                return UVHTTP_ERROR_INVALID_PARAM;
+            }
+        }
+        segment = segment_end;
+    }
+    if (param_segments > MAX_PARAMS) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
     cache_optimized_router_t* cr = (cache_optimized_router_t*)router;
 
     /* Add to hash table */
@@ -607,7 +778,7 @@ uvhttp_error_t uvhttp_router_add_route_method(
     return UVHTTP_OK;
 }
 
-uvhttp_request_handler_t uvhttp_router_find_handler(
+static uvhttp_request_handler_t find_handler_for_method(
     const uvhttp_router_t* router, const char* path, const char* method) {
     if (!router || !path || !method) {
         return NULL;
@@ -628,6 +799,13 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
         return handler;
     }
 
+    /* wildcard routes are the lowest-priority route match */
+    uvhttp_request_handler_t wildcard =
+        find_wildcard_route(router, path, method_enum);
+    if (wildcard) {
+        return wildcard;
+    }
+
     /* fallback router (mirrors uvhttp_router.c) */
     if (router->fallback_context) {
         return static_file_handler_wrapper;
@@ -636,12 +814,16 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
     return NULL;
 }
 
-uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
-                                   const char* path, const char* method,
-                                   uvhttp_route_match_t* match) {
+static uvhttp_error_t match_for_method(const uvhttp_router_t* router,
+                                       const char* path, const char* method,
+                                       uvhttp_route_match_t* match) {
     if (!router || !path || !method || !match) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
+
+    /* output struct is write-only: clear it so a failed match cannot leak a
+     * previous call's handler/params (mirrors the trie implementation) */
+    memset(match, 0, sizeof(*match));
 
     cache_optimized_router_t* cr = (cache_optimized_router_t*)router;
     uvhttp_method_t method_enum = fast_method_parse(method);
@@ -665,6 +847,18 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
         find_in_hash_table_ex(cr, path, method_enum, &route_path);
 
     if (!handler) {
+        uvhttp_request_handler_t wildcard =
+            find_wildcard_route(router, path, method_enum);
+        if (wildcard) {
+            match->handler = wildcard;
+            match->param_count = 0;
+            return UVHTTP_OK;
+        }
+        if (router->fallback_context) {
+            match->handler = static_file_handler_wrapper;
+            match->param_count = 0;
+            return UVHTTP_OK;
+        }
         return UVHTTP_ERROR_NOT_FOUND;
     }
 
@@ -678,7 +872,7 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
         const char* rp = route_path;
         const char* pp = path;
         while (*rp && *pp && match->param_count < MAX_PARAMS) {
-            if (*rp == ':') {
+            if (is_param_marker(route_path, rp)) {
                 /* Extract param name from route template */
                 const char* name_start = rp + 1;
                 const char* name_end = name_start;
@@ -715,6 +909,36 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
     }
 
     return UVHTTP_OK;
+}
+
+uvhttp_request_handler_t uvhttp_router_find_handler(
+    const uvhttp_router_t* router, const char* path, const char* method) {
+    if (!router || !path || !method) {
+        return NULL;
+    }
+    uvhttp_request_handler_t handler =
+        find_handler_for_method(router, path, method);
+    /* RFC 9110 §9.1: a server that supports GET must support HEAD. An exact
+     * HEAD route wins; otherwise HEAD is served by the GET route and the
+     * response layer suppresses the body (head_request). */
+    if (!handler && strcasecmp(method, "HEAD") == 0) {
+        handler = find_handler_for_method(router, path, "GET");
+    }
+    return handler;
+}
+
+uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
+                                   const char* path, const char* method,
+                                   uvhttp_route_match_t* match) {
+    if (!router || !path || !method || !match) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+    uvhttp_error_t rc = match_for_method(router, path, method, match);
+    /* Same GET fallback as find_handler (RFC 9110 §9.1). */
+    if (rc == UVHTTP_ERROR_NOT_FOUND && strcasecmp(method, "HEAD") == 0) {
+        rc = match_for_method(router, path, "GET", match);
+    }
+    return rc;
 }
 
 uvhttp_error_t uvhttp_parse_path_params(const char* path,

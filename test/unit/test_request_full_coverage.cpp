@@ -659,3 +659,15 @@ TEST(UvhttpRequestTest, GetClientIpForwardedPriority) {
     const char* ip = uvhttp_request_get_client_ip(&request);
     EXPECT_STREQ(ip, "127.0.0.1");
 }
+/* init 失败也必须留下可安全 cleanup 的对象：先填脏值，失败后 cleanup
+ * 不能去 free 栈上的垃圾指针（LTO 下曾 double free）。 */
+TEST(UvhttpRequestTest, InitNullClientLeavesCleanableObject) {
+    uvhttp_request_t request;
+    memset(&request, 0xA5, sizeof(request));
+    EXPECT_EQ(uvhttp_request_init(&request, (uv_stream_t*)NULL), -1);
+    ASSERT_EQ(request.parser, nullptr);
+    ASSERT_EQ(request.parser_settings, nullptr);
+    ASSERT_EQ(request.body, nullptr);
+    ASSERT_EQ(request.headers_extra, nullptr);
+    uvhttp_request_cleanup(&request);
+}

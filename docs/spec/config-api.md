@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Config module holds server configuration options. As of 3.1.x configuration
+The Config module holds server configuration options. As of 3.x configuration
 lives on the server's context, installed with `uvhttp_server_take_config()` and
 read with `uvhttp_server_get_config()`. There is no second config channel on
 `uvhttp_server_t`.
@@ -86,6 +86,7 @@ entry nobody reads documents an intention; it does not control anything.
 | `tcp_keepalive_timeout` | int | 60 | 1-7200 | `server.c` TCP keepalive |
 | `sendfile_timeout_ms` | int | 30000 | 1000-300000 | `static.c` sendfile wait |
 | `sendfile_max_retry` | int | 2 | `>= 0` | `static.c` sendfile retry |
+| `write_queue_high_water` | size_t | 4 MB | not range-checked (0 disables) | `connection.c` read backpressure |
 
 ## Behavior Rules
 

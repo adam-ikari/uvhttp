@@ -96,12 +96,11 @@ TEST_F(ResponseBoostExtraTest, BuildData_StatusCode101_SwitchingProtocols) {
         << output.substr(0, 80);
 }
 
-TEST_F(ResponseBoostExtraTest, BuildData_StatusCode202_ReturnsUnknown) {
-    // 202 (Accepted) is in valid range but not in the switch
+TEST_F(ResponseBoostExtraTest, BuildData_StatusCode202_ReturnsAccepted) {
     resp->status_code = 202;
     std::string output = build_and_get();
-    EXPECT_NE(output.find("HTTP/1.1 202 Unknown\r\n"), std::string::npos)
-        << "Expected 'Unknown' status text for code 202, got: "
+    EXPECT_NE(output.find("HTTP/1.1 202 Accepted\r\n"), std::string::npos)
+        << "Expected 'Accepted' status text for code 202, got: "
         << output.substr(0, 80);
 }
 
@@ -292,21 +291,20 @@ TEST_F(ResponseBoostExtraTest, BuildData_FillInlineThenDynamicExpansion) {
 // ========== build_data with custom Content-Type, Content-Length, Connection
 // ==========
 
-TEST_F(ResponseBoostExtraTest, BuildData_CustomContentLength_NotOverwritten) {
-    // When Content-Length is already set as a header, it should not be
-    // auto-generated
+TEST_F(ResponseBoostExtraTest, BuildData_MismatchedContentLengthIsCorrected) {
+    /* The framework owns framing: a caller-set Content-Length that disagrees
+     * with the queued body would desynchronise the next keep-alive response,
+     * so it is rewritten to the real length instead of being preserved. */
     uvhttp_response_set_header(resp, "Content-Length", "42");
     set_body("This body is definitely not 42 bytes long at all!");
 
     std::string output = build_and_get();
-    // Should have our custom Content-Length, not the auto-generated one
-    EXPECT_NE(output.find("Content-Length: 42\r\n"), std::string::npos);
-    // Should NOT have Content-Length matching the actual body length
-    char auto_len[64];
-    snprintf(auto_len, sizeof(auto_len), "Content-Length: %zu",
+    char real_len[64];
+    snprintf(real_len, sizeof(real_len), "Content-Length: %zu",
              resp->body_length);
-    EXPECT_EQ(output.find(auto_len), std::string::npos)
-        << "Auto-generated Content-Length should not appear when custom is set";
+    EXPECT_NE(output.find(real_len), std::string::npos) << output;
+    EXPECT_EQ(output.find("Content-Length: 42\r\n"), std::string::npos)
+        << output;
 }
 
 TEST_F(ResponseBoostExtraTest, BuildData_CustomConnection_NotOverwritten) {
@@ -743,14 +741,19 @@ TEST_F(ResponseBoostExtraTest, BuildData_UpperCaseContentType_Detected) {
 }
 
 TEST_F(ResponseBoostExtraTest, BuildData_MixedCaseContentLength_Detected) {
+    /* The existing header is found case-insensitively and its value is
+     * corrected in place; its original spelling is kept. */
     uvhttp_response_set_header(resp, "content-length", "100");
     set_body("Hello");
 
     std::string output = build_and_get();
-    // Custom content-length should be used, not auto-generated
-    EXPECT_NE(output.find("content-length: 100\r\n"), std::string::npos);
-    // Should not have auto-generated Content-Length: 5
-    EXPECT_EQ(output.find("Content-Length: 5\r\n"), std::string::npos);
+    EXPECT_NE(output.find("content-length: 5\r\n"), std::string::npos)
+        << output;
+    EXPECT_EQ(output.find("content-length: 100\r\n"), std::string::npos)
+        << output;
+    /* No second, auto-generated header. */
+    EXPECT_EQ(output.find("Content-Length: 5\r\n"), std::string::npos)
+        << output;
 }
 
 TEST_F(ResponseBoostExtraTest, BuildData_MixedCaseConnection_Detected) {

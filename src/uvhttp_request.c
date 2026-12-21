@@ -16,6 +16,7 @@
 #include "uvhttp_utils.h"
 #include "uvhttp_validation.h"
 
+#include <arpa/inet.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,13 +66,39 @@ static uvhttp_method_t llhttp_method_to_uvhttp(llhttp_method_t m) {
 
 static void ensure_valid_url(uvhttp_request_t* request);
 
+/* Run a request handler and honor the documented contract: a negative return
+ * with nothing sent means the handler failed silently, so the framework
+ * answers 500 instead of leaving the client with an empty response and a
+ * closed connection. */
+static void dispatch_handler(uvhttp_request_handler_t handler,
+                             uvhttp_connection_t* conn) {
+    int rc = handler(conn->request, conn->response);
+    if (rc < 0 && !conn->response->sent) {
+        UVHTTP_LOG_ERROR("Handler for %s returned %d without sending\n",
+                         conn->request->url, rc);
+        uvhttp_response_set_status(conn->response,
+                                   UVHTTP_STATUS_INTERNAL_ERROR);
+        uvhttp_response_set_header(conn->response, UVHTTP_HEADER_CONTENT_TYPE,
+                                   UVHTTP_CONTENT_TYPE_TEXT);
+        uvhttp_response_set_body(conn->response, UVHTTP_MESSAGE_INTERNAL_ERROR,
+                                 strlen(UVHTTP_MESSAGE_INTERNAL_ERROR));
+        uvhttp_response_send(conn->response);
+    }
+}
+
 uvhttp_error_t uvhttp_request_init(uvhttp_request_t* request,
                                    uv_stream_t* client) {
-    if (!request || !client) {
+    if (!request) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Zero before validating: uvhttp_request_cleanup must be safe on an
+     * object whose init failed (same rule as uvhttp_response_init). */
     memset(request, 0, sizeof(uvhttp_request_t));
+
+    if (!client) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
 
     request->client = client;
     request->method = UVHTTP_GET;   // defaultmethod
@@ -120,8 +147,9 @@ void uvhttp_request_cleanup(uvhttp_request_t* request) {
         return;
     }
 
-    /* 释放后将指针置 NULL，使 cleanup 幂等：可安全重复调用
-     * （例如测试中先手动 cleanup 再由析构统一 cleanup），避免 double-free。 */
+    /* NULL the pointer after freeing so cleanup is idempotent and can be
+     * called repeatedly (e.g. a test cleans up by hand and the destructor
+     * cleans up again), avoiding a double free. */
     if (request->body) {
         uvhttp_free(request->body);
         request->body = NULL;
@@ -152,13 +180,10 @@ static int on_message_begin(llhttp_t* parser) {
      * the client pipelined two requests in one read window. This server
      * holds a single request/response pair per connection and has no
      * response queue, so continuing would overwrite the in-flight response
-     * (and can free the body its uv_write still references). Pause parsing
-     * and close after the current response; the remaining bytes are dropped
-     * rather than answered out of order. */
+     * (and can free the body its uv_write still references). Pause parsing:
+     * on_read preserves the unconsumed bytes, and the idle restart after the
+     * current response resets the parser and feeds them back. */
     if (conn->parsing_complete) {
-        if (conn->response) {
-            conn->response->keepalive = 0;
-        }
         return HPE_PAUSED;
     }
     // resetparsestate
@@ -184,6 +209,7 @@ static int on_url(llhttp_t* parser, const char* at, size_t length) {
     size_t used = strlen(conn->request->url);
     if (used + length >= sizeof(conn->request->url)) {
         UVHTTP_LOG_ERROR("on_url: URL too long: %zu\n", used + length);
+        conn->parse_error_status = 414; /* URI Too Long */
         return -1;
     }
 
@@ -214,7 +240,8 @@ static int on_header_field(llhttp_t* parser, const char* at, size_t length) {
     if (field_len + length >= UVHTTP_MAX_HEADER_NAME_SIZE) {
         UVHTTP_LOG_ERROR("on_header_field: header name too long: %zu\n",
                          field_len + length);
-        return -1; /* field name too long */
+        conn->parse_error_status = 431; /* Request Header Fields Too Large */
+        return -1;                      /* field name too long */
     }
 
     memcpy(conn->current_header_field + field_len, at, length);
@@ -250,6 +277,7 @@ static int on_header_value(llhttp_t* parser, const char* at, size_t length) {
         if (value_len + length >= sizeof(header->value)) {
             UVHTTP_LOG_ERROR("on_header_value: header value too long: %zu\n",
                              value_len + length);
+            conn->parse_error_status = 431;
             return -1;
         }
         memcpy(header->value + value_len, at, length);
@@ -268,6 +296,7 @@ static int on_header_value(llhttp_t* parser, const char* at, size_t length) {
      * oversized values instead of silently truncating them, so callers never
      * see a partial Cookie/Authorization value. */
     if (length >= UVHTTP_HEADER_VALUE_BUFFER_SIZE) {
+        conn->parse_error_status = 431;
         return -1;
     }
 
@@ -285,7 +314,16 @@ static int on_header_value(llhttp_t* parser, const char* at, size_t length) {
     memcpy(header_value, at, value_len);
     header_value[value_len] = '\0';
 
-    if (uvhttp_request_add_header(request, header_name, header_value) != 0) {
+    uvhttp_error_t add_rc =
+        uvhttp_request_add_header(request, header_name, header_value);
+    if (add_rc != UVHTTP_OK) {
+        /* The header list is full (431) or the allocation failed (500);
+         * anything else is a malformed pair (400). */
+        if (add_rc == UVHTTP_ERROR_BUFFER_TOO_SMALL) {
+            conn->parse_error_status = 431;
+        } else if (add_rc == UVHTTP_ERROR_OUT_OF_MEMORY) {
+            conn->parse_error_status = UVHTTP_STATUS_INTERNAL_ERROR;
+        }
         return -1;
     }
 
@@ -389,6 +427,97 @@ static void ensure_valid_url(uvhttp_request_t* request) {
     }
 }
 
+/* RFC 9112 §3.2.2: a server MUST accept absolute-form request targets
+ * ("GET http://host/path HTTP/1.1", proxy-style) and MUST use the target's
+ * host, not the Host header. Rewrite in place to origin-form so the router
+ * and get_path/get_query see the path they expect; the authority is dropped
+ * because uvhttp does not proxy. */
+static void normalize_absolute_form(uvhttp_request_t* request) {
+    const char* url = request->url;
+    const char* rest;
+    if (strncasecmp(url, "http://", 7) == 0) {
+        rest = url + 7;
+    } else if (strncasecmp(url, "https://", 8) == 0) {
+        rest = url + 8;
+    } else {
+        return;
+    }
+
+    const char* path = rest + strcspn(rest, "/?");
+    char normalized[MAX_URL_LEN];
+    if (*path == '\0') {
+        normalized[0] = '/';
+        normalized[1] = '\0';
+    } else if (*path == '?') {
+        normalized[0] = '/';
+        uvhttp_safe_strncpy(normalized + 1, path, sizeof(normalized) - 1);
+    } else {
+        uvhttp_safe_strncpy(normalized, path, sizeof(normalized));
+    }
+    uvhttp_safe_strncpy(request->url, normalized, sizeof(request->url));
+}
+
+/* Host = uri-host [ ":" port ] (RFC 9110 §7.2). Reject values that are not a
+ * host: empty, whitespace, path separators, userinfo, a non-numeric or empty
+ * port. These are the raw material for vhost confusion and absolute-link
+ * injection, and RFC 9112 §3.2 requires a 400 for an invalid Host value. */
+static int host_header_valid(const char* host) {
+    if (!host || !*host) {
+        return 0;
+    }
+    const char* p = host;
+    if (*p == '[') {
+        /* IP-literal: [ IPv6address ] */
+        const char* end = strchr(p + 1, ']');
+        if (!end) {
+            return 0;
+        }
+        char literal[64];
+        size_t n = (size_t)(end - (p + 1));
+        if (n == 0 || n >= sizeof(literal)) {
+            return 0;
+        }
+        memcpy(literal, p + 1, n);
+        literal[n] = '\0';
+        struct in6_addr addr6;
+        if (inet_pton(AF_INET6, literal, &addr6) != 1) {
+            return 0;
+        }
+        p = end + 1;
+    } else {
+        const char* colon = strrchr(p, ':');
+        size_t host_len = colon ? (size_t)(colon - p) : strlen(p);
+        if (host_len == 0) {
+            return 0;
+        }
+        for (size_t i = 0; i < host_len; ++i) {
+            unsigned char c = (unsigned char)p[i];
+            /* reg-name = *( unreserved / sub-delims / pct-encoded ) */
+            if (isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~' ||
+                c == '!' || c == '$' || c == '&' || c == '\'' || c == '(' ||
+                c == ')' || c == '*' || c == '+' || c == ',' || c == ';' ||
+                c == '=' || c == '%') {
+                continue;
+            }
+            return 0;
+        }
+        p += host_len;
+    }
+    if (*p == ':') {
+        p++;
+        if (!*p) {
+            return 0; /* "host:" has an empty port */
+        }
+        while (*p) {
+            if (!isdigit((unsigned char)*p)) {
+                return 0;
+            }
+            p++;
+        }
+    }
+    return *p == '\0';
+}
+
 /* single-threaded event-driven HTTP request complete processing
  * executed in libuv event loop thread, process complete HTTP request
  * single-thread advantage: no race condition, request processing order is
@@ -413,6 +542,12 @@ static int on_message_complete(llhttp_t* parser) {
     /* setHTTPmethod — map llhttp's enum onto uvhttp_method_t (the two enums
      * are not aligned; a direct cast would corrupt POST/PUT/DELETE/HEAD) */
     conn->request->method = llhttp_method_to_uvhttp(llhttp_get_method(parser));
+    normalize_absolute_form(conn->request);
+    /* RFC 9110 §12.5.3: never compress for a peer that explicitly refuses
+     * gzip. An absent field keeps the historical behaviour of compressing
+     * when the application opts in. */
+    conn->response->accept_gzip = uvhttp_accepts_content_coding(
+        uvhttp_request_get_header(conn->request, "Accept-Encoding"), "gzip");
     conn->parsing_complete = 1;
     /* A parsed request is activity: re-arm the idle timer so a busy keep-alive
      * connection is not closed at a fixed age from accept. */
@@ -454,6 +589,66 @@ static int on_message_complete(llhttp_t* parser) {
         uvhttp_response_set_header(conn->response, UVHTTP_HEADER_CONTENT_TYPE,
                                    UVHTTP_CONTENT_TYPE_TEXT);
         uvhttp_response_set_body(conn->response, "Service Unavailable", 19);
+        uvhttp_response_send(conn->response);
+        return 0;
+    }
+
+    /* RFC 9112 §3.2: a repeated Host or an invalid Host value is always a
+     * 400; a missing Host is an error only for HTTP/1.1. Missing, repeated
+     * or malformed Host is ambiguous for virtual hosting and cache keys, so
+     * reject it before any user code runs. */
+    {
+        size_t host_count = 0;
+        for (size_t i = 0; i < conn->request->header_count; ++i) {
+            uvhttp_header_t* h = uvhttp_request_get_header_at(conn->request, i);
+            if (h && strcasecmp(h->name, "Host") == 0) {
+                host_count++;
+            }
+        }
+        const char* host =
+            host_count == 1 ? uvhttp_request_get_header(conn->request, "Host")
+                            : NULL;
+        int host_required = parser->http_major == 1 && parser->http_minor >= 1;
+        if (host_count > 1 || (host && !host_header_valid(host)) ||
+            (host_required && host_count == 0)) {
+            conn->response->keepalive = 0;
+            uvhttp_response_set_status(conn->response,
+                                       UVHTTP_STATUS_BAD_REQUEST);
+            uvhttp_response_set_header(conn->response,
+                                       UVHTTP_HEADER_CONTENT_TYPE,
+                                       UVHTTP_CONTENT_TYPE_TEXT);
+            uvhttp_response_set_body(conn->response, "Bad Request",
+                                     strlen("Bad Request"));
+            uvhttp_response_send(conn->response);
+            return 0;
+        }
+    }
+
+    /* RFC 9110 §9.3.6: a 2xx to CONNECT means "tunnel established". There is
+     * no tunnel support here, and dispatching it through an ANY route would
+     * let a normal handler answer 200, so refuse before user code runs. */
+    if (llhttp_get_method(parser) == HTTP_CONNECT) {
+        conn->response->keepalive = 0;
+        uvhttp_response_set_status(conn->response,
+                                   UVHTTP_STATUS_NOT_IMPLEMENTED);
+        uvhttp_response_set_header(conn->response, UVHTTP_HEADER_CONTENT_TYPE,
+                                   UVHTTP_CONTENT_TYPE_TEXT);
+        uvhttp_response_set_body(conn->response, "CONNECT not supported",
+                                 strlen("CONNECT not supported"));
+        uvhttp_response_send(conn->response);
+        return 0;
+    }
+
+    /* RFC 9112 §3.2.4: asterisk-form ("*") is only valid for OPTIONS. The
+     * OPTIONS * response itself is handled below. */
+    if (conn->request->url[0] == '*' && conn->request->url[1] == '\0' &&
+        conn->request->method != UVHTTP_OPTIONS) {
+        conn->response->keepalive = 0;
+        uvhttp_response_set_status(conn->response, UVHTTP_STATUS_BAD_REQUEST);
+        uvhttp_response_set_header(conn->response, UVHTTP_HEADER_CONTENT_TYPE,
+                                   UVHTTP_CONTENT_TYPE_TEXT);
+        uvhttp_response_set_body(conn->response, "Bad Request",
+                                 strlen("Bad Request"));
         uvhttp_response_send(conn->response);
         return 0;
     }
@@ -604,6 +799,23 @@ static int on_message_complete(llhttp_t* parser) {
         }
     }
 
+    /* RFC 9110 §9.3.7: OPTIONS * applies to the server as a whole, so the
+     * server must answer 200 itself instead of letting the router 404 a
+     * path literally named "*". Allow only lists OPTIONS: the router does
+     * not track which methods it serves, and a short true list beats an
+     * invented one. */
+    if (conn->request->method == UVHTTP_OPTIONS &&
+        strcmp(conn->request->url, "*") == 0) {
+        uvhttp_response_set_status(conn->response, UVHTTP_STATUS_OK);
+        uvhttp_response_set_header(conn->response, "Allow", "OPTIONS");
+        uvhttp_response_set_header(conn->response,
+                                   UVHTTP_HEADER_CONTENT_TYPE,
+                                   UVHTTP_CONTENT_TYPE_TEXT);
+        uvhttp_response_set_body(conn->response, "", 0);
+        uvhttp_response_send(conn->response);
+        return 0;
+    }
+
     /* routerprocess */
     if (conn->server && conn->server->router) {
         ensure_valid_url(conn->request);
@@ -625,7 +837,7 @@ static int on_message_complete(llhttp_t* parser) {
             uvhttp_method_to_string(conn->request->method));
 
         if (handler) {
-            handler(conn->request, conn->response);
+            dispatch_handler(handler, conn);
         } else if (conn->server->router->static_context) {
 #ifdef UVHTTP_STATIC_FILES_ENABLED
             /* if no handler found but have static file context, attempt
@@ -638,7 +850,7 @@ static int on_message_complete(llhttp_t* parser) {
                 /* static miss — fall through to the server-level handler so an
                  * embedder (e.g. qwrt's JS serve()) can respond before 404 */
                 if (conn->server->handler) {
-                    conn->server->handler(conn->request, conn->response);
+                    dispatch_handler(conn->server->handler, conn);
                 } else {
                     uvhttp_response_set_status(conn->response, 404);
                     uvhttp_response_set_header(conn->response,
@@ -654,7 +866,7 @@ static int on_message_complete(llhttp_t* parser) {
         } else if (conn->server->handler) {
             /* no router match and no static context — server-level catch-all
              * handler (set via uvhttp_server_set_handler) */
-            conn->server->handler(conn->request, conn->response);
+            dispatch_handler(conn->server->handler, conn);
         } else {
             uvhttp_response_set_status(conn->response, 404);
             uvhttp_response_set_header(conn->response,
@@ -666,7 +878,7 @@ static int on_message_complete(llhttp_t* parser) {
         }
     } else if (conn->server && conn->server->handler) {
         /* no router — the server-level handler is the whole dispatch table */
-        conn->server->handler(conn->request, conn->response);
+        dispatch_handler(conn->server->handler, conn);
     } else {
         /* no router, send default response */
         uvhttp_response_set_status(conn->response, 200);
@@ -836,6 +1048,13 @@ const char* uvhttp_request_get_path(uvhttp_request_t* request) {
         return path_buffer;
     }
 
+    /* Same check as the query branch: the client controls this string
+     * ("GET /../etc/passwd"), so an unsafe path must not be handed back
+     * unchecked just because it carries no query. Empty url stays "" - it is
+     * not a path, and existing callers test for that. */
+    if (url[0] && !uvhttp_validate_url_path(url)) {
+        return "/";
+    }
     return url;
 }
 
@@ -910,6 +1129,21 @@ const char* uvhttp_request_get_query_param(uvhttp_request_t* request,
     return NULL;
 }
 
+/* True when entry[0..len) is an IPv4 or IPv6 literal (no port, no brackets).
+ * A proxy header that is not an address must not become the client IP. */
+static int ip_literal_valid(const char* entry, size_t len) {
+    char buf[UVHTTP_IPV6_MAX_STRING_LENGTH];
+    if (!entry || len == 0 || len >= sizeof(buf)) {
+        return 0;
+    }
+    memcpy(buf, entry, len);
+    buf[len] = '\0';
+    struct in_addr v4;
+    struct in6_addr v6;
+    return inet_pton(AF_INET, buf, &v4) == 1 ||
+           inet_pton(AF_INET6, buf, &v6) == 1;
+}
+
 const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
     if (!request) {
         return NULL;
@@ -939,31 +1173,76 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
         const char* forwarded_for =
             uvhttp_request_get_header(request, UVHTTP_HEADER_X_FORWARDED_FOR);
         if (forwarded_for) {
-            // X-Forwarded-For may contain multiple IPs, take the first one
+            /* X-Forwarded-For is a comma-separated list: each proxy APPENDS
+             * the address it saw. The leftmost entry is therefore whatever
+             * the client sent and is spoofable even behind a trusted proxy;
+             * the rightmost non-empty entry is the address the last trusted
+             * hop actually observed. Entries are OWS-delimited: trim both
+             * ends and skip empty ones (a proxy may send "", " , " or a
+             * leading comma). Returning an empty string would hide the peer
+             * address from per-client policies, so only a non-empty entry
+             * wins. */
             static char client_ip[UVHTTP_IPV6_MAX_STRING_LENGTH];
-            const char* comma = strchr(forwarded_for, ',');
-            size_t ip_len;
+            const char* p = forwarded_for;
+            const char* last = NULL;
+            size_t last_len = 0;
+            while (*p) {
+                const char* comma = strchr(p, ',');
+                const char* entry = p;
+                size_t ip_len = comma ? (size_t)(comma - entry) : strlen(entry);
 
-            if (comma) {
-                ip_len = comma - forwarded_for;
-            } else {
-                ip_len = strlen(forwarded_for);
+                while (ip_len > 0 &&
+                       (entry[0] == ' ' || entry[0] == '\t')) {
+                    entry++;
+                    ip_len--;
+                }
+                while (ip_len > 0 && (entry[ip_len - 1] == ' ' ||
+                                      entry[ip_len - 1] == '\t')) {
+                    ip_len--;
+                }
+
+                if (ip_len > 0) {
+                    last = entry;
+                    last_len = ip_len;
+                }
+                if (!comma) {
+                    break;
+                }
+                p = comma + 1;
             }
-
-            if (ip_len >= sizeof(client_ip)) {
-                ip_len = sizeof(client_ip) - 1;
+            if (last && ip_literal_valid(last, last_len)) {
+                if (last_len >= sizeof(client_ip)) {
+                    last_len = sizeof(client_ip) - 1;
+                }
+                memcpy(client_ip, last, last_len);
+                client_ip[last_len] = '\0';
+                return client_ip;
             }
-
-            strncpy(client_ip, forwarded_for, ip_len);
-            client_ip[ip_len] = '\0';
-            return client_ip;
         }
 
         // attempt to get from X-Real-IP header
         const char* real_ip =
             uvhttp_request_get_header(request, UVHTTP_HEADER_X_REAL_IP);
         if (real_ip) {
-            return real_ip;
+            const char* entry = real_ip;
+            size_t ip_len = strlen(entry);
+            while (ip_len > 0 && (entry[0] == ' ' || entry[0] == '\t')) {
+                entry++;
+                ip_len--;
+            }
+            while (ip_len > 0 &&
+                   (entry[ip_len - 1] == ' ' || entry[ip_len - 1] == '\t')) {
+                ip_len--;
+            }
+            if (ip_len > 0 && ip_literal_valid(entry, ip_len)) {
+                static char real_ip_buf[UVHTTP_IPV6_MAX_STRING_LENGTH];
+                if (ip_len >= sizeof(real_ip_buf)) {
+                    ip_len = sizeof(real_ip_buf) - 1;
+                }
+                memcpy(real_ip_buf, entry, ip_len);
+                real_ip_buf[ip_len] = '\0';
+                return real_ip_buf;
+            }
         }
     }
     // get real IP from TCP connection (need to access underlying socket)
@@ -981,6 +1260,15 @@ const char* uvhttp_request_get_client_ip(uvhttp_request_t* request) {
                 return ip_string;
             } else if (addr.ss_family == AF_INET6) {
                 struct sockaddr_in6* addr_in6 = (struct sockaddr_in6*)&addr;
+                if (IN6_IS_ADDR_V4MAPPED(&addr_in6->sin6_addr)) {
+                    /* Dual-stack listener ("::"): report the IPv4 peer as
+                     * IPv4 so per-IP policy sees one address per client. */
+                    struct in_addr v4;
+                    memcpy(&v4, addr_in6->sin6_addr.s6_addr + 12, sizeof(v4));
+                    if (inet_ntop(AF_INET, &v4, ip_string, sizeof(ip_string))) {
+                        return ip_string;
+                    }
+                }
                 uv_ip6_name(addr_in6, ip_string, sizeof(ip_string));
                 return ip_string;
             }

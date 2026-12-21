@@ -26,11 +26,11 @@ documentation:
 - **Nominalization**: "provides the ability to", "offers support for"
 - **Circumlocution**: "in the event that" → "if", "for the purpose of" → "to"
 
-### Chinese-Specific
-- **Machine translation artifacts**:  "的" chains, unnatural word order
-- **Filler**: "值得一提的是", "综上所述", "首先", "其次", "最后"
-- **Hype**: "高性能", "卓越", "全面", "极致", "高效", "完善", "简洁"
-- **Emoji in technical docs**: ❌/✅/⚡/📋/⚙️/📊/🎯/🔧/📈/🚀
+### Chinese-Specific (for the multilingual website under docs/zh/)
+- **Machine translation artifacts**: "的" chains, unnatural word order
+- **Filler**: 值得一提的是 / 综上所述 / 首先 / 其次 / 最后
+- **Hype**: 高性能 / 卓越 / 全面 / 极致 / 高效 / 完善 / 简洁
+- **Emoji in technical docs**: avoid decorative emoji
 
 ## Target Voice
 

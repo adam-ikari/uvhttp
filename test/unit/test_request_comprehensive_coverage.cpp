@@ -98,20 +98,21 @@ TEST(UvhttpRequestComprehensiveTest, GetPath) {
     memset(request->url, 'a', UVHTTP_MAX_URL_SIZE - 1);
     request->url[UVHTTP_MAX_URL_SIZE - 1] = '\0';
     path = uvhttp_request_get_path(request);
-    /* Path exceeds UVHTTP_MAX_PATH_SIZE (1024), returns url itself */
-    EXPECT_EQ(path, request->url);
-    
+    /* The url is 2047 'a's with no leading '/': the validator rejects it
+     * (path must start with '/'), so the guarded result is "/". */
+    EXPECT_STREQ(path, "/");
+
     /* 测试无效路径（包含 ..） */
     strcpy(request->url, "/api/../../etc/passwd");
     path = uvhttp_request_get_path(request);
-    /* 路径验证失败，返回 url 本身 */
-    EXPECT_STREQ(path, "/api/../../etc/passwd");
-    
+    /* 路径验证失败，返回根路径 "/"（与带查询分支同一规则） */
+    EXPECT_STREQ(path, "/");
+
     /* 测试包含危险字符的路径（< > : " | *） */
     strcpy(request->url, "/api/users/<test>");
     path = uvhttp_request_get_path(request);
-    /* 路径验证失败，返回 url 本身 */
-    EXPECT_STREQ(path, "/api/users/<test>");
+    /* 路径验证失败，返回根路径 "/" */
+    EXPECT_STREQ(path, "/");
     
     uvhttp_free(request);
 }

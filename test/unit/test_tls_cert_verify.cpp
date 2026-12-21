@@ -98,6 +98,77 @@ TEST_F(TlsCertVerify, NoSubjectAltNamesPresent) {
         << "测试假设 server.crt 无 SAN；若新增 SAN 需补对应用例";
 }
 
+/* ========== verify_hostname：SAN 语义（合成结构，无需证书文件） ========== */
+
+/* The function only reads subject / subject_alt_names, so a zeroed crt with
+ * static buffers is enough; never call mbedtls_x509_crt_free on it. */
+struct SyntheticCert {
+    mbedtls_x509_crt crt;
+    mbedtls_x509_name cn;
+    mbedtls_x509_sequence san;
+};
+
+static void MakeCert(SyntheticCert* c, const char* cn, const char* san,
+                     int san_tag = MBEDTLS_X509_SAN_DNS_NAME) {
+    memset(c, 0, sizeof(*c));
+    if (cn) {
+        static const unsigned char cn_oid[] = {0x55, 0x04, 0x03};
+        c->cn.oid.p = (unsigned char*)cn_oid;
+        c->cn.oid.len = sizeof(cn_oid);
+        c->cn.val.p = (unsigned char*)cn;
+        c->cn.val.len = strlen(cn);
+        c->crt.subject = c->cn;
+    }
+    if (san) {
+        c->san.buf.tag = san_tag;
+        c->san.buf.p = (unsigned char*)san;
+        c->san.buf.len = strlen(san);
+        c->crt.subject_alt_names = c->san;
+    }
+}
+
+/* RFC 6125 §6.4.4: a dNSName SAN makes the CN irrelevant, even when the CN
+ * would match. The old code tried CN first and accepted it. */
+TEST(TlsHostnameSanTest, DnsSanTakesPrecedenceOverCommonName) {
+    SyntheticCert c;
+    MakeCert(&c, "localhost", "other.example");
+    EXPECT_EQ(uvhttp_tls_verify_hostname(&c.crt, "localhost"), 0);
+    EXPECT_EQ(uvhttp_tls_verify_hostname(&c.crt, "other.example"), 1);
+}
+
+/* The SAN buffer is length-delimited: bytes after it are unrelated memory
+ * and must not take part in the comparison. */
+TEST(TlsHostnameSanTest, SanIsComparedByLengthNotNulTerminator) {
+    char raw[16];
+    memcpy(raw, "localhostX", 10);
+    SyntheticCert c;
+    MakeCert(&c, nullptr, nullptr);
+    c.san.buf.tag = MBEDTLS_X509_SAN_DNS_NAME;
+    c.san.buf.p = (unsigned char*)raw;
+    c.san.buf.len = 9;
+    c.crt.subject_alt_names = c.san;
+    EXPECT_EQ(uvhttp_tls_verify_hostname(&c.crt, "localhost"), 1);
+}
+
+/* Non-DNS SAN types are not hostnames; an rfc822 SAN equal to the host must
+ * not verify it (the old code compared every SAN as a string). */
+TEST(TlsHostnameSanTest, NonDnsSanDoesNotMatchAsHostname) {
+    SyntheticCert c;
+    MakeCert(&c, "other.example", "localhost", MBEDTLS_X509_SAN_RFC822_NAME);
+    EXPECT_EQ(uvhttp_tls_verify_hostname(&c.crt, "localhost"), 0);
+    EXPECT_EQ(uvhttp_tls_verify_hostname(&c.crt, "other.example"), 1);
+}
+
+/* RFC 6125 §6.4.3: the wildcard covers exactly one label. */
+TEST(TlsHostnameSanTest, WildcardSanMatchesExactlyOneLabel) {
+    SyntheticCert c;
+    MakeCert(&c, nullptr, "*.example.com");
+    EXPECT_EQ(uvhttp_tls_verify_hostname(&c.crt, "api.example.com"), 1);
+    EXPECT_EQ(uvhttp_tls_verify_hostname(&c.crt, "API.Example.COM"), 1);
+    EXPECT_EQ(uvhttp_tls_verify_hostname(&c.crt, "example.com"), 0);
+    EXPECT_EQ(uvhttp_tls_verify_hostname(&c.crt, "a.b.example.com"), 0);
+}
+
 /* ========== check_cert_validity：时间判断 ========== */
 
 TEST_F(TlsCertVerify, FreshCertificateIsValid) {
@@ -116,6 +187,22 @@ TEST_F(TlsCertVerify, ExpiredCertificateRejected) {
     mbedtls_x509_crt expired = cert_;
     expired.valid_to.year -= 10;
     EXPECT_EQ(uvhttp_tls_check_cert_validity(&expired), 0);
+}
+
+/* ========== get_cert_*：缓冲区不足必须报错 ========== */
+
+/* mbedtls 在缓冲区不足时返回负值并把 buf 写成截断串；旧实现忽略返回值，
+ * 用 strlen 报「成功」，调用方会把截断的对端身份当完整的打印。 */
+TEST_F(TlsCertVerify, CertInfoReportsBufferTooSmall) {
+    char small[8];
+    EXPECT_EQ(uvhttp_tls_get_cert_subject(&cert_, small, sizeof(small)), 0);
+    EXPECT_EQ(uvhttp_tls_get_cert_issuer(&cert_, small, sizeof(small)), 0);
+    EXPECT_EQ(uvhttp_tls_get_cert_serial(&cert_, small, sizeof(small)), 0);
+
+    char big[512];
+    EXPECT_GT(uvhttp_tls_get_cert_subject(&cert_, big, sizeof(big)), 0);
+    EXPECT_GT(uvhttp_tls_get_cert_issuer(&cert_, big, sizeof(big)), 0);
+    EXPECT_GT(uvhttp_tls_get_cert_serial(&cert_, big, sizeof(big)), 0);
 }
 
 #endif /* UVHTTP_FEATURE_TLS */

@@ -1,4 +1,4 @@
-/* uvhttp_connection.c API 覆盖率测试 - 测试所有公开 API 函数 */
+/* uvhttp_connection.c API coverage tests - exercise every public API function */
 
 #include <gtest/gtest.h>
 #include "uvhttp_connection.h"
@@ -8,7 +8,7 @@
 #include "uvhttp_allocator.h"
 #include <string.h>
 
-/* 辅助函数：创建服务器和循环 */
+/* Helper: create a server and loop */
 static void create_server_and_loop(uv_loop_t** loop, uvhttp_server_t** server) {
     *loop = uv_loop_new();
     ASSERT_NE(*loop, nullptr);
@@ -18,18 +18,18 @@ static void create_server_and_loop(uv_loop_t** loop, uvhttp_server_t** server) {
     ASSERT_NE(*server, nullptr);
 }
 
-/* 辅助函数：销毁服务器和循环 */
+/* Helper: destroy the server and loop */
 static void destroy_server_and_loop(uvhttp_server_t* server, uv_loop_t* loop) {
     uvhttp_server_free(server);
     uv_loop_close(loop);
     uvhttp_free(loop);
 }
 
-/* 辅助函数：运行事件循环并关闭 */
+/* Helper: run the event loop and close */
 static void run_and_close(uvhttp_server_t* server, uvhttp_connection_t* conn, uv_loop_t* loop) {
     if (conn) {
         uvhttp_connection_close(conn);
-        // 由 on_handle_close 回调自动释放
+        // Freed automatically by the on_handle_close callback
     }
     uvhttp_server_free(server);
     for (int i = 0; i < 20; i++) {
@@ -39,7 +39,7 @@ static void run_and_close(uvhttp_server_t* server, uvhttp_connection_t* conn, uv
     uvhttp_free(loop);
 }
 
-/* ========== 测试 uvhttp_connection_new ========== */
+/* ========== Test uvhttp_connection_new ========== */
 
 TEST(UvhttpConnectionApiTest, ConnectionNewNullServer) {
     uvhttp_connection_t* conn = nullptr;
@@ -74,10 +74,10 @@ TEST(UvhttpConnectionApiTest, ConnectionNewValid) {
     destroy_server_and_loop(server, loop);
 }
 
-/* ========== 测试 uvhttp_connection_free ========== */
+/* ========== Test uvhttp_connection_free ========== */
 
 TEST(UvhttpConnectionApiTest, ConnectionFreeNull) {
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_connection_free(nullptr);
 }
 
@@ -96,7 +96,7 @@ TEST(UvhttpConnectionApiTest, ConnectionFreeValid) {
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 uvhttp_connection_start ========== */
+/* ========== Test uvhttp_connection_start ========== */
 
 TEST(UvhttpConnectionApiTest, ConnectionStartNull) {
     uvhttp_error_t result = uvhttp_connection_start(nullptr);
@@ -114,19 +114,19 @@ TEST(UvhttpConnectionApiTest, ConnectionStartValid) {
     ASSERT_EQ(result, UVHTTP_OK);
     ASSERT_NE(conn, nullptr);
     
-    /* 注意：uvhttp_connection_start 需要有效的 libuv 句柄 */
-    /* 在没有实际网络连接的情况下，这个测试可能会失败 */
+    /* Note: uvhttp_connection_start needs a valid libuv handle */
+    /* Without a real network connection this test may fail */
     result = uvhttp_connection_start(conn);
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
     
     uvhttp_connection_free(conn);
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 uvhttp_connection_close ========== */
+/* ========== Test uvhttp_connection_close ========== */
 
 TEST(UvhttpConnectionApiTest, ConnectionCloseNull) {
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_connection_close(nullptr);
 }
 
@@ -142,15 +142,15 @@ TEST(UvhttpConnectionApiTest, ConnectionCloseValid) {
     ASSERT_NE(conn, nullptr);
     
     uvhttp_connection_close(conn);
-    /* 运行事件循环等待所有句柄关闭完成 */
+    /* Run the event loop until all handles finish closing */
     for (int i = 0; i < 20; i++) {
         uv_run(server->loop, UV_RUN_ONCE);
     }
-    /* 不要手动调用 uvhttp_connection_free，由 on_handle_close 回调自动释放 */
+    /* Do not call uvhttp_connection_free manually; on_handle_close frees it */
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 uvhttp_connection_restart_read ========== */
+/* ========== Test uvhttp_connection_restart_read ========== */
 
 TEST(UvhttpConnectionApiTest, RestartReadNull) {
     uvhttp_error_t result = uvhttp_connection_restart_read(nullptr);
@@ -168,16 +168,16 @@ TEST(UvhttpConnectionApiTest, RestartReadValid) {
     ASSERT_EQ(result, UVHTTP_OK);
     ASSERT_NE(conn, nullptr);
     
-    /* 注意：uvhttp_connection_restart_read 需要有效的 libuv 句柄 */
-    /* 在没有实际网络连接的情况下，这个测试可能会失败 */
+    /* Note: uvhttp_connection_restart_read needs a valid libuv handle */
+    /* Without a real network connection this test may fail */
     result = uvhttp_connection_restart_read(conn);
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
     
-    // 由 on_handle_close 回调自动释放
+    // Freed automatically by the on_handle_close callback
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 uvhttp_connection_schedule_restart_read ========== */
+/* ========== Test uvhttp_connection_schedule_restart_read ========== */
 
 TEST(UvhttpConnectionApiTest, ScheduleRestartReadNull) {
     uvhttp_error_t result = uvhttp_connection_schedule_restart_read(nullptr);
@@ -196,14 +196,14 @@ TEST(UvhttpConnectionApiTest, ScheduleRestartReadValid) {
     ASSERT_NE(conn, nullptr);
     
     result = uvhttp_connection_schedule_restart_read(conn);
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
 
     /* Tear down via the library's close path so on_handle_close fires and
      * frees the connection. Manual uv_close with NULL callbacks previously
      * bypassed on_handle_close and leaked the connection. */
     uvhttp_connection_close(conn);
 
-    /* 运行事件循环等待关闭完成. on_handle_close frees conn during the run. */
+    /* Run the event loop until the close completes. on_handle_close frees conn during the run. */
     for (int i = 0; i < 20; i++) {
         uv_run(server->loop, UV_RUN_ONCE);
     }
@@ -211,13 +211,13 @@ TEST(UvhttpConnectionApiTest, ScheduleRestartReadValid) {
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 uvhttp_connection_start_tls_handshake ========== */
-/* 注意：此函数未在 uvhttp_connection.c 中实现，跳过测试 */
+/* ========== Test uvhttp_connection_start_tls_handshake ========== */
+/* Note: this function is not implemented in uvhttp_connection.c; test skipped */
 
-/* ========== 测试 uvhttp_connection_tls_read ========== */
-/* 注意：此函数未在 uvhttp_connection.c 中实现，跳过测试 */
+/* ========== Test uvhttp_connection_tls_read ========== */
+/* Note: this function is not implemented in uvhttp_connection.c; test skipped */
 
-/* ========== 测试 uvhttp_connection_tls_write ========== */
+/* ========== Test uvhttp_connection_tls_write ========== */
 
 TEST(UvhttpConnectionApiTest, TlsWriteNullConn) {
     uvhttp_error_t result = uvhttp_connection_tls_write(nullptr, "test", 4);
@@ -255,13 +255,13 @@ TEST(UvhttpConnectionApiTest, TlsWriteValid) {
     
     const char* data = "test data";
     result = uvhttp_connection_tls_write(conn, data, strlen(data));
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
     
     uvhttp_connection_free(conn);
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 uvhttp_connection_tls_handshake_func ========== */
+/* ========== Test uvhttp_connection_tls_handshake_func ========== */
 
 TEST(UvhttpConnectionApiTest, TlsHandshakeFuncNull) {
     uvhttp_error_t result = uvhttp_connection_tls_handshake_func(nullptr);
@@ -279,21 +279,21 @@ TEST(UvhttpConnectionApiTest, TlsHandshakeFuncValid) {
     ASSERT_EQ(result, UVHTTP_OK);
     ASSERT_NE(conn, nullptr);
     
-    /* 注意：需要有效的 TLS 上下文 */
+    /* Note: needs a valid TLS context */
     result = uvhttp_connection_tls_handshake_func(conn);
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
     
     uvhttp_connection_free(conn);
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 uvhttp_connection_tls_cleanup ========== */
-/* 注意：此函数未在 uvhttp_connection.c 中实现，跳过测试 */
+/* ========== Test uvhttp_connection_tls_cleanup ========== */
+/* Note: this function is not implemented in uvhttp_connection.c; test skipped */
 
-/* ========== 测试 uvhttp_connection_set_state ========== */
+/* ========== Test uvhttp_connection_set_state ========== */
 
 TEST(UvhttpConnectionApiTest, SetStateNull) {
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_connection_set_state(nullptr, UVHTTP_CONN_STATE_NEW);
 }
 
@@ -324,7 +324,7 @@ TEST(UvhttpConnectionApiTest, SetStateValid) {
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 uvhttp_connection_get_state_string ========== */
+/* ========== Test uvhttp_connection_get_state_string ========== */
 
 TEST(UvhttpConnectionApiTest, GetStateString) {
     EXPECT_STREQ(uvhttp_connection_get_state_string(UVHTTP_CONN_STATE_NEW),
@@ -351,7 +351,7 @@ TEST(UvhttpConnectionApiTest, GetStateString) {
         "UNKNOWN");
 }
 
-/* ========== 测试 uvhttp_connection_start_timeout ========== */
+/* ========== Test uvhttp_connection_start_timeout ========== */
 
 TEST(UvhttpConnectionApiTest, StartTimeoutNull) {
     uvhttp_error_t result = uvhttp_connection_start_timeout(nullptr);
@@ -369,21 +369,21 @@ TEST(UvhttpConnectionApiTest, StartTimeoutValid) {
     ASSERT_NE(conn, nullptr);
     
     result = uvhttp_connection_start_timeout(conn);
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
     
-    /* 关闭连接，on_handle_close 会自动释放 */
+    /* Close the connection; on_handle_close frees it automatically */
     uvhttp_connection_close(conn);
     
-    /* 运行事件循环多次等待所有句柄关闭和释放 */
+    /* Run the event loop several times until every handle is closed and freed */
     for (int i = 0; i < 20; i++) {
         uv_run(loop, UV_RUN_ONCE);
     }
     
-    /* 不手动调用 uvhttp_connection_free，由 on_handle_close 回调处理 */
+    /* Do not call uvhttp_connection_free manually; on_handle_close handles it */
     destroy_server_and_loop(server, loop);
 }
 
-/* ========== 测试 uvhttp_connection_start_timeout_custom ========== */
+/* ========== Test uvhttp_connection_start_timeout_custom ========== */
 
 TEST(UvhttpConnectionApiTest, StartTimeoutCustomNull) {
     uvhttp_error_t result = uvhttp_connection_start_timeout_custom(nullptr, 30);
@@ -402,11 +402,11 @@ TEST(UvhttpConnectionApiTest, StartTimeoutCustomMin) {
     ASSERT_NE(conn, nullptr);
     
     result = uvhttp_connection_start_timeout_custom(conn, 5);
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
     
     uvhttp_connection_close(conn);
     uv_run(uv_default_loop(), UV_RUN_NOWAIT);
-    // 由 on_handle_close 回调自动释放
+    // Freed automatically by the on_handle_close callback
     uvhttp_server_free(server);
 }
 
@@ -422,11 +422,11 @@ TEST(UvhttpConnectionApiTest, StartTimeoutCustomMax) {
     ASSERT_NE(conn, nullptr);
     
     result = uvhttp_connection_start_timeout_custom(conn, 300);
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
     
     uvhttp_connection_close(conn);
     uv_run(uv_default_loop(), UV_RUN_NOWAIT);
-    // 由 on_handle_close 回调自动释放
+    // Freed automatically by the on_handle_close callback
     uvhttp_server_free(server);
 }
 
@@ -446,7 +446,7 @@ TEST(UvhttpConnectionApiTest, StartTimeoutCustomTooSmall) {
     
     uvhttp_connection_close(conn);
     uv_run(uv_default_loop(), UV_RUN_NOWAIT);
-    // 由 on_handle_close 回调自动释放
+    // Freed automatically by the on_handle_close callback
     uvhttp_server_free(server);
 }
 
@@ -466,11 +466,11 @@ TEST(UvhttpConnectionApiTest, StartTimeoutCustomTooLarge) {
     
     uvhttp_connection_close(conn);
     uv_run(uv_default_loop(), UV_RUN_NOWAIT);
-    // 由 on_handle_close 回调自动释放
+    // Freed automatically by the on_handle_close callback
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 WebSocket 握手函数 ========== */
+/* ========== Test WebSocket handshake functions ========== */
 
 TEST(UvhttpConnectionApiTest, HandleWebsocketHandshakeNull) {
     uvhttp_error_t result = uvhttp_connection_handle_websocket_handshake(nullptr, "test-key");
@@ -489,7 +489,7 @@ TEST(UvhttpConnectionApiTest, HandleWebsocketHandshakeNullKey) {
     ASSERT_NE(conn, nullptr);
     
     result = uvhttp_connection_handle_websocket_handshake(conn, nullptr);
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
     
     uvhttp_connection_free(conn);
     uvhttp_server_free(server);
@@ -508,16 +508,16 @@ TEST(UvhttpConnectionApiTest, HandleWebsocketHandshakeValid) {
     
     const char* ws_key = "dGhlIHNhbXBsZSBub25jZQ==";
     result = uvhttp_connection_handle_websocket_handshake(conn, ws_key);
-    /* 结果取决于内部状态 */
+    /* The result depends on internal state */
     
     uvhttp_connection_free(conn);
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 WebSocket 切换函数 ========== */
+/* ========== Test WebSocket switch function ========== */
 
 TEST(UvhttpConnectionApiTest, SwitchToWebsocketNull) {
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_connection_switch_to_websocket(nullptr);
 }
 
@@ -533,16 +533,16 @@ TEST(UvhttpConnectionApiTest, SwitchToWebsocketValid) {
     ASSERT_NE(conn, nullptr);
     
     uvhttp_connection_switch_to_websocket(conn);
-    /* 验证状态变化 */
+    /* Verify the state change */
     
     uvhttp_connection_free(conn);
     uvhttp_server_free(server);
 }
 
-/* ========== 测试 WebSocket 关闭函数 ========== */
+/* ========== Test WebSocket close function ========== */
 
 TEST(UvhttpConnectionApiTest, WebsocketCloseNull) {
-    /* 不应该崩溃 */
+    /* Must not crash */
     uvhttp_connection_websocket_close(nullptr);
 }
 
@@ -561,4 +561,22 @@ TEST(UvhttpConnectionApiTest, WebsocketCloseValid) {
     
     uvhttp_connection_free(conn);
     uvhttp_server_free(server);
+}
+/* mbedtls return codes are mapped to distinct uvhttp TLS errors: WANT_WRITE
+ * and WANT_READ are retryable and drive the retry paths, anything else is a
+ * handshake failure. A collapsed mapping would turn a retryable stall into a
+ * fatal error (or hide a real failure as retryable). */
+TEST(UvhttpConnectionApiTest, TlsMapHandshakeResult) {
+#if UVHTTP_FEATURE_TLS
+    EXPECT_EQ(uvhttp_tls_map_handshake_result(0), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_tls_map_handshake_result(MBEDTLS_ERR_SSL_WANT_WRITE),
+              UVHTTP_ERROR_TLS_WANT_WRITE);
+    EXPECT_EQ(uvhttp_tls_map_handshake_result(MBEDTLS_ERR_SSL_WANT_READ),
+              UVHTTP_ERROR_TLS_WANT_READ);
+    EXPECT_EQ(uvhttp_tls_map_handshake_result(MBEDTLS_ERR_SSL_BAD_INPUT_DATA),
+              UVHTTP_ERROR_TLS_HANDSHAKE);
+    EXPECT_NE(UVHTTP_ERROR_TLS_WANT_READ, UVHTTP_ERROR_TLS_WANT_WRITE);
+#else
+    GTEST_SKIP() << "TLS not compiled in";
+#endif
 }

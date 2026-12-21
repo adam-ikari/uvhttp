@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, design, roadmap, v2.10]
 created: "2026-10-09T00:27:12"
-updated: "2026-10-18T07:41:34"
+updated: "2026-12-18T20:48:21"
 ---
 
 <!-- compiled_truth -->
@@ -196,6 +196,17 @@ LRU setter 写点不变量）、#474（合并后评审修复）。
 （该页定的原则"公共结构体字段要么是权威真源、要么不存在"——
 **本发现正是该原则在 config 上的系统性违反**）
 
+## 2026-12-18 收口
+
+v3.0.0 方向的全部条目已关闭，roadmap 不再有 pending/active：
+
+- 构造入口收敛：删除 `uvhttp_server_new_with_loop`，库不再拥有事件循环（0d6790e）。
+- 所有权进类型（d6）：`take_` 命名即「明确标注」，不改 `**`。
+- 子模块独立生命周期（d7）：TLS/WS/压缩状态已是独立堆对象，关闭不拆分。
+- API 参考与示例同步（d8）：规格、README/ROADMAP 数字、示例版本号已对账。
+
+剩余只是按需事项（FreeBSD、需要真实 runner 的性能测量）。
+
 
 ## Timeline
 
@@ -264,3 +275,33 @@ LRU setter 写点不变量）、#474（合并后评审修复）。
   summary: "改号：本窗口不发布为 v2.10，按 docs/release-strategy.md 的 MAJOR 判据发布为 v3.0.0（2026-10-18 用户拍板）。撤销的是「版本号留在 2.10 只为不跳号」这半截；策略 B 的另一半（不留 deprecated 兼容层、不做新旧 API 并行）仍然有效。理由：窗口内 4 次删除 + 2 次改名没有一条属于「向后兼容的新功能」，其中 uvhttp_version_info_t 删字段还是 ABI 破坏；而 2.10 从未发布（最新 tag v2.9.2），此刻改号零迁移成本，以 2.10 发出反而会让 ^2.x 依赖静默破坏。详见 [[release-v300]]"
   source: "2026-10-18 用户拍板：发布 3.0.0"
   affects: [api-atomization-orthogonalization, roadmap, request-filter-seam-replaces-rate-limiter]
+
+- time: 2026-12-18T14:26:28
+  kind: decision
+  summary: "构造入口收敛：删除 uvhttp_server_new_with_loop，库不再拥有事件循环。loop 归调用方，server_new(loop, ...) 成为唯一入口；owns_loop 字段与 server_free 的关循环分支一并删除。判据是「uvhttp 是库不是框架」，不再为罕见场景增加参数。"
+  source: "2026-12-18 构造入口收敛"
+  affects: [api-atomization-orthogonalization]
+
+- time: 2026-12-18T15:08:19
+  kind: decision
+  summary: "所有权进类型收口：take_router/take_context 的 take_ 前缀已是方向页允许的「明确标注」，不再改 **。理由：** 会禁止 take 之后继续用 router 注册路由的既有合法用法，也无法阻止同一对象交给两个 server（跨对象双持有不是类型能表达的）；收益小于破坏面。"
+  source: "2026-12-18 所有权进类型评估"
+  affects: [api-atomization-orthogonalization]
+
+- time: 2026-12-18T16:36:57
+  kind: decision
+  summary: "子模块独立生命周期重新评估：TLS/WS/压缩的状态本来就是独立堆对象（uvhttp_tls_context_t、ws_connection_manager_t、uvhttp_gzip_cache_t，各有 create/free），server struct 只存指针加 tls_enabled。搬进 modules struct 只多一次间接访问、不改变生命周期；inline 的 tcp/async/unix handle 属于 server 自身。故关闭，不拆分。"
+  source: "2026-12-18 d7 评估"
+  affects: [api-atomization-orthogonalization]
+
+- time: 2026-12-18T17:09:50
+  kind: decision
+  summary: "API 参考与示例同步收口（d8）：API_REFERENCE 的版本头、已删构造入口与 loop 所有权说明更新；request/error/config/build-system/test-coverage 规格对齐；README、ROADMAP、FAQ、introduction 的测试数与平台状态更新；simple_server 版本改用编译期定义。examples 在 release-gate 的 examples 配置下全部编译。历史 CHANGELOG 与 release notes 按原样保留。"
+  source: "2026-12-18 d8 收口"
+  affects: [api-atomization-orthogonalization]
+
+- time: 2026-12-18T20:48:21
+  kind: decision
+  summary: "2026-12-18 收口：v3.0.0 方向全部条目关闭"
+  source: "2026-12-18 roadmap 收口"
+  affects: [api-atomization-orthogonalization]

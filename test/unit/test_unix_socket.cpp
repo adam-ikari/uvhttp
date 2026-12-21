@@ -183,3 +183,24 @@ TEST_F(UnixSocketTest, NotFoundRoute) {
     EXPECT_NE(resp.find("404"), std::string::npos) << resp;
     close(fd);
 }
+
+/* A bad config must be refused before the socket path is bound, and no
+ * listening handle may be left behind. Same gate as the TCP listen path,
+ * but the Unix-domain entry point had no test for it. */
+TEST_F(UnixSocketTest, InvalidConfigRejectedBeforeBind) {
+    /* The fixture already listens on path_; use a fresh server so the gate
+     * runs before any bind. */
+    uvhttp_server_t* fresh = nullptr;
+    ASSERT_EQ(uvhttp_server_new(loop_, &fresh), UVHTTP_OK);
+
+    uvhttp_config_t* config = nullptr;
+    ASSERT_EQ(uvhttp_config_new(&config), UVHTTP_OK);
+    config->max_connections = 0; /* below the documented minimum */
+    ASSERT_EQ(uvhttp_server_take_config(fresh, config), UVHTTP_OK);
+
+    std::string other = dir_ + "/other.sock";
+    EXPECT_EQ(uvhttp_server_listen_unix(fresh, other.c_str()),
+              UVHTTP_ERROR_SERVER_INVALID_CONFIG);
+
+    uvhttp_server_free(fresh);
+}

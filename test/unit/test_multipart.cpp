@@ -117,6 +117,30 @@ TEST(MultipartTest, ParsesFieldFileAndEmptyPart) {
     EXPECT_TRUE(parts[2].ended);
 }
 
+/* RFC 2046 §5.1.1: the boundary delimiter line may carry transport-padding
+ * (LWSP) between the boundary and the CRLF. Gateways that re-wrap lines emit
+ * it, and it must not leak into the next part's headers. */
+TEST(MultipartTest, BoundaryLineTransportPaddingIsAccepted) {
+    const std::string b = std::string(kBoundary);
+    std::string body;
+    body += "--" + b + " \t\r\n";
+    body += "Content-Disposition: form-data; name=\"padded\"\r\n\r\n";
+    body += "data";
+    body += "\r\n--" + b + "  \r\n";
+    body += "Content-Disposition: form-data; name=\"second\"\r\n\r\n";
+    body += "two";
+    body += "\r\n--" + b + "--\r\n";
+
+    for (size_t chunk : {0u, 1u, 5u, 64u}) {
+        std::vector<Part> parts = Parse(body, chunk);
+        ASSERT_EQ(parts.size(), 2u) << "chunk " << chunk;
+        EXPECT_EQ(parts[0].name, "padded");
+        EXPECT_EQ(parts[0].data, "data");
+        EXPECT_EQ(parts[1].name, "second");
+        EXPECT_EQ(parts[1].data, "two");
+    }
+}
+
 /* Every split point is exercised: one-byte feeds, plus a range of chunk
  * sizes around the delimiter length. Results must be identical. */
 TEST(MultipartTest, AnyChunkingGivesSameResult) {
@@ -168,6 +192,46 @@ TEST(MultipartTest, QuotedFilenameWithEscapes) {
     std::vector<Part> parts = Parse(body, 5);
     ASSERT_EQ(parts.size(), 1u);
     EXPECT_EQ(parts[0].filename, "a \"b\".txt");
+    EXPECT_EQ(parts[0].data, "x");
+}
+
+/* RFC 2045 allows a parameter value to be a token instead of a quoted
+ * string. The token ends at the header line, not at the end of the whole
+ * header block: without that, "name=field" swallows the CRLF and every
+ * following header line. */
+TEST(MultipartTest, UnquotedParameterValueStopsAtHeaderLineEnd) {
+    std::string body;
+    body += "--";
+    body += kBoundary;
+    body += "\r\nContent-Disposition: form-data; name=field\r\n\r\n";
+    body += "value";
+    body += "\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    std::vector<Part> parts = Parse(body, 0);
+    ASSERT_EQ(parts.size(), 1u);
+    EXPECT_EQ(parts[0].name, "field");
+    EXPECT_EQ(parts[0].data, "value");
+}
+
+/* A quoted parameter value may itself contain ';' and text shaped like
+ * another parameter. The parameter scan must not step inside a quoted
+ * string: with "name=\"a; filename=b\"" the filename lookup otherwise finds
+ * the ';' inside the name and the plain field is announced as a file
+ * upload. */
+TEST(MultipartTest, ParameterScanSkipsQuotedValues) {
+    std::string body;
+    body += "--";
+    body += kBoundary;
+    body += "\r\nContent-Disposition: form-data; name=\"a; filename=b\"\r\n\r\n";
+    body += "x";
+    body += "\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    std::vector<Part> parts = Parse(body, 0);
+    ASSERT_EQ(parts.size(), 1u);
+    EXPECT_EQ(parts[0].name, "a; filename=b");
+    EXPECT_EQ(parts[0].filename, "") << "名里的 '; filename=b' 不是参数";
     EXPECT_EQ(parts[0].data, "x");
 }
 
@@ -234,5 +298,135 @@ TEST(MultipartTest, CallbackAbortStopsParsing) {
     EXPECT_NE(rc, 0);
     EXPECT_EQ(parser.state, UVHTTP_MULTIPART_STATE_ERROR);
     EXPECT_FALSE(g_error.empty());
+    uvhttp_multipart_cleanup(&parser);
+}
+
+/* Boundary validation at init: empty, over-long, and control characters are
+ * rejected before any byte is parsed (the delimiter is built from it). */
+TEST(MultipartTest, RejectsInvalidBoundaries) {
+    uvhttp_multipart_parser_t parser;
+    EXPECT_EQ(uvhttp_multipart_init(
+                  &parser, "multipart/form-data; boundary=", &kCallbacks, nullptr),
+              UVHTTP_ERROR_INVALID_PARAM)
+        << "empty boundary";
+    EXPECT_EQ(uvhttp_multipart_init(
+                  &parser, "multipart/form-data; boundary=\"\"", &kCallbacks,
+                  nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    std::string too_long = "multipart/form-data; boundary=";
+    too_long.append(UVHTTP_MULTIPART_BOUNDARY_MAX + 1, 'a');
+    EXPECT_EQ(uvhttp_multipart_init(&parser, too_long.c_str(), &kCallbacks,
+                                    nullptr),
+              UVHTTP_ERROR_INVALID_PARAM)
+        << "boundary longer than UVHTTP_MULTIPART_BOUNDARY_MAX";
+
+    std::string max_ok = "multipart/form-data; boundary=";
+    max_ok.append(UVHTTP_MULTIPART_BOUNDARY_MAX, 'a');
+    EXPECT_EQ(uvhttp_multipart_init(&parser, max_ok.c_str(), &kCallbacks,
+                                    nullptr),
+              UVHTTP_OK)
+        << "exactly the maximum length is legal";
+    uvhttp_multipart_cleanup(&parser);
+
+    EXPECT_EQ(uvhttp_multipart_init(
+                  &parser, "multipart/form-data; boundary=ab\tc", &kCallbacks,
+                  nullptr),
+              UVHTTP_ERROR_INVALID_PARAM)
+        << "control character in boundary";
+}
+
+/* A boundary that is a prefix of a data line is not a delimiter: the parser
+ * must require the full delimiter, not just its first bytes. Per RFC 2046 the
+ * line after a delimiter is either a part header block or "--" (close), so
+ * the prefix line is malformed and the parse fails instead of silently
+ * splitting the part. */
+TEST(MultipartTest, BoundaryPrefixInDataIsNotADelimiter) {
+    std::string prefix(kBoundary);
+    prefix += "EXTRA";
+    std::string body;
+    body += "--";
+    body += kBoundary;
+    body += "\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\n";
+    body += "line\r\n--";
+    body += prefix;
+    body += "\r\ntail";
+    body += "\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    int rc = 0;
+    for (size_t off = 0; off < body.size() && rc == 0; off += 7) {
+        size_t n = body.size() - off < 7 ? body.size() - off : 7;
+        rc = uvhttp_multipart_feed(&parser, body.data() + off, n);
+    }
+    EXPECT_NE(rc, 0) << "a boundary prefix followed by a header line is not a "
+                       "valid delimiter line";
+    EXPECT_EQ(g_error, std::string("malformed boundary line"));
+    /* Whatever the part data captured, it must not have been split into a
+     * second part by the prefix. */
+    EXPECT_LE(g_parts.size(), 1u);
+    if (!g_parts.empty()) {
+        EXPECT_EQ(g_parts[0].data.find(prefix), std::string::npos)
+            << "prefix must not have been consumed as the delimiter";
+    }
+    uvhttp_multipart_cleanup(&parser);
+}
+
+/* A malformed part header block must fail with an error, not silently skip
+ * the part: missing Content-Disposition, missing name, or an oversized
+ * header block are the three ways an upload can be junk. */
+TEST(MultipartTest, PartWithoutContentDispositionFails) {
+    std::string body = std::string("--") + kBoundary +
+                       "\r\nX-Other: v\r\n\r\ndata\r\n--" + kBoundary +
+                       "--\r\n";
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    EXPECT_NE(uvhttp_multipart_feed(&parser, body.data(), body.size()), 0);
+    EXPECT_EQ(parser.state, UVHTTP_MULTIPART_STATE_ERROR);
+    EXPECT_EQ(g_error, "part without Content-Disposition");
+    uvhttp_multipart_cleanup(&parser);
+}
+
+TEST(MultipartTest, PartWithoutFormFieldNameFails) {
+    std::string body = std::string("--") + kBoundary +
+                       "\r\nContent-Disposition: form-data\r\n\r\ndata\r\n--" +
+                       kBoundary + "--\r\n";
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    EXPECT_NE(uvhttp_multipart_feed(&parser, body.data(), body.size()), 0);
+    EXPECT_EQ(parser.state, UVHTTP_MULTIPART_STATE_ERROR);
+    EXPECT_EQ(g_error, "part without a form field name");
+    uvhttp_multipart_cleanup(&parser);
+}
+
+TEST(MultipartTest, PartHeadersOverLimitFails) {
+    std::string body = std::string("--") + kBoundary + "\r\nX-Pad: ";
+    body.append(UVHTTP_MULTIPART_HEADER_MAX, 'a');
+    body += "\r\n\r\ndata\r\n--";
+    body += kBoundary;
+    body += "--\r\n";
+    g_parts.clear();
+    g_error.clear();
+    uvhttp_multipart_parser_t parser;
+    ASSERT_EQ(uvhttp_multipart_init(&parser, ContentType().c_str(),
+                                    &kCallbacks, nullptr),
+              UVHTTP_OK);
+    EXPECT_NE(uvhttp_multipart_feed(&parser, body.data(), body.size()), 0);
+    EXPECT_EQ(parser.state, UVHTTP_MULTIPART_STATE_ERROR);
+    EXPECT_EQ(g_error, "part headers too large");
     uvhttp_multipart_cleanup(&parser);
 }

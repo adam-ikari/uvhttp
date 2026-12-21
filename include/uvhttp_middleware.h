@@ -1,36 +1,45 @@
 /**
  * @file uvhttp_middleware.h
- * @brief 编译时零开销中间件系统
+ * @brief Compile-time zero-overhead middleware system
  *
- * 设计哲学：
- * - 链在编译期展开为静态数组，无运行时注册/查找开销
- * - 共享上下文：链内中间件共享同一个 context，链末统一清理
- * - 短路语义分两层，调用方必须按用途选对：
- *     - UVHTTP_EXECUTE_MIDDLEWARE / _CHAIN：只执行链，返回 CONTINUE/STOP。
- *       STOP 只停止链内后续中间件，**不会**跳出 handler 函数体。用于日志、
- *       计时这类即使 STOP 也无害的中间件。
- *     - UVHTTP_MIDDLEWARE_GUARD / _CHAIN_GUARD：在前者基础上，STOP 时发送
- *       当前响应并 `return UVHTTP_OK`，handler 体的副作用真正不发生。用于
- *       鉴权、限流、计费这类必须拦住的策略点。
- *   「STOP 不短路 handler 体」曾是本模块的已知缺陷；守卫宏是修复形态。
+ * Design:
+ * - The chain expands at compile time into a static array: no runtime
+ *   registration or lookup cost.
+ * - Shared context: middleware in a chain share one context, cleaned up once
+ *   at the end of the chain.
+ * - Short-circuit semantics come in two layers; callers must pick the right
+ *   one for the job:
+ *     - UVHTTP_EXECUTE_MIDDLEWARE / _CHAIN: run the chain only and return
+ *       CONTINUE/STOP. STOP only stops the remaining middleware in the chain
+ *       and does **not** leave the handler body. Use it for middleware such as
+ *       logging or timing where stopping is harmless.
+ *     - UVHTTP_MIDDLEWARE_GUARD / _CHAIN_GUARD: on top of the above, send the
+ *       current response on STOP and `return UVHTTP_OK`, so the handler body's
+ *       side effects really do not happen. Use it for policy points that must
+ *       block: authentication, rate limiting, billing.
+ *   "STOP does not short-circuit the handler body" was a known defect of this
+ *   module; the guard macros are the fix.
  *
- * 核心宏：
+ * Core macros:
  * - UVHTTP_EXECUTE_MIDDLEWARE(req, resp, mw1, mw2, ...)
- *     内联执行中间件链，表达式值为 CONTINUE(0) / STOP(1)
+ *     Run a middleware chain inline; the expression value is CONTINUE(0) /
+ *     STOP(1).
  * - UVHTTP_MIDDLEWARE_GUARD(req, resp, mw1, mw2, ...)
- *     鉴权式执行：STOP 时发响应并立即返回，必须在返回 int 的 handler 体内用
+ *     Guard-style run: send the response and return immediately on STOP. Must
+ *     be used inside a handler that returns int.
  * - UVHTTP_DEFINE_MIDDLEWARE_CHAIN(name, mw1, mw2, ...)
- *     定义可复用的中间件链（静态数组）
+ *     Define a reusable middleware chain (a static array).
  * - UVHTTP_EXECUTE_MIDDLEWARE_CHAIN / UVHTTP_MIDDLEWARE_CHAIN_GUARD
- *     预定义链对应的执行 / 守卫版本
+ *     Run / guard versions for a predefined chain.
  * - UVHTTP_DEFINE_MIDDLEWARE_HANDLER(handler)
- *     将路由处理器包装为中间件（返回 0 = CONTINUE，非 0 = STOP）
+ *     Wrap a route handler as middleware (returns 0 = CONTINUE, non-zero =
+ *     STOP).
  *
- * 用法示例：
+ * Usage example:
  * @code
  *   int my_handler(uvhttp_request_t* req, uvhttp_response_t* resp) {
  *       UVHTTP_MIDDLEWARE_GUARD(req, resp, auth_middleware);
- *       // auth 返回 STOP 时，上面这行直接 return，下面不会执行
+ *       // If auth returns STOP, the line above returns and the rest is skipped
  *       UVHTTP_EXECUTE_MIDDLEWARE(req, resp, logging_middleware);
  *       uvhttp_response_prepare(resp, 200, NULL, 0, NULL, 0);
  *       ...
@@ -67,8 +76,9 @@ typedef int (*uvhttp_middleware_handler_t)(uvhttp_request_t* request,
                                            uvhttp_middleware_context_t* ctx);
 
 /*
- * 链执行器：链内共享一个 context，正常走完或因 STOP 中断都恰好清理一次。
- * 返回 UVHTTP_MIDDLEWARE_CONTINUE(0) 或 UVHTTP_MIDDLEWARE_STOP(1)。
+ * Chain runner: one context shared across the chain, cleaned up exactly once
+ * whether the chain runs to completion or is interrupted by STOP.
+ * Returns UVHTTP_MIDDLEWARE_CONTINUE(0) or UVHTTP_MIDDLEWARE_STOP(1).
  */
 static inline int uvhttp_middleware_run(
     const uvhttp_middleware_handler_t* handlers, size_t count,
@@ -109,10 +119,13 @@ static inline int uvhttp_middleware_run(
     _UVHTTP_MW_RUN(__COUNTER__, req, resp, __VA_ARGS__)
 
 /*
- * 守卫版本：STOP 时原子地发送中间件已设置好的状态/头部/响应体，并立即从
- * handler 返回。发送走公共 uvhttp_respond：读回响应里已经准备好的字段，
- * 因此中间件应当用 uvhttp_response_prepare 写入，而不是逐步 setter。
- * handler 返回类型必须是 int（库的标准 handler 签名），否则不要用本宏。
+ * Guard version: on STOP, atomically send the status/headers/body the
+ * middleware already set and return from the handler immediately. Sending goes
+ * through the public uvhttp_respond, which reads back the fields already
+ * prepared in the response, so middleware should write with
+ * uvhttp_response_prepare rather than step-by-step setters.
+ * The handler must return int (the library's standard handler signature);
+ * otherwise do not use this macro.
  */
 #define _UVHTTP_MW_GUARD(counter, req, resp, ...)                            \
     do {                                                                     \
@@ -157,14 +170,16 @@ static inline int uvhttp_middleware_run(
 
 /**
  * UVHTTP_MIDDLEWARE_HANDLER(handler)
- * 引用由 UVHTTP_DEFINE_MIDDLEWARE_HANDLER 创建的包装器函数名。
- * 用于在 UVHTTP_EXECUTE_MIDDLEWARE 中将路由处理器作为中间件使用。
+ * Refers to the wrapper function name created by
+ * UVHTTP_DEFINE_MIDDLEWARE_HANDLER. Use it to pass a route handler as
+ * middleware in UVHTTP_EXECUTE_MIDDLEWARE.
  *
  * UVHTTP_DEFINE_MIDDLEWARE_HANDLER(handler)
- * 将 uvhttp_request_handler_t 签名适配为 uvhttp_middleware_handler_t。
- * 路由处理器返回 0 视为 CONTINUE，非 0 视为 STOP。
+ * Adapts the uvhttp_request_handler_t signature to
+ * uvhttp_middleware_handler_t. A route handler returning 0 is CONTINUE,
+ * non-zero is STOP.
  *
- * 用法：
+ * Usage:
  *   UVHTTP_DEFINE_MIDDLEWARE_HANDLER(my_handler);
  *   UVHTTP_EXECUTE_MIDDLEWARE(req, resp,
  *       auth_middleware,

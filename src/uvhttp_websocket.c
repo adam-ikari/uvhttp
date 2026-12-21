@@ -205,6 +205,20 @@ long uvhttp_ws_build_frame(uvhttp_context_t* context, uint8_t* buffer,
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* A declared payload with no bytes would put a length on the wire that
+     * the peer waits for forever. */
+    if (!payload && payload_len > 0) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
+    /* RFC 6455 §5.5: control frames carry at most 125 bytes and are never
+     * fragmented. Without this a 126+ byte Ping/Pong/Close would be encoded
+     * with length byte 126/127, i.e. an extended-length header the peer
+     * reads as payload length - a corrupt frame. */
+    if (opcode >= UVHTTP_WS_OPCODE_CLOSE && (payload_len > 125 || !fin)) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
     /* Determine real header size first so total_size matches the actual frame
      * (126/127 extended length bytes are part of the header). */
     size_t header_size;
@@ -645,6 +659,8 @@ uvhttp_error_t uvhttp_ws_send_pong(uvhttp_context_t* context,
 }
 
 /* closeconnection */
+static int uvhttp_ws_peer_close_code_valid(int code);
+
 uvhttp_error_t uvhttp_ws_close(uvhttp_context_t* context,
                                struct uvhttp_ws_connection* conn, int code,
                                const char* reason) {
@@ -667,10 +683,20 @@ uvhttp_error_t uvhttp_ws_close(uvhttp_context_t* context,
     payload[1] = code & 0xFF;
 
     uvhttp_error_t ret;
-    if (reason) {
+    if (!uvhttp_ws_peer_close_code_valid(code)) {
+        /* RFC 6455 §7.4.1: 1005/1006/1015 and unregistered codes MUST NOT be
+         * put on the wire. Send an empty Close (no status code) - the only
+         * honest representation of "closing without a valid status". */
+        uint8_t empty = 0;
+        ret = uvhttp_ws_send_frame(context, conn, &empty, 0,
+                                   UVHTTP_WS_OPCODE_CLOSE);
+    } else if (reason) {
         size_t reason_len = strlen(reason);
-        if (reason_len > 125) {
-            reason_len = 125;
+        /* A close frame is a control frame: 2-byte code + reason must stay
+         * within 125 bytes, so the reason is capped at 123. A longer one
+         * would set the length byte to 126/127 and corrupt the frame. */
+        if (reason_len > 123) {
+            reason_len = 123;
         }
         memcpy(payload + 2, reason, reason_len);
 
@@ -812,14 +838,19 @@ static uvhttp_error_t uvhttp_ws_fragment_append(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
-    /* Grow only when needed; double with overflow guards. */
-    if (payload_len > conn->fragmented_capacity - conn->fragmented_size) {
+    /* Grow only when needed; double with overflow guards. The first
+     * fragment allocates even when it is empty: fragmented_message != NULL
+     * is the "message in progress" state, and a zero-length first fragment
+     * is legal (RFC 6455 §5.4). */
+    if (conn->fragmented_message == NULL ||
+        payload_len > conn->fragmented_capacity - conn->fragmented_size) {
         size_t required = conn->fragmented_size + payload_len;
         size_t new_capacity = conn->fragmented_capacity;
         if (new_capacity == 0) {
-            /* first fragment: start at the exact required size, otherwise
-             * doubling 0 stays 0 forever (infinite loop) */
-            new_capacity = required;
+            /* first fragment: start at the exact required size, at least
+             * one byte so an empty fragment still records the state;
+             * otherwise doubling 0 stays 0 forever (infinite loop) */
+            new_capacity = required ? required : 1;
         } else {
             while (new_capacity < required) {
                 if (new_capacity > SIZE_MAX / 2) {
@@ -837,10 +868,83 @@ static uvhttp_error_t uvhttp_ws_fragment_append(
         conn->fragmented_capacity = new_capacity;
     }
 
-    memcpy(conn->fragmented_message + conn->fragmented_size, payload,
-           payload_len);
-    conn->fragmented_size += payload_len;
+    /* payload is NULL for an empty frame (the caller only points it into the
+     * receive buffer when payload_length > 0); memcpy with a NULL source is
+     * undefined behavior even when the length is zero. */
+    if (payload_len > 0) {
+        if (!payload) {
+            return UVHTTP_ERROR_INVALID_PARAM;
+        }
+        memcpy(conn->fragmented_message + conn->fragmented_size, payload,
+               payload_len);
+        conn->fragmented_size += payload_len;
+    }
     return UVHTTP_OK;
+}
+
+/* Strict UTF-8 (RFC 3629): rejects truncated sequences, overlong forms,
+ * UTF-16 surrogates and code points above U+10FFFF. RFC 6455 §5.6 requires
+ * text messages and close reasons to be valid UTF-8. */
+static int uvhttp_ws_utf8_valid(const uint8_t* s, size_t n) {
+    size_t i = 0;
+    while (i < n) {
+        uint8_t c = s[i];
+        if (c < 0x80) {
+            i++;
+            continue;
+        }
+        size_t need;
+        uint32_t cp;
+        uint32_t min;
+        if ((c & 0xE0) == 0xC0) {
+            need = 1;
+            cp = c & 0x1F;
+            min = 0x80;
+        } else if ((c & 0xF0) == 0xE0) {
+            need = 2;
+            cp = c & 0x0F;
+            min = 0x800;
+        } else if ((c & 0xF8) == 0xF0) {
+            need = 3;
+            cp = c & 0x07;
+            min = 0x10000;
+        } else {
+            return 0; /* continuation byte or 0xF8+ lead */
+        }
+        if (need > n - 1 - i) {
+            return 0; /* truncated sequence */
+        }
+        for (size_t k = 1; k <= need; ++k) {
+            uint8_t cc = s[i + k];
+            if ((cc & 0xC0) != 0x80) {
+                return 0;
+            }
+            cp = (cp << 6) | (cc & 0x3F);
+        }
+        if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+            return 0;
+        }
+        i += need + 1;
+    }
+    return 1;
+}
+
+/* RFC 6455 §7.4 + the IANA close-code registry: the codes a peer is allowed
+ * to put on the wire. 1004 is reserved; 1005 (no status), 1006 (abnormal)
+ * and 1015 (TLS handshake failure) exist for local reporting only and MUST
+ * NOT be sent. 1012-1014 are registered, 3000-4999 are library/application
+ * ranges. 0-999, 1016-2999 and 5000+ are invalid. */
+static int uvhttp_ws_peer_close_code_valid(int code) {
+    if (code >= 1000 && code <= 1003) {
+        return 1;
+    }
+    if (code >= 1007 && code <= 1014) {
+        return 1;
+    }
+    if (code >= 3000 && code <= 4999) {
+        return 1;
+    }
+    return 0;
 }
 
 /* process received data */
@@ -854,6 +958,12 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
     if (conn->recv_buffer_pos + len > conn->recv_buffer_size) {
         /* buffer insufficient, need to expand */
         size_t new_size = conn->recv_buffer_size;
+        if (new_size == 0) {
+            /* Doubling a zero-sized buffer never grows: a zero-initialized
+             * public struct (no uvhttp_ws_connection_create) would spin here
+             * forever. Start from the default. */
+            new_size = UVHTTP_WEBSOCKET_DEFAULT_RECV_BUFFER_SIZE;
+        }
 
         /* check if exceeds maximum limit */
         if (new_size > SIZE_MAX / 2) {
@@ -933,6 +1043,13 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
             if (header.payload_length > 125 || !header.fin) {
                 return UVHTTP_ERROR_INVALID_PARAM;
             }
+            /* RFC 6455 §5.5.1: a Close frame body is either empty or holds
+             * at least a 2-byte status code; a 1-byte body is a protocol
+             * error. */
+            if (header.opcode == UVHTTP_WS_OPCODE_CLOSE &&
+                header.payload_length == 1) {
+                return UVHTTP_ERROR_INVALID_PARAM;
+            }
         }
 
         /* RFC 6455 §5.1: client-to-server frames MUST be masked; a server
@@ -1010,6 +1127,11 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
                     }
                 } else {
                     /* complete message */
+                    if (header.opcode == UVHTTP_WS_OPCODE_TEXT &&
+                        !uvhttp_ws_utf8_valid(payload,
+                                              (size_t)header.payload_length)) {
+                        return UVHTTP_ERROR_INVALID_DATA;
+                    }
                     if (conn->on_message) {
                         conn->on_message(conn, (const char*)payload,
                                          (size_t)header.payload_length,
@@ -1030,7 +1152,14 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
                     return UVHTTP_ERROR_INVALID_PARAM;
                 }
                 if (header.fin) {
-                    /* message complete — deliver and reset */
+                    /* message complete — deliver and reset. Text messages
+                     * are validated as a whole (a multi-byte sequence may
+                     * straddle fragments), per RFC 6455 §5.6. */
+                    if (conn->fragmented_opcode == UVHTTP_WS_OPCODE_TEXT &&
+                        !uvhttp_ws_utf8_valid(conn->fragmented_message,
+                                              conn->fragmented_size)) {
+                        return UVHTTP_ERROR_INVALID_DATA;
+                    }
                     if (conn->on_message) {
                         conn->on_message(
                             conn, (const char*)conn->fragmented_message,
@@ -1044,6 +1173,21 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
             }
         } else if (header.opcode == UVHTTP_WS_OPCODE_CLOSE) {
             /* closeframe */
+            if (header.payload_length >= 2) {
+                int peer_code = (payload[0] << 8) | payload[1];
+                if (!uvhttp_ws_peer_close_code_valid(peer_code)) {
+                    /* RFC 6455 §7.4: a code outside the registry ranges is a
+                     * protocol error. Failing here also keeps the echo below
+                     * from ever sending 1005/1006/1015 back. */
+                    return UVHTTP_ERROR_INVALID_PARAM;
+                }
+            }
+            if (header.payload_length > 2 &&
+                !uvhttp_ws_utf8_valid(payload + 2,
+                                      (size_t)header.payload_length - 2)) {
+                /* RFC 6455 §5.5.1: the close reason must be valid UTF-8. */
+                return UVHTTP_ERROR_INVALID_DATA;
+            }
             int close_code = 1000;
             /* A slice of recv_buffer is not NUL-terminated: an embedder's
              * on_close using %s or strlen read past the frame into adjacent
@@ -1121,9 +1265,17 @@ uvhttp_error_t uvhttp_ws_process_data(struct uvhttp_ws_connection* conn,
                                         payload, header.payload_length);
                 }
             }
+        } else if (header.opcode == UVHTTP_WS_OPCODE_PONG) {
+            /* A Pong answers our Ping: clear the heartbeat's pending flag
+             * through the same activity update the data path uses. Without
+             * this an idle but healthy client is closed after ping_timeout.
+             */
+            uvhttp_ws_wrapper_t* wrapper =
+                (uvhttp_ws_wrapper_t*)conn->user_data;
+            if (wrapper && wrapper->conn && wrapper->conn->server) {
+                uvhttp_server_ws_update_activity(wrapper->conn->server, conn);
+            }
         }
-        /* PONG frame usually does not need special processing */
-
         /* remove processed frame from buffer */
         size_t remaining = conn->recv_buffer_pos - total_frame_size;
         if (remaining > 0) {
@@ -1148,31 +1300,6 @@ void uvhttp_ws_set_callbacks(struct uvhttp_ws_connection* conn,
     conn->on_message = on_message;
     conn->on_close = on_close;
     conn->on_error = on_error;
-}
-
-/* triggermessagecallback */
-__attribute__((unused)) static void uvhttp_ws_trigger_message_callback(
-    struct uvhttp_ws_connection* conn, const uint8_t* data, size_t len,
-    uvhttp_ws_opcode_t opcode) {
-    if (conn && conn->on_message) {
-        conn->on_message(conn, (const char*)data, len, opcode);
-    }
-}
-
-/* triggerclosecallback */
-__attribute__((unused)) static void uvhttp_ws_trigger_close_callback(
-    struct uvhttp_ws_connection* conn, int code, const char* reason) {
-    if (conn && conn->on_close) {
-        conn->on_close(conn, code, reason);
-    }
-}
-
-/* triggererrorcallback */
-__attribute__((unused)) static void uvhttp_ws_trigger_error_callback(
-    struct uvhttp_ws_connection* conn, int error_code, const char* error_msg) {
-    if (conn && conn->on_error) {
-        conn->on_error(conn, error_code, error_msg);
-    }
 }
 
 /* ========== Protocol upgrade framework integration ========== */

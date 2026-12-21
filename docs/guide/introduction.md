@@ -15,7 +15,7 @@ UVHTTP is an **event-driven HTTP server library** for C, built on libuv:
 - Memory and CPU use stay small through zero-copy
 - It builds for 64-bit and 32-bit embedded targets
 - The API is clean, and error handling is built in
-- The production build has zero warnings, passes 119/119 tests, and is verified under ASan/UBSan with security-first defaults
+- The production build has zero warnings, passes 143/143 CTest targets in the default build, and is verified under ASan/UBSan with security-first defaults
 
 ### Core Philosophy
 
@@ -261,10 +261,10 @@ The project uses the MIT License; see the [LICENSE](https://github.com/adam-ikar
 
 | Platform | Version | Status |
 |----------|---------|--------|
-| Linux x86_64 | 3.0.0 | ✅ Stable |
-| Linux i386 | 3.0.0 | ✅ Stable |
-| macOS x86_64 | — | 📋 Planned |
-| macOS ARM64 | — | 📋 Planned |
+| Linux x86_64 | 3.2.0 | ✅ Stable |
+| Linux i386 | 3.2.0 | ✅ Stable |
+| macOS x86_64 | 3.2.0 | ✅ Built on CI (non-blocking) |
+| macOS ARM64 | 3.2.0 | ✅ Built on CI (non-blocking) |
 | Windows x86_64 | — | 📋 Planned |
 
 ### Compiler Support

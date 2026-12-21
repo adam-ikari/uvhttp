@@ -46,6 +46,9 @@ struct uvhttp_tls_context {
     uvhttp_tls_sni_entry_t sni[UVHTTP_TLS_SNI_MAX];
     int is_server;
     int initialized;
+    /* IANA ids for the TLS 1.3 suites the caller selected; mbedTLS keeps the
+     * pointer, so this has to outlive the config. */
+    int* tls13_cipher_suites;
 };
 
 /* Custom network callback — handles EINTR (retry) and maps ECONNRESET/EPIPE
@@ -244,6 +247,8 @@ void uvhttp_tls_context_free(uvhttp_tls_context_t* ctx) {
     }
     mbedtls_entropy_free(&ctx->entropy);
     mbedtls_ctr_drbg_free(&ctx->ctr_drbg);
+    /* The ssl config points at these ids; free them with the config. */
+    uvhttp_free(ctx->tls13_cipher_suites);
 
     uvhttp_free(ctx);
 }
@@ -292,14 +297,13 @@ uvhttp_error_t uvhttp_tls_context_add_certificate(uvhttp_tls_context_t* ctx,
         return UVHTTP_ERROR_TLS_INVALID_PARAM;
     }
 
-    /* Replace an existing entry for the same hostname, else take a free one. */
+    /* Replacing an existing entry for the same hostname, else take a free
+     * one. Nothing is released here: a failed replace must keep the old
+     * certificate working. */
     int slot = -1;
     for (size_t i = 0; i < UVHTTP_TLS_SNI_MAX; ++i) {
         uvhttp_tls_sni_entry_t* e = &ctx->sni[i];
         if (e->used && strcasecmp(e->hostname, hostname) == 0) {
-            mbedtls_x509_crt_free(&e->cert);
-            mbedtls_pk_free(&e->key);
-            e->used = 0;
             slot = (int)i;
             break;
         }
@@ -311,20 +315,30 @@ uvhttp_error_t uvhttp_tls_context_add_certificate(uvhttp_tls_context_t* ctx,
         return UVHTTP_ERROR_TLS_CONTEXT; /* table full */
     }
 
-    uvhttp_tls_sni_entry_t* e = &ctx->sni[slot];
-    mbedtls_x509_crt_init(&e->cert);
-    mbedtls_pk_init(&e->key);
+    /* Parse into temporaries first; only a fully parsed pair is installed. */
+    mbedtls_x509_crt cert;
+    mbedtls_pk_context key;
+    mbedtls_x509_crt_init(&cert);
+    mbedtls_pk_init(&key);
 
-    int ret = mbedtls_x509_crt_parse_file(&e->cert, cert_file);
+    int ret = mbedtls_x509_crt_parse_file(&cert, cert_file);
     if (ret == 0) {
-        ret = mbedtls_pk_parse_keyfile(&e->key, key_file, NULL,
+        ret = mbedtls_pk_parse_keyfile(&key, key_file, NULL,
                                       mbedtls_ctr_drbg_random, &ctx->ctr_drbg);
     }
     if (ret != 0) {
-        mbedtls_x509_crt_free(&e->cert);
-        mbedtls_pk_free(&e->key);
+        mbedtls_x509_crt_free(&cert);
+        mbedtls_pk_free(&key);
         return UVHTTP_ERROR_TLS_CERT;
     }
+
+    uvhttp_tls_sni_entry_t* e = &ctx->sni[slot];
+    if (e->used) {
+        mbedtls_x509_crt_free(&e->cert);
+        mbedtls_pk_free(&e->key);
+    }
+    e->cert = cert; /* ownership moved; cert must not be freed here */
+    e->key = key;
     snprintf(e->hostname, sizeof(e->hostname), "%s", hostname);
     e->used = 1;
     return UVHTTP_OK;
@@ -362,14 +376,21 @@ uvhttp_error_t uvhttp_tls_context_enable_client_auth(uvhttp_tls_context_t* ctx,
     return UVHTTP_OK;
 }
 
+/* Not expressible on this mbedTLS: 3.6 has no chain-depth knob --
+ * mbedtls_x509_crt_verify() walks the chain with its own internal budget and
+ * the ssl config only takes the trust anchor (mbedtls_ssl_conf_ca_chain).
+ * Accepting a depth and doing nothing would be the silent no-op this project
+ * removes, so say it plainly. depth == 0 keeps the default and is a real
+ * no-op by definition. */
 uvhttp_error_t uvhttp_tls_context_set_verify_depth(uvhttp_tls_context_t* ctx,
                                                    int depth) {
-    if (!ctx) {
+    if (!ctx || depth < 0) {
         return UVHTTP_ERROR_TLS_INVALID_PARAM;
     }
-
-    (void)depth;
-    return UVHTTP_OK;
+    if (depth == 0) {
+        return UVHTTP_OK;
+    }
+    return UVHTTP_ERROR_NOT_SUPPORTED;
 }
 
 // TLSsafeconfig
@@ -530,47 +551,63 @@ int uvhttp_tls_verify_peer_cert(mbedtls_ssl_context* ssl) {
     return (flags == 0) ? 1 : 0;
 }
 
+/* Length-delimited, case-insensitive match of a certificate identifier
+ * (CN or dNSName SAN) against the requested host. A left-most "*." label
+ * matches exactly one host label (RFC 6125 §6.4.3). */
+static int tls_name_matches(const unsigned char* presented,
+                            size_t presented_len, const char* host,
+                            size_t host_len) {
+    if (!presented || presented_len == 0 || host_len == 0) {
+        return 0;
+    }
+    const char* name = (const char*)presented;
+    if (presented_len > 2 && name[0] == '*' && name[1] == '.') {
+        const char* dot = (const char*)memchr(host, '.', host_len);
+        if (!dot || dot == host) {
+            return 0; /* the wildcard needs one non-empty label before '.' */
+        }
+        size_t suffix_len = presented_len - 1; /* skip the '*' */
+        if (host_len - (size_t)(dot - host) != suffix_len) {
+            return 0;
+        }
+        return strncasecmp(dot, name + 1, suffix_len) == 0;
+    }
+    return presented_len == host_len && strncasecmp(name, host, host_len) == 0;
+}
+
 int uvhttp_tls_verify_hostname(mbedtls_x509_crt* cert, const char* hostname) {
-    if (!cert || !hostname) {
+    if (!cert || !hostname || hostname[0] == '\0') {
+        return 0;
+    }
+    size_t host_len = strlen(hostname);
+
+    /* RFC 6125 §6.4.4: when the certificate carries dNSName SANs they are
+     * authoritative; the subject CN must be ignored even if it matches.
+     * The SAN buffer is length-delimited, not NUL-terminated, and non-DNS
+     * SAN types (email, URI, IP) are not hostnames. */
+    int has_dns_san = 0;
+    for (const mbedtls_x509_sequence* san = &cert->subject_alt_names; san;
+         san = san->next) {
+        if (san->buf.tag != MBEDTLS_X509_SAN_DNS_NAME || !san->buf.p) {
+            continue;
+        }
+        has_dns_san = 1;
+        if (tls_name_matches(san->buf.p, san->buf.len, hostname, host_len)) {
+            return 1;
+        }
+    }
+    if (has_dns_san) {
         return 0;
     }
 
-    // use hostname verification function provided by mbedtls
-    const mbedtls_x509_crt* peer_cert = cert;
-    const mbedtls_x509_name* name = &peer_cert->subject;
-
-    // CN OID (2.5.4.3)
+    /* CN fallback (OID 2.5.4.3) only when no dNSName SAN exists. */
     const unsigned char cn_oid[] = {0x55, 0x04, 0x03};
-
-    // check Common Name (CN)
-    while (name != NULL) {
-        if (name->oid.len == 3 && memcmp(name->oid.p, cn_oid, 3) == 0) {
-            const char* cn = (const char*)name->val.p;
-            size_t cn_len = name->val.len;
-
-            // simple exact match (production environment should support
-            // wildcards)
-            if (strlen(hostname) == cn_len &&
-                strncasecmp(cn, hostname, cn_len) == 0) {
-                return 1;
-            }
+    for (const mbedtls_x509_name* name = &cert->subject; name;
+         name = name->next) {
+        if (name->oid.len == 3 && memcmp(name->oid.p, cn_oid, 3) == 0 &&
+            tls_name_matches(name->val.p, name->val.len, hostname, host_len)) {
+            return 1;
         }
-        name = name->next;
-    }
-
-    // check Subject Alternative Names (SAN)
-    const mbedtls_x509_sequence* san = &peer_cert->subject_alt_names;
-    while (san != NULL) {
-        const mbedtls_x509_buf* san_buf = &san->buf;
-
-        // DNS name
-        if (san_buf->len > 0 && san_buf->p != NULL) {
-            const char* san_str = (const char*)san_buf->p;
-            if (strcasecmp(san_str, hostname) == 0) {
-                return 1;
-            }
-        }
-        san = san->next;
     }
 
     return 0;
@@ -609,8 +646,10 @@ int uvhttp_tls_get_cert_subject(mbedtls_x509_crt* cert, char* buf,
         return 0;
     }
 
-    mbedtls_x509_dn_gets(buf, buf_size, &cert->subject);
-    return strlen(buf);
+    /* A truncated DN reported as success is worse than the error: callers
+     * print the result as the peer identity. */
+    int ret = mbedtls_x509_dn_gets(buf, buf_size, &cert->subject);
+    return ret < 0 ? 0 : ret;
 }
 
 int uvhttp_tls_get_cert_issuer(mbedtls_x509_crt* cert, char* buf,
@@ -619,8 +658,8 @@ int uvhttp_tls_get_cert_issuer(mbedtls_x509_crt* cert, char* buf,
         return 0;
     }
 
-    mbedtls_x509_dn_gets(buf, buf_size, &cert->issuer);
-    return strlen(buf);
+    int ret = mbedtls_x509_dn_gets(buf, buf_size, &cert->issuer);
+    return ret < 0 ? 0 : ret;
 }
 
 int uvhttp_tls_get_cert_serial(mbedtls_x509_crt* cert, char* buf,
@@ -629,8 +668,8 @@ int uvhttp_tls_get_cert_serial(mbedtls_x509_crt* cert, char* buf,
         return 0;
     }
 
-    mbedtls_x509_serial_gets(buf, buf_size, &cert->serial);
-    return strlen(buf);
+    int ret = mbedtls_x509_serial_gets(buf, buf_size, &cert->serial);
+    return ret < 0 ? 0 : ret;
 }
 
 // certificate revocation check
@@ -642,10 +681,16 @@ uvhttp_error_t uvhttp_tls_context_enable_crl_checking(uvhttp_tls_context_t* ctx,
 
     // enable CRL check in mbedTLS 3.x version
     if (enable) {
-        mbedtls_x509_crl_init(&ctx->crl);
+        /* Do NOT re-init ctx->crl here: it is zeroed at context creation and
+         * re-initializing after uvhttp_tls_load_crl_file would wipe the
+         * parsed CRL (leaking it and silently detaching it from the verify
+         * config) while authmode stays REQUIRED. */
         mbedtls_ssl_conf_authmode(&ctx->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
     } else {
-        mbedtls_ssl_conf_authmode(&ctx->conf, MBEDTLS_SSL_VERIFY_NONE);
+        /* Detach the CRL instead of disabling verification: authmode may be
+         * REQUIRED because client auth (mTLS) is on, and setting it to
+         * VERIFY_NONE here would silently drop certificate checking. */
+        mbedtls_ssl_conf_ca_chain(&ctx->conf, &ctx->cacert, NULL);
     }
 
     return UVHTTP_OK;
@@ -676,20 +721,74 @@ uvhttp_error_t uvhttp_tls_context_enable_tls13(uvhttp_tls_context_t* ctx,
     }
 
     if (enable) {
-        mbedtls_ssl_conf_min_version(&ctx->conf, MBEDTLS_SSL_MAJOR_VERSION_3,
-                                     MBEDTLS_SSL_MINOR_VERSION_4);
+        /* Offer 1.3 without dropping 1.2: raising the MINIMUM version (the
+         * old behaviour) rejects every TLS 1.2-only client. */
+        mbedtls_ssl_conf_max_tls_version(&ctx->conf,
+                                         MBEDTLS_SSL_VERSION_TLS1_3);
     } else {
-        mbedtls_ssl_conf_min_version(&ctx->conf, MBEDTLS_SSL_MAJOR_VERSION_3,
-                                     MBEDTLS_SSL_MINOR_VERSION_3);
+        mbedtls_ssl_conf_max_tls_version(&ctx->conf,
+                                         MBEDTLS_SSL_VERSION_TLS1_2);
     }
 
     return UVHTTP_OK;
 }
 
+/* Takes mbedTLS ciphersuite names (`MBEDTLS_TLS1_3_...`), comma separated.
+ * mbedTLS wants IANA numeric ids in a 0-terminated array it does not copy, so
+ * the ids live in the context for as long as the ssl config does. */
 uvhttp_error_t uvhttp_tls_context_set_tls13_cipher_suites(
     uvhttp_tls_context_t* ctx, const char* cipher_suites) {
-    (void)ctx;
-    (void)cipher_suites;
+    if (!ctx || !cipher_suites) {
+        return UVHTTP_ERROR_TLS_INVALID_PARAM;
+    }
+
+    const int* known = mbedtls_ssl_list_ciphersuites();
+    int count = 0;
+    for (const int* c = known; *c != 0; c++) {
+        count++;
+    }
+    int* ids = uvhttp_calloc((size_t)count + 1, sizeof(int));
+    if (!ids) {
+        return UVHTTP_ERROR_OUT_OF_MEMORY;
+    }
+
+    int n = 0;
+    const char* p = cipher_suites;
+    while (*p && n < count) {
+        const char* comma = strchr(p, ',');
+        size_t len = comma ? (size_t)(comma - p) : strlen(p);
+        while (len > 0 && (*p == ' ' || *p == '\t')) { p++; len--; }
+        while (len > 0 && (p[len - 1] == ' ' || p[len - 1] == '\t')) { len--; }
+        if (len > 0) {
+            int found = 0;
+            for (const int* c = known; *c != 0; c++) {
+                const char* name = mbedtls_ssl_get_ciphersuite_name(*c);
+                if (name && strlen(name) == len && strncmp(name, p, len) == 0) {
+                    ids[n++] = *c;
+                    found = 1;
+                    break;
+                }
+            }
+            if (!found) {
+                uvhttp_free(ids);
+                return UVHTTP_ERROR_TLS_INVALID_PARAM;
+            }
+        }
+        if (!comma) break;
+        p = comma + 1;
+    }
+
+    /* An empty list would install a ciphersuite array containing only the
+     * terminator, disabling every suite on this context. Reject it (and keep
+     * the previous list) instead of returning OK for a broken config. */
+    if (n == 0) {
+        uvhttp_free(ids);
+        return UVHTTP_ERROR_TLS_INVALID_PARAM;
+    }
+
+    uvhttp_free(ctx->tls13_cipher_suites);
+    ctx->tls13_cipher_suites = ids;
+    mbedtls_ssl_conf_ciphersuites(&ctx->conf, ids);
     return UVHTTP_OK;
 }
 
@@ -701,10 +800,13 @@ uvhttp_error_t uvhttp_tls_context_enable_early_data(uvhttp_tls_context_t* ctx,
 
     // early data (0-RTT) support in mbedTLS 3.x
     // note: early data may bring replay attack risk
-    // current version disables early data to ensure safety
+    // The mbedTLS build we ship is compiled without MBEDTLS_SSL_EARLY_DATA,
+    // so the API does not exist and 0-RTT cannot be offered either way.
+    // Reporting OK for a setting that is never applied is the silent-no-op
+    // this project removes: say it is not supported instead.
     (void)enable;
 
-    return UVHTTP_OK;
+    return UVHTTP_ERROR_NOT_SUPPORTED;
 }
 
 // session ticket optimization
@@ -718,8 +820,15 @@ uvhttp_error_t uvhttp_tls_context_set_ticket_key(uvhttp_tls_context_t* ctx,
     // session resume in mbedTLS 3.x implemented via session cache
     // session ticket key managed internally, no need to manually set
     // use mbedtls_ssl_cache_context for session cache
+    //
+    // The shipped mbedTLS build owns its ticket keys, so the key passed here
+    // cannot be applied. Returning OK for a setting that never takes effect
+    // is the silent no-op this project removes: report not supported instead
+    // (same as uvhttp_tls_context_enable_early_data).
+    (void)key;
+    (void)key_len;
 
-    return UVHTTP_OK;
+    return UVHTTP_ERROR_NOT_SUPPORTED;
 }
 
 uvhttp_error_t uvhttp_tls_context_rotate_ticket_key(uvhttp_tls_context_t* ctx) {
@@ -729,8 +838,10 @@ uvhttp_error_t uvhttp_tls_context_rotate_ticket_key(uvhttp_tls_context_t* ctx) {
 
     // session ticket key rotation in mbedTLS 3.x managed internally
     // session cache will automatically process key rotation
-
-    return UVHTTP_OK;
+    //
+    // Nothing can be rotated from here (see set_ticket_key): say so instead
+    // of reporting success.
+    return UVHTTP_ERROR_NOT_SUPPORTED;
 }
 
 uvhttp_error_t uvhttp_tls_context_set_ticket_lifetime(uvhttp_tls_context_t* ctx,

@@ -17,6 +17,8 @@
 #    include "uvhttp_error.h"
 #    include "uvhttp_tls.h"
 
+#    include "test_cert_path.h"
+
 #    include <errno.h>
 #    include <fcntl.h>
 #    include <mbedtls/net_sockets.h>
@@ -28,7 +30,9 @@
 
 namespace {
 
-const char* CertDir() { return "../test/certs/"; }
+std::string CertDir() {
+    return uvhttp_test_cert_dir();
+}
 
 int SockSend(void* ctx, const unsigned char* buf, size_t len) {
     int fd = *(int*)ctx;
@@ -109,12 +113,17 @@ class TlsSniTest : public ::testing::Test {
 
     /* Runs one handshake with the client announcing @p hostname (NULL = no
      * SNI) and returns the subject of the certificate the server presented. */
-    std::string Handshake(const char* hostname) {
+    std::string Handshake(const char* hostname, bool use_setup_ssl = false) {
         mbedtls_ssl_context* server_ssl = uvhttp_tls_create_ssl(ctx_);
         if (!server_ssl) {
             return "";
         }
-        mbedtls_ssl_set_bio(server_ssl, &fds_[0], SockSend, SockRecv, nullptr);
+        if (use_setup_ssl) {
+            EXPECT_EQ(uvhttp_tls_setup_ssl(server_ssl, &fds_[0]), UVHTTP_OK);
+        } else {
+            mbedtls_ssl_set_bio(server_ssl, &fds_[0], SockSend, SockRecv,
+                                nullptr);
+        }
         mbedtls_ssl_set_bio(&client_, &fds_[1], SockSend, SockRecv, nullptr);
         if (hostname) {
             mbedtls_ssl_set_hostname(&client_, hostname);
@@ -160,9 +169,9 @@ class TlsSniTest : public ::testing::Test {
 
     int fds_[2] = {-1, -1};
     uvhttp_tls_context_t* ctx_ = nullptr;
-    mbedtls_ssl_context client_;
-    mbedtls_ssl_config client_conf_;
-    mbedtls_x509_crt ca_;
+    mbedtls_ssl_context client_{};
+    mbedtls_ssl_config client_conf_{};
+    mbedtls_x509_crt ca_{};
 };
 
 }  // namespace
@@ -196,6 +205,14 @@ TEST_F(TlsSniTest, HostnameMatchIsCaseInsensitive) {
               UVHTTP_OK);
     std::string subject = Handshake("second.example");
     EXPECT_NE(subject.find("second.example"), std::string::npos) << subject;
+}
+
+/* uvhttp_tls_setup_ssl is the public way to attach a socket to an SSL
+ * context; it installs the library's own BIO callbacks. Driving a real
+ * handshake through it keeps that API and its send/recv wrappers alive. */
+TEST_F(TlsSniTest, SetupSslDrivesHandshakeOverFd) {
+    std::string subject = Handshake(nullptr, true);
+    EXPECT_NE(subject.find("localhost"), std::string::npos) << subject;
 }
 
 TEST_F(TlsSniTest, AddCertificateValidatesInput) {

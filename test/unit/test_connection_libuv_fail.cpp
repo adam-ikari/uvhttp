@@ -175,16 +175,7 @@ TEST_F(UvhttpConnectionMockTest, ServerMaxConnectionsFieldIsAuthoritative) {
     EXPECT_GT(close_after, close_before);
 }
 
-/* ========== Server new_with_loop failure ========== */
 
-TEST_F(UvhttpConnectionMockTest, ServerNewWithLoopLoopInitFails) {
-    libuv_mock_set_uv_loop_init_result(-1);
-
-    uvhttp_server_t* srv = nullptr;
-    uvhttp_error_t err = uvhttp_server_new_with_loop(&srv);
-    EXPECT_NE(err, UVHTTP_OK);
-    EXPECT_EQ(srv, nullptr);
-}
 /* ========== uvhttp_connection_start_timeout timer failure ========== */
 
 /*

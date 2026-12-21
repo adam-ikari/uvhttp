@@ -15,25 +15,32 @@ prereleases.
 | `ci-pr.yml` | PR opened/synchronized/reopened against `main` | Compile, cppcheck, test-validity check, doc sync/links, build matrix. **Does not run tests.** |
 | `ci-release-gate.yml` | GitHub release published (stable or prerelease), or manual dispatch | Build, fast tests, tested build matrix, ASan gate. Skips `nightly-*` tags. |
 | `ci-benchmark.yml` | Release published (non-nightly), or manual dispatch | Same-runner paired benchmark regression gate. |
-| `ci-nightly.yml` | Daily 00:00 UTC, or manual dispatch | All-on build, security scan, coverage, stress, UBSan, failure issue. |
+| `ci-nightly.yml` | Daily 00:00 UTC, or manual dispatch | All-on build, security scan, coverage, stress, UBSan, TSAN, failure issue. |
 | `ci-fuzz.yml` | Daily 03:17 UTC, or manual dispatch | libFuzzer harness runs. |
 | `weekly-retro-check.yml` | Friday 11:00 UTC, or manual dispatch | Checks that `docs/dev/weekly/<YYYY>-W<WW>.md` exists. |
 | `deploy-docs.yml` | Push to `main` touching docs paths, or manual dispatch | Doxygen + API Markdown + VitePress build, deploy to GitHub Pages. |
 
 ## Pull Requests (`ci-pr.yml`)
 
-Four gates run on every PR:
+Gates that run on every PR (`ci-pr.yml`):
 
 - **`ubuntu-build`** — Release build with `BUILD_EXAMPLES=ON`, zero-warning
-  check, artifact upload.
+  check, an installed-package consumer smoke test (CMake `find_package` and
+  `pkg-config`), the `add_subdirectory` embedding example built and queried
+  over HTTP, artifact upload.
+- **`macos-build`** — compile-only on `macos-latest`; non-blocking because the
+  runner queue can cancel it.
 - **`code-quality-check`** — cppcheck over `src/` with `--error-exitcode=1`,
   plus `scripts/ci/check_test_validity.py --strict` to reject always-green
   tests.
 - **`doc-sync-check`** — for EN docs changed outside `docs/zh/`, `docs/api/`,
   `docs/dev/`, and `docs/spec/`, runs `scripts/check-doc-sync.sh --check`;
   always runs `scripts/check-links.sh` and `scripts/check-brain.sh`.
-- **`build-matrix`** — compiles five configurations: `all-on`, `minimal`,
-  `router-cache`, `static-files`, and `no-compression`.
+- **`build-matrix`** — compiles ten configurations: `all-on`, `minimal`,
+  `router-cache`, `static-files`, `no-compression`, `custom-alloc`,
+  `async-stop`, `dev-mode`, `mimalloc`, and `no-tests`.
+- **`build-32bit`** — full i386 build of the library, vendored dependencies,
+  tests, and a minimal consumer link.
 
 Tests intentionally do not run here. Run them locally:
 
@@ -52,8 +59,11 @@ Jobs:
 
 - **`ubuntu-build`** — Release build with examples.
 - **`ubuntu-test-fast`** — fast suite through the reusable `run-tests` action.
-- **`build-matrix`** — all-on, router-cache, static-files, and no-compression
-  run fast tests; the `minimal` configuration is compile-only.
+- **`build-matrix`** — twelve configurations: all-on, minimal, router-cache,
+  static-files, no-compression, custom-alloc, tls-only, async-stop, lto,
+  dev-mode, and mimalloc run fast tests; examples-static is compile-only
+  (the default examples build skips `04_static_files` behind the feature
+  gate).
 - **`asan-gate`** — Debug + ASan with static files and router cache enabled,
   full suite, serial execution.
 - **`generate-summary`** — aggregates results.
@@ -70,11 +80,49 @@ event, so a red benchmark blocks promotion to a stable release.
 - coverage (`lcov`, report artifact, Codecov upload);
 - stress tests;
 - UBSan tests;
+- TSAN tests (data races; the fixtures were made race-free first);
 - an issue is created when the run fails.
 
 `ci-fuzz.yml` runs the libFuzzer harnesses daily. `weekly-retro-check.yml`
 enforces the Friday retro artifact described in
 [development-rhythm.md](../development-rhythm.md).
+
+## Option Coverage
+
+Every CMake option is either exercised by a gate or explicitly left out.
+An opt-in switch that no configuration turns on only protects dead source
+lines (`ENABLE_ASYNC_STOP` and `ENABLE_DEV_MODE` were exactly that until they
+were added to the matrix).
+
+`scripts/ci/check-option-table.py` enforces this table in two directions: every
+`option()` in `CMakeLists.txt` must have a row, and every `-D` flag passed from
+`.github/workflows` must either be a row or a standard CMake/CTest variable
+(for example `CMAKE_BUILD_TYPE` or `CMAKE_EXPORT_COMPILE_COMMANDS`). A new
+workflow flag without a table entry fails the PR gate instead of being
+rediscovered later.
+
+| Option | Default | Exercised by |
+|---|---|---|
+| `BUILD_WITH_WEBSOCKET` | ON | default; `minimal` builds it OFF |
+| `BUILD_WITH_HTTPS` | ON | default; `minimal` builds it OFF |
+| `BUILD_WITH_COMPRESSION` | ON | default; `no-compression` builds it OFF |
+| `BUILD_WITH_MIMALLOC` | OFF unless `UVHTTP_ALLOCATOR_TYPE=1` | `mimalloc` turns it ON; `custom-alloc` and `minimal` OFF |
+| `BUILD_BENCHMARKS` | ON | built everywhere; `ci-benchmark.yml` runs them |
+| `BUILD_WITH_STATIC_FILES` | OFF | `static-files`, `all-on`, ASan, nightly, TSAN, LTO |
+| `BUILD_WITH_ROUTER_CACHE` | OFF | `router-cache`, `all-on`, ASan, nightly, TSAN |
+| `BUILD_EXAMPLES` | OFF | `ubuntu-build`, `examples-static`, `examples/embedding` |
+| `BUILD_TESTS` | ON | `no-tests` builds it OFF |
+| `ENABLE_ASYNC_STOP` | OFF | `async-stop` |
+| `ENABLE_DEV_MODE` | OFF | `dev-mode` |
+| `ENABLE_LTO` | OFF | `lto` (release gate) |
+| `ENABLE_FASTER_MATH` | OFF | `faster-math` (compile) |
+| `ENABLE_ASAN` | OFF | `asan-gate`, nightly |
+| `ENABLE_UBSAN` | OFF | nightly |
+| `ENABLE_TSAN` | OFF | nightly |
+| `ENABLE_COVERAGE` | OFF | nightly |
+| `ENABLE_DEBUG` | OFF | not gated: `CMAKE_BUILD_TYPE=Debug` already gives `-O0 -g`, and the logging it enables is covered by `dev-mode` |
+| `ENABLE_HARDENING`, `ENABLE_STACK_PROTECTION`, `ENABLE_FORTIFY_SOURCE` | ON | always on; ON/OFF flag changes were verified manually in the v3.0 mechanism audit |
+| `UVHTTP_ALLOCATOR_TYPE` | 0 | `custom-alloc` (2), `mimalloc` (1) |
 
 ## Benchmark Gate (`ci-benchmark.yml`)
 

@@ -23,6 +23,7 @@ extern "C" {
 
 #include <string.h>
 #include <stdio.h>
+#include <string>
 #include <uv.h>
 
 // ============================================================================
@@ -325,7 +326,20 @@ TEST_F(RouterBoostCoverageTest, AddStaticRoute_ReplacesExistingPrefix) {
     // Replace with new prefix - covers the uvhttp_free(router->static_prefix) path
     EXPECT_EQ(uvhttp_router_add_static_route(router, "/new/", &ctx2), UVHTTP_OK);
     EXPECT_STREQ(router->static_prefix, "/new/");
-    EXPECT_EQ(router->static_context, &ctx2);
+
+    /* Replacing the prefix frees the old one and the new one is still served:
+     * the lookup compares against whatever is stored now. */
+    int ctx3 = 3;
+    ASSERT_EQ(uvhttp_router_add_static_route(router, "/newer/", &ctx3),
+              UVHTTP_OK);
+    EXPECT_STREQ(router->static_prefix, "/newer/");
+    uvhttp_request_handler_t newer =
+        uvhttp_router_find_handler(router, "/newer/file.txt", "GET");
+    EXPECT_NE(newer, nullptr) << "new prefix no longer matches";
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/new/file.txt", "GET"),
+              nullptr)
+        << "old prefix still matches after being replaced";
+    EXPECT_EQ(router->static_context, &ctx3);
 }
 
 TEST_F(RouterBoostCoverageTest, AddFallbackRoute_NullRouter) {
@@ -756,16 +770,20 @@ TEST_F(RouterBoostCoverageTest, TrieMode_ParamAtDifferentDepths) {
 }
 
 TEST_F(RouterBoostCoverageTest, TrieMode_SamePrefixDifferentMethods) {
-    // In trie mode, the same path can only have one method handler.
-    // Adding another method to the same path overwrites the previous one.
-    // The last added handler wins.
-    uvhttp_router_add_route_method(router, "/resource/:id", UVHTTP_GET,
-                                   dummy_handler);
-    uvhttp_router_add_route_method(router, "/resource/:id", UVHTTP_POST,
-                                   dummy_handler2);
+    // A trie leaf holds one method, so a second method on the same path gets a
+    // sibling leaf instead of overwriting the first one. Both stay routable,
+    // matching the array and hash-table implementations.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/resource/:id",
+                                             UVHTTP_GET, dummy_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/resource/:id",
+                                             UVHTTP_POST, dummy_handler2),
+              UVHTTP_OK);
 
     uvhttp_route_match_t match;
-    // POST handler overwrote GET handler since they share the same trie node
+    EXPECT_EQ(uvhttp_router_match(router, "/resource/1", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
     EXPECT_EQ(uvhttp_router_match(router, "/resource/1", "POST", &match),
               UVHTTP_OK);
     EXPECT_EQ(match.handler, dummy_handler2);
@@ -779,6 +797,327 @@ TEST_F(RouterBoostCoverageTest, TrieMode_SamePrefixDifferentMethods) {
 
     EXPECT_EQ(uvhttp_router_match(router, "/other/1", "PUT", &match),
               UVHTTP_ERROR_NOT_FOUND);
+}
+
+TEST_F(RouterBoostCoverageTest,
+       TrieMode_MultipleMethodsSamePathAfterMigration) {
+    // Array mode keeps every method on a path; migration to the trie must not
+    // collapse them into the last one.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/api/users", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/api/users", UVHTTP_POST,
+                                             dummy_handler2),
+              UVHTTP_OK);
+    EXPECT_EQ(router->use_trie, 0);
+
+    // A parameter route forces migration.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/p/:id", UVHTTP_GET,
+                                             dummy_handler3),
+              UVHTTP_OK);
+    EXPECT_EQ(router->use_trie, 1);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "GET"),
+              dummy_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "POST"),
+              dummy_handler2);
+
+    // Registering a third method after migration keeps the first two too.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/api/users", UVHTTP_PUT,
+                                             dummy_handler3),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "GET"),
+              dummy_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "POST"),
+              dummy_handler2);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "PUT"),
+              dummy_handler3);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "DELETE"),
+              nullptr);
+}
+
+TEST_F(RouterBoostCoverageTest, TrieMode_StaticAndParamSegmentCoexist) {
+    // "foo" (static) and ":foo" (param) are different segments even though the
+    // text after the colon is the same. Sharing a node made the param route
+    // look like a duplicate and broke matching for other values.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/x/foo", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/x/:foo", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_OK);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/x/foo", "GET"),
+              dummy_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/x/bar", "GET"),
+              dummy_handler2);
+}
+
+TEST_F(RouterBoostCoverageTest, TrieMode_StaticSegmentBeatsParamRegardlessOfOrder) {
+    // Register the param route first so the trie creates the param child
+    // before the static one. Matching must still prefer the exact segment:
+    // the hash-table implementation matches exact paths before templates,
+    // and the array implementation only ever matches exact paths.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/pref/:p", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/pref/foo", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/pref/foo", "GET"),
+              dummy_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/pref/bar", "GET"),
+              dummy_handler2);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/pref/foo", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    EXPECT_EQ(match.param_count, 0u);
+
+    ASSERT_EQ(uvhttp_router_match(router, "/pref/bar", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler2);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].name, "p");
+    EXPECT_STREQ(match.params[0].value, "bar");
+}
+
+TEST_F(RouterBoostCoverageTest, MatchFailureDoesNotLeakPreviousResult) {
+    // uvhttp_router_match writes through an output struct. A failed match must
+    // not leave the previous call's handler/params visible: a caller that
+    // inspects match.handler instead of the error code would dispatch to the
+    // wrong route (e.g. a POST to a GET handler).
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/ok/:id", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/ok/7", "GET", &match), UVHTTP_OK);
+    ASSERT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+
+    EXPECT_EQ(uvhttp_router_match(router, "/missing", "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(match.handler, nullptr);
+    EXPECT_EQ(match.param_count, 0u);
+
+    ASSERT_EQ(uvhttp_router_match(router, "/ok/7", "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_match(router, "/ok/7", "POST", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(match.handler, nullptr);
+    EXPECT_EQ(match.param_count, 0u);
+}
+
+TEST_F(RouterBoostCoverageTest, ColonInsideSegmentIsLiteral) {
+    // Only a segment-leading ':' starts a parameter. "/api/v1:batch" is a
+    // literal path, so "/api/v1XYZ" must not match it and the literal colon
+    // must not be reported as a parameter.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/api/v1:batch",
+                                             UVHTTP_GET, dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(router, "/api/v1XYZ", "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+
+    ASSERT_EQ(uvhttp_router_match(router, "/api/v1:batch", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    EXPECT_EQ(match.param_count, 0u);
+}
+
+TEST_F(RouterBoostCoverageTest, TooManyParamsRejected) {
+    // MAX_PARAMS is the fixed size of uvhttp_route_match_t::params. A route
+    // with more param segments could never report them all, so registration
+    // must fail instead of silently truncating (hash table) or never matching
+    // (trie).
+    char over[512] = "";
+    for (int i = 0; i <= MAX_PARAMS; i++) {
+        snprintf(over + strlen(over), sizeof(over) - strlen(over), "/:p%d", i);
+    }
+    EXPECT_EQ(uvhttp_router_add_route_method(router, over, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    // exactly MAX_PARAMS is still accepted and fully extractable
+    char max[512] = "";
+    char path[512] = "";
+    for (int i = 0; i < MAX_PARAMS; i++) {
+        snprintf(max + strlen(max), sizeof(max) - strlen(max), "/:p%d", i);
+        snprintf(path + strlen(path), sizeof(path) - strlen(path), "/v%d", i);
+    }
+    ASSERT_EQ(uvhttp_router_add_route_method(router, max, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path, "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    EXPECT_EQ(match.param_count, (size_t)MAX_PARAMS);
+}
+
+TEST_F(RouterBoostCoverageTest, TooLongParamNameRejected) {
+    // uvhttp_param_t::name is a fixed MAX_PARAM_NAME_LEN buffer, but the trie
+    // node stores the name in MAX_ROUTE_PARAM_NAME_LEN + 1 bytes. A route with
+    // a longer name would be silently truncated (trie) or dropped from the
+    // result (hash table) - reject it at registration instead.
+    char over[128] = "/:";
+    memset(over + 2, 'a', MAX_ROUTE_PARAM_NAME_LEN + 1);
+    over[2 + MAX_ROUTE_PARAM_NAME_LEN + 1] = '\0';
+    EXPECT_EQ(uvhttp_router_add_route_method(router, over, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    // the longest name that still fits is accepted and reported in full
+    char ok[128] = "/:";
+    memset(ok + 2, 'a', MAX_ROUTE_PARAM_NAME_LEN);
+    ok[2 + MAX_ROUTE_PARAM_NAME_LEN] = '\0';
+    ASSERT_EQ(uvhttp_router_add_route_method(router, ok, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/v", "GET", &match), UVHTTP_OK);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_EQ(strlen(match.params[0].name), (size_t)MAX_ROUTE_PARAM_NAME_LEN);
+    EXPECT_STREQ(match.params[0].value, "v");
+}
+
+TEST_F(RouterBoostCoverageTest, TrieMode_LongStaticSegmentMatches) {
+    // The inline segment field is 32 bytes; longer static segments are stored
+    // out of line so they still match in trie mode (the hash-table
+    // implementation always matched them).
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/x/:id", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_OK);  // force trie mode
+    std::string long_segment(51, 's');
+    std::string route = "/" + long_segment + "/:id";
+    ASSERT_EQ(uvhttp_router_add_route_method(router, route.c_str(), UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    std::string path = "/" + long_segment + "/42";
+    EXPECT_EQ(uvhttp_router_find_handler(router, path.c_str(), "GET"),
+              dummy_handler);
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path.c_str(), "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].value, "42");
+}
+
+TEST_F(RouterBoostCoverageTest, TrieMode_MaxLengthPathMatches) {
+    // A 253-char segment exceeds the inline field and is the longest path
+    // MAX_ROUTE_PATH_LEN allows.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/p/:id", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_OK);  // force trie mode
+    char path[255];
+    memset(path, 'a', 254);
+    path[0] = '/';
+    path[254] = '\0';
+
+    ASSERT_EQ(uvhttp_router_add_route_method(router, path, UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_find_handler(router, path, "GET"), dummy_handler);
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path, "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+}
+
+TEST_F(RouterBoostCoverageTest, EmptySegmentsDoNotMatch) {
+    // The trie splits on '/', so strtok used to collapse empty segments
+    // ("/ts/7/" == "/ts/7", "/ts//7" == "/ts/7"). Array and hash-table matching
+    // compare the path exactly; the trie must not accept paths they reject.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/ts/:id", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(router, "/ts/7/", "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(uvhttp_router_match(router, "/ts//7", "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/ts/7/", "GET"), nullptr);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/ts//7", "GET"), nullptr);
+
+    ASSERT_EQ(uvhttp_router_match(router, "/ts/7", "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].value, "7");
+}
+
+TEST_F(RouterBoostCoverageTest, DuplicateShapeDifferentParamNameRejected) {
+    // "/u/:id" and "/u/:name" match exactly the same requests. Accepting both
+    // made the selected handler depend on hash/registration order.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/u/:id", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_add_route_method(router, "/u/:name", UVHTTP_GET,
+                                             dummy_handler2),
+              UVHTTP_ERROR_ALREADY_EXISTS);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/u/7", "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].name, "id");
+
+    // a different method stays allowed and keeps its own parameter name
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/u/:name", UVHTTP_POST,
+                                             dummy_handler2),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_match(router, "/u/7", "POST", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler2);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].name, "name");
+}
+
+TEST_F(RouterBoostCoverageTest, LongPathParamValueIsNotTruncated) {
+    // The trie used to copy the request path into a 256-byte buffer, so a
+    // longer path was silently truncated before parameter extraction.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/pp/:x", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    std::string value(MAX_PARAM_VALUE_LEN - 1, 'a');
+    std::string path = "/pp/" + value;
+    ASSERT_GT(path.size(), 256u);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path.c_str(), "GET", &match),
+              UVHTTP_OK);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_EQ(match.params[0].value, value);
+}
+
+TEST_F(RouterBoostCoverageTest, OverlongParamValueDoesNotMatch) {
+    // A param value that does not fit uvhttp_param_t::value must fail the
+    // match: the trie used to truncate it and the hash table dropped the
+    // param while still returning the handler.
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/v/:x", UVHTTP_GET,
+                                             dummy_handler),
+              UVHTTP_OK);
+
+    std::string value(MAX_PARAM_VALUE_LEN, 'a');
+    std::string path = "/v/" + value;
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(router, path.c_str(), "GET", &match),
+              UVHTTP_ERROR_NOT_FOUND);
+    EXPECT_EQ(uvhttp_router_find_handler(router, path.c_str(), "GET"), nullptr);
+
+    // one character shorter still fits
+    value.pop_back();
+    path = "/v/" + value;
+    ASSERT_EQ(uvhttp_router_match(router, path.c_str(), "GET", &match),
+              UVHTTP_OK);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_EQ(match.params[0].value, value);
 }
 
 TEST_F(RouterBoostCoverageTest, TrieMatch_RootPath) {
@@ -891,9 +1230,10 @@ TEST_F(RouterBoostCoverageTest, Match_ExtractsMultipleParams) {
     EXPECT_STREQ(match.params[0].value, "acme");
     EXPECT_STREQ(match.params[1].value, "john");
     EXPECT_STREQ(match.params[2].value, "123");
-    // Param names may be empty due to strtok not preserving '/' in tokens
-    // (the name-saving loop in add_route_method looks for '/' which strtok
-    // already stripped). Values are always correct.
+    EXPECT_STREQ(match.params[0].name, "org_id");
+    EXPECT_STREQ(match.params[1].name, "user_id");
+    EXPECT_STREQ(match.params[2].name, "post_id");
+
 }
 
 TEST_F(RouterBoostCoverageTest, Match_ParamNameOverflow) {
@@ -940,21 +1280,25 @@ TEST_F(RouterBoostCoverageTest, AddRoute_TooLongPath) {
 // 11. Segment length cap (segment_len max is 31)
 // ============================================================================
 
-TEST_F(RouterBoostCoverageTest, TrieMode_LongSegmentName_CappedAt31) {
-    // Segment longer than 31 chars should be truncated to 31 in the trie node.
-    // This tests the truncation path in find_or_create_child (line 160).
-    uvhttp_router_add_route_method(
-        router, "/very_long_segment_name_that_exceeds_thirty_one_chars/:id",
-        UVHTTP_GET, dummy_handler);
+TEST_F(RouterBoostCoverageTest, TrieMode_LongSegmentNameMatches) {
+    // A segment longer than the 32-byte inline field is stored out of line
+    // (segment_len 0 marks the pointer), so it still matches in trie mode.
+    ASSERT_EQ(uvhttp_router_add_route_method(
+                  router,
+                  "/very_long_segment_name_that_exceeds_thirty_one_chars/:id",
+                  UVHTTP_GET, dummy_handler),
+              UVHTTP_OK);
 
-    // The segment is truncated, so exact-length comparison won't match.
-    // This verifies the code doesn't crash with long segments.
-    uvhttp_request_handler_t h = uvhttp_router_find_handler(
-        router, "/very_long_segment_name_that_exceeds_thirty_one_chars/42",
-        "GET");
-    // Whether it matches or not depends on the truncation behavior.
-    // The important thing is no crash.
-    (void)h;
+    const char* path =
+        "/very_long_segment_name_that_exceeds_thirty_one_chars/42";
+    EXPECT_EQ(uvhttp_router_find_handler(router, path, "GET"), dummy_handler);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, path, "GET", &match), UVHTTP_OK);
+    EXPECT_EQ(match.handler, dummy_handler);
+    ASSERT_EQ(match.param_count, 1u);
+    EXPECT_STREQ(match.params[0].name, "id");
+    EXPECT_STREQ(match.params[0].value, "42");
 }
 
 // ============================================================================
@@ -1770,13 +2114,15 @@ TEST_F(RouterBoostCoverageTest, AddRouteMethod_TooLongPath) {
 
 TEST_F(RouterBoostCoverageTest, FreeWithStaticPrefixAndFallback) {
     int ctx = 42;
-    uvhttp_router_add_static_route(router, "/static/", &ctx);
-    uvhttp_router_add_fallback_route(router, &ctx);
-    uvhttp_router_add_route(router, "/api/test", dummy_handler);
+    ASSERT_EQ(uvhttp_router_add_static_route(router, "/static/", &ctx),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_fallback_route(router, &ctx), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(router, "/api/test", dummy_handler),
+              UVHTTP_OK);
 
     // TearDown will call uvhttp_router_free which should clean up
     // static_prefix, array_routes, node_pool, and fallback_context
-    // without crashing
+    // without crashing (ASan verifies the frees).
     SUCCEED();
 }
 

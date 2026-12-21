@@ -170,3 +170,142 @@ TEST(UvhttpConnectionIntegrationTest, MultipleConnections) {
     uv_loop_close(loop);
     uvhttp_free(loop);
 }
+/* ========== uvhttp_server_close_connections ========== */
+
+/* Stop only closes the listening handle; accepted connections keep the loop
+ * alive unless they are closed too. The function is public for exactly that
+ * ("so uv_run(UV_RUN_DEFAULT) can actually return after a stop") but nothing
+ * exercised it: a regression that forgot to close a connection would leave
+ * the loop non-zero forever and no test would notice. */
+TEST(UvhttpConnectionIntegrationTest, CloseConnectionsClosesTrackedConnections) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+
+    uvhttp_server_t* server = nullptr;
+    int port = setup_server(loop, &server);
+    ASSERT_GT(port, 0);
+
+    int fd = connect_to_port(port);
+    ASSERT_GE(fd, 0);
+
+    /* Send a request and let the server accept and answer it, so the
+     * connection is fully tracked rather than half-accepted. */
+    const char* req = "GET /test HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    send(fd, req, strlen(req), 0);
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    uvhttp_server_stats_t stats = {0};
+    ASSERT_EQ(uvhttp_server_get_stats(server, &stats), UVHTTP_OK);
+    ASSERT_GT(stats.active_connections, 0u)
+        << "the connection must be tracked before close_connections";
+
+    EXPECT_EQ(uvhttp_server_close_connections(server), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_close_connections(nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    /* Draining the close callbacks must bring the active count to zero:
+     * that is what lets uv_run return. */
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+    ASSERT_EQ(uvhttp_server_get_stats(server, &stats), UVHTTP_OK);
+    EXPECT_EQ(stats.active_connections, 0u);
+
+    close(fd);
+    uvhttp_server_free(server);
+    uv_run(loop, UV_RUN_NOWAIT);
+    uv_loop_close(loop);
+    uvhttp_free(loop);
+}
+
+/* ServerRefCycle: a connection holds a reference to its server, and the server
+ * holds references for every handle it owns. If the connection's reference is
+ * not given back when it closes, the server is never released -- a leak that
+ * only shows under a sanitizer or in a long-running process. The observable
+ * contract: after the client goes away and the loop drains, no connection is
+ * left tracked, and server_free still returns cleanly. */
+TEST(UvhttpConnectionIntegrationTest, ClosedClientReleasesItsConnection) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+
+    uvhttp_server_t* server = nullptr;
+    int port = setup_server(loop, &server);
+    ASSERT_GT(port, 0);
+
+    int fd = connect_to_port(port);
+    ASSERT_GE(fd, 0);
+
+    const char* req = "GET /test HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    send(fd, req, strlen(req), 0);
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    uvhttp_server_stats_t stats = {0};
+    ASSERT_EQ(uvhttp_server_get_stats(server, &stats), UVHTTP_OK);
+    ASSERT_GT(stats.active_connections, 0u);
+
+    /* Client side closes: the server must notice and drop the connection. */
+    close(fd);
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    ASSERT_EQ(uvhttp_server_get_stats(server, &stats), UVHTTP_OK);
+    EXPECT_EQ(stats.active_connections, 0u)
+        << "a closed client must release its tracked connection";
+
+    EXPECT_EQ(uvhttp_server_free(server), UVHTTP_OK);
+    uv_run(loop, UV_RUN_NOWAIT);
+    uv_loop_close(loop);
+    uvhttp_free(loop);
+}
+
+/* KeepAliveReusesConnection: after a complete response on a persistent
+ * connection, the server must reset the per-request parse state and restart
+ * reading -- otherwise the second request on the same socket is either never
+ * parsed or parsed against the first request's leftover state. The observable
+ * contract: two requests on one socket get two responses, and the connection
+ * is still tracked afterwards. */
+TEST(UvhttpConnectionIntegrationTest, SecondRequestOnSameConnectionIsAnswered) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+
+    uvhttp_server_t* server = nullptr;
+    int port = setup_server(loop, &server);
+    ASSERT_GT(port, 0);
+
+    int fd = connect_to_port(port);
+    ASSERT_GE(fd, 0);
+
+    const char* req = "GET /test HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    ASSERT_EQ(send(fd, req, strlen(req), 0), (ssize_t)strlen(req));
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    /* Same socket, second request. */
+    ASSERT_EQ(send(fd, req, strlen(req), 0), (ssize_t)strlen(req));
+    run_loop_with_timeout(loop, 100);
+    run_loop_with_timeout(loop, 100);
+
+    /* Accumulate every response, then count status lines there: a single
+     * response with a long body cannot pass as two. */
+    std::string got;
+    char buf[4096];
+    for (;;) {
+        ssize_t n = recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
+        if (n <= 0)
+            break;
+        got.append(buf, (size_t)n);
+    }
+    int status_lines = 0;
+    for (size_t at = 0; at < got.size(); at++) {
+        if (got.compare(at, 12, "HTTP/1.1 200") == 0)
+            status_lines++;
+    }
+    EXPECT_EQ(status_lines, 2) << "second request on the same socket must be answered";
+
+    close(fd);
+    uvhttp_server_free(server);
+    uv_run(loop, UV_RUN_NOWAIT);
+    uv_loop_close(loop);
+    uvhttp_free(loop);
+}

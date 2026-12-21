@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [api, atomicity, orthogonality, audit, v2.10]
 created: "2026-10-09T00:49:13"
-updated: "2026-11-25T17:43:29"
+updated: "2026-12-19T11:27:57"
 ---
 
 <!-- compiled_truth -->
@@ -105,4 +105,130 @@ N1/N2/N3 已落地（见先前 timeline）。本轮：
   kind: decision
   summary: "策略 B 从『破坏面过大未执行』改为已执行：内部头 + 全量迁移，130/130 测试通过"
   source: "2026-11-25 用户授权执行策略 B 后的实现与验证"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T05:12:18
+  kind: evidence
+  summary: "2026-12-16: uvhttp_server_close_connections 此前无任何测试。新增集成用例断言 active_connections 由 >0 归零，并含 NULL 参数；删掉关闭调用后用例挂死。build_static 149/149"
+  source: "2026-12-16 Quadra 任务 / close_connections"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T05:22:25
+  kind: evidence
+  summary: "2026-12-16: take_router/take_context 的二次不同对象守卫此前无测试。新增用例：同对象幂等、不同对象 INVALID_PARAM；去掉守卫后 double free。149/149"
+  source: "2026-12-16 Quadra 任务 / ownership"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T05:40:04
+  kind: evidence
+  summary: "2026-12-16: API_REFERENCE.md 缺 6 个 v3.0.0 后主力 server 接口，已按头文件语义补齐（含 draining 真实行为：新请求 503+Connection: close）。149/149"
+  source: "2026-12-16 Quadra 任务 / docs"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T05:46:10
+  kind: evidence
+  summary: "2026-12-16: docs/spec/server-api.md 与实现不符：stop 被描述为优雅停止（实际关闭所有连接）、不存在的 NOT_FOUND、已删除的限流。已对齐。149/149"
+  source: "2026-12-16 Quadra 任务 / docs spec"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T06:28:12
+  kind: evidence
+  summary: "2026-12-16: router-api.md 承诺 MAX_ROUTES 时返回 NOT_FOUND，实际代码从不返回（子项上限与 OOM 都报 OUT_OF_MEMORY）。已更正。149/149"
+  source: "2026-12-16 Quadra 任务 / router docs"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T06:45:34
+  kind: evidence
+  summary: "2026-12-16: 参数路由测试只查值、注释称名字可能为空。实际名字正确（add 路径按 token 长度复制）。已断言三个参数名。149/149"
+  source: "2026-12-16 Quadra 任务 / router params"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T06:53:25
+  kind: evidence
+  summary: "2026-12-16: tls-api.md 仍称 verify_depth 为 no-op 且总返回 OK；已改为实际语义（0=OK, >0=NOT_SUPPORTED, <0=INVALID_PARAM）。149/149"
+  source: "2026-12-16 Quadra 任务 / tls docs"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T06:57:44
+  kind: evidence
+  summary: "2026-12-16: uvhttp_request_has_header_token 无测试。新增：扫描所有同名头、整 token、大小写不敏感、NULL/空 token。去掉长度比较即红。149/149"
+  source: "2026-12-16 Quadra 任务 / request helpers"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T07:09:59
+  kind: evidence
+  summary: "2026-12-16: parse_path_params 的用例用请求路径而非模板，未测到真实行为。新增模板用例：仅段内有第二个冒号才记录。149/149"
+  source: "2026-12-16 Quadra 任务 / router params"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T07:21:38
+  kind: evidence
+  summary: "2026-12-16: 新增用例：客户端关闭后 active_connections 必须归零（此前只测了 close_connections 主动关闭）。149/149"
+  source: "2026-12-16 Quadra 任务 / connection"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T07:31:57
+  kind: evidence
+  summary: "2026-12-16: 新增 keep-alive 端到端用例：同 socket 两次请求必须得到两条 200。149/149"
+  source: "2026-12-16 Quadra 任务 / keep-alive"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T07:43:48
+  kind: evidence
+  summary: "2026-12-16: 新增用例：lifecycle on_close 在重复 close 后恰好触发一次，user_data 一致。149/149"
+  source: "2026-12-16 Quadra 任务 / lifecycle"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T08:03:50
+  kind: evidence
+  summary: "2026-12-16: 钉住重复路由注册返回 ALREADY_EXISTS（非静默覆盖）。149/149"
+  source: "2026-12-16 Quadra 任务 / router dup"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T08:15:00
+  kind: evidence
+  summary: "2026-12-16: 新增 HEAD + HTTP/1.0 组合用例（声明长度、无 body、Connection: close）。149/149"
+  source: "2026-12-16 Quadra 任务 / HEAD 1.0"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T08:30:24
+  kind: evidence
+  summary: "2026-12-16: 新增用例：Expect:100-continue 时 100 先于 200 且仅一次。149/149"
+  source: "2026-12-16 Quadra 任务 / expect ordering"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T08:42:23
+  kind: evidence
+  summary: "2026-12-16: 413 用例增加断言：Connection: close 且 socket 最终 EOF。149/149"
+  source: "2026-12-16 Quadra 任务 / 413 close"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T08:50:59
+  kind: evidence
+  summary: "2026-12-16: 静态前缀替换后旧前缀不再命中，新前缀生效（test_router_boost_coverage）。149/149"
+  source: "2026-12-16 Quadra 任务 / static prefix"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T08:57:35
+  kind: evidence
+  summary: "2026-12-16: cookie 用例补齐 SameSite 大小写保留、Max-Age=0 与 >INT_MAX。149/149"
+  source: "2026-12-16 Quadra 任务 / cookie"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T09:06:37
+  kind: evidence
+  summary: "2026-12-16: gzip cache 负 TTL 用例注释更正（负值被拒，非禁用过期）。149/149"
+  source: "2026-12-16 Quadra 任务 / gzip ttl"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-16T09:15:49
+  kind: evidence
+  summary: "2026-12-16: 修复混合大小写 %2E%2e 编码穿越漏检；新增用例。149/149"
+  source: "2026-12-16 Quadra 任务 / url path traversal"
+  affects: [api-atomicity-audit]
+
+- time: 2026-12-19T11:27:57
+  kind: evidence
+  summary: "request 访问器文档与实现对齐：get_path/get_client_ip 为静态缓冲区、非线程安全；query 系列指向 request->url（6651575）"
+  source: 6651575
   affects: [api-atomicity-audit]

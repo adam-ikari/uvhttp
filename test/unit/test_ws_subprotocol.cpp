@@ -152,4 +152,22 @@ TEST_F(WsSubprotocolTest, SetterValidatesInput) {
               UVHTTP_ERROR_INVALID_PARAM);
 }
 
-#endif
+/* The offer is a comma-separated list matched token by token: a prefix of a
+ * longer offered token must not match, and surrounding whitespace is not
+ * part of the token. */
+TEST_F(WsSubprotocolTest, OfferedLongerTokenDoesNotMatch) {
+    ASSERT_EQ(uvhttp_server_set_ws_subprotocol(server_, "chat"), UVHTTP_OK);
+    std::string raw = Handshake("chatx");
+    EXPECT_NE(raw.find("101"), std::string::npos) << raw;
+    EXPECT_EQ(raw.find("Sec-WebSocket-Protocol"), std::string::npos) << raw;
+}
+
+TEST_F(WsSubprotocolTest, OfferedTokenWithWhitespaceStillMatches) {
+    ASSERT_EQ(uvhttp_server_set_ws_subprotocol(server_, "chat"), UVHTTP_OK);
+    std::string raw = Handshake("  a ,\tchat  , b");
+    EXPECT_NE(raw.find("101"), std::string::npos) << raw;
+    EXPECT_NE(raw.find("Sec-WebSocket-Protocol: chat"), std::string::npos)
+        << raw;
+}
+
+#endif /* UVHTTP_FEATURE_WEBSOCKET */

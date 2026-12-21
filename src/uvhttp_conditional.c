@@ -32,10 +32,19 @@ int uvhttp_request_is_not_modified(uvhttp_request_t* request,
     if (if_none_match) {
         /* RFC 9110 §13.1.2: a recipient MUST ignore If-Modified-Since when
          * If-None-Match is present, even if the ETag did not match. */
-        if (!etag || !*etag) {
-            return 0;
+        /* "*" is the whole field value, not a list member: it matches any
+         * current representation and therefore needs no ETag on our side.
+         * Optional whitespace around it is allowed. */
+        const char* star = if_none_match;
+        while (*star == ' ' || *star == '\t') {
+            star++;
         }
-        if (if_none_match[0] == '*' && if_none_match[1] == '\0') {
+        size_t star_len = strlen(star);
+        while (star_len > 0 &&
+               (star[star_len - 1] == ' ' || star[star_len - 1] == '\t')) {
+            star_len--;
+        }
+        if (star_len == 1 && star[0] == '*') {
             return 1;
         }
         const char* p = if_none_match;
@@ -63,20 +72,22 @@ int uvhttp_request_is_not_modified(uvhttp_request_t* request,
                    (cmp[cmp_len - 1] == ' ' || cmp[cmp_len - 1] == '\t')) {
                 cmp_len--;
             }
-            if (cmp_len >= 2 && (cmp[0] == 'W' || cmp[0] == 'w') &&
-                cmp[1] == '/') {
-                cmp += 2;
-                cmp_len -= 2;
-            }
-            const char* ref = etag;
-            size_t ref_len = strlen(etag);
-            if (ref_len >= 2 && (ref[0] == 'W' || ref[0] == 'w') &&
-                ref[1] == '/') {
-                ref += 2;
-                ref_len -= 2;
-            }
-            if (cmp_len == ref_len && strncmp(cmp, ref, cmp_len) == 0) {
-                return 1;
+            if (etag && *etag) {
+                if (cmp_len >= 2 && (cmp[0] == 'W' || cmp[0] == 'w') &&
+                    cmp[1] == '/') {
+                    cmp += 2;
+                    cmp_len -= 2;
+                }
+                const char* ref = etag;
+                size_t ref_len = strlen(etag);
+                if (ref_len >= 2 && (ref[0] == 'W' || ref[0] == 'w') &&
+                    ref[1] == '/') {
+                    ref += 2;
+                    ref_len -= 2;
+                }
+                if (cmp_len == ref_len && strncmp(cmp, ref, cmp_len) == 0) {
+                    return 1;
+                }
             }
             p = end;
         }
@@ -113,6 +124,28 @@ int uvhttp_parse_http_date(const char* value, time_t* out) {
          i < sizeof(http_date_formats) / sizeof(http_date_formats[0]); ++i) {
         struct tm tm = {0};
         if (strptime(value, http_date_formats[i], &tm)) {
+            /* strptime only fills fields, it does not validate them: a day of
+             * 00 or a second of 61 parses fine and timegm() then normalises
+             * it into some other instant. Reject out-of-range fields so a
+             * malformed date cannot become a valid one (and flip a 200 to a
+             * 304). Same ranges and approach as the Date header parser. */
+            if (tm.tm_mon < 0 || tm.tm_mon > 11 || tm.tm_mday < 1 ||
+                tm.tm_mday > 31 || tm.tm_hour < 0 || tm.tm_hour > 23 ||
+                tm.tm_min < 0 || tm.tm_min > 59 || tm.tm_sec < 0 ||
+                tm.tm_sec > 60) {
+                continue;
+            }
+            /* Range checks alone let 31 Feb through: strptime() already
+             * normalises it to 3 Mar, so the parsed month/day pair has to be
+             * checked against the month it names. */
+            static const int month_days[12] = {31, 28, 31, 30, 31, 30,
+                                              31, 31, 30, 31, 30, 31};
+            int year = tm.tm_year + 1900;
+            int leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            int limit = month_days[tm.tm_mon] + (tm.tm_mon == 1 && leap);
+            if (tm.tm_mday > limit) {
+                continue;
+            }
             *out = timegm(&tm);
             return 1;
         }

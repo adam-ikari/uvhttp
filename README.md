@@ -2,11 +2,11 @@
 
 <div align="center">
 
-![uvhttp](https://img.shields.io/badge/uvhttp-3.2.0-blue.svg)
+![uvhttp](https://img.shields.io/badge/uvhttp-4.0.0-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)
 ![Platform](https://img.shields.io/badge/platform-linux%20%7C%2032--bit-orange.svg)
-![Tests](https://img.shields.io/badge/tests-135%2F135%20passing-success.svg)
+![Tests](https://img.shields.io/badge/tests-140%2F140%20passing-success.svg)
 [![ASan](https://img.shields.io/badge/ASan-clean-success.svg)](https://github.com/adam-ikari/uvhttp/actions/workflows/ci-nightly.yml)
 [![UBSan](https://img.shields.io/badge/UBSan-clean-success.svg)](https://github.com/adam-ikari/uvhttp/actions/workflows/ci-nightly.yml)
 ![Performance](https://img.shields.io/badge/performance-~83K%20RPS%20(CI)-brightgreen.svg)
@@ -33,14 +33,14 @@ Performance baselines are measured on **GitHub Actions `ubuntu-latest` runners**
 | **API Routing** | 81K RPS | JSON endpoint |
 | **Average Latency** | ~117µs | P50, 10 connections |
 | **Error Rate** | 0% | Zero socket errors under load (10 conn) |
-| **Test Suite** | 135/135 pass | ASan + UBSan verified clean |
+| **Test Suite** | 140/140 pass | Default build; 150/150 with all features; ASan + UBSan clean |
 
 ## 🌍 Platform Support
 
 | Platform | Status | Architecture |
 |----------|--------|--------------|
 | **Linux** | ✅ Fully Supported | x86_64, x86 (32-bit) |
-| **macOS** | 🔨 In Progress | x86_64, ARM64 |
+| **macOS** | ✅ Built on GitHub runners (non-blocking) | x86_64, ARM64 |
 | **Windows** | 📋 Planned | x86_64 |
 | **FreeBSD** | 📋 Planned | x86_64 |
 | **WebAssembly** | 📋 Planned | wasm32, wasm64 |
@@ -208,7 +208,7 @@ cmake -DCMAKE_C_FLAGS="-m32" ..
 int hello_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     (void)req;
     /* One atomic call: validates status/type/body, then sends. */
-    return uvhttp_respond(res, 200, "text/plain", "Hello from UVHTTP v3.2.0!", 24);
+    return uvhttp_respond(res, 200, "text/plain", "Hello from UVHTTP v4.0.0!", 24);
 }
 
 int main() {
@@ -327,7 +327,7 @@ uvhttp/
 │   ├── uvhttp.h         # Main header file
 │   ├── uvhttp_*.h       # Module headers
 │   └── uvhttp_features.h # Feature configuration
-├── src/                 # Implementation (18 .c files)
+├── src/                 # Implementation (22 .c files)
 │   ├── uvhttp_*.c       # Core modules
 │   └── uvhttp_websocket.c # WebSocket implementation
 ├── docs/                # Documentation
@@ -339,8 +339,8 @@ uvhttp/
 │   ├── 02_routing/      # Routing examples
 │   └── 05_websocket/    # WebSocket examples
 ├── test/                # Test suite
-│   ├── unit/            # Unit tests (37 active)
-│   └── integration/     # Integration tests
+│   ├── unit/            # Unit tests (155 test files)
+│   └── fuzz/            # libFuzzer harnesses (5)
 ├── benchmark/           # Performance benchmarks
 ├── deps/                # Third-party dependencies (submodules)
 │   ├── libuv/           # Asynchronous I/O
@@ -353,7 +353,7 @@ uvhttp/
 ## 🧪 Testing & Quality Assurance
 
 ### Test Coverage
-- **Test Suite**: 101 unit/integration tests, all passing
+- **Test Suite**: 140 CTest targets in the default build (150 with all features), all passing
 - **Memory Safety**: Full suite verified clean under AddressSanitizer (no leaks, no use-after-free, no buffer overflows) and UndefinedBehaviorSanitizer (no undefined behavior)
 - **CI/CD**: Automated testing on multiple platforms; nightly ASan + UBSan jobs
 - **Code Quality**: Zero compilation warnings, strict linting (`-Werror`)
@@ -497,6 +497,11 @@ UVHTTP is built upon excellent open-source projects:
 - [x] RFC correctness: HEAD bodyless, `Connection: close`, 413 oversized body, sendfile keep-alive ordering, WS coalesced frame
 - [x] mbedTLS 3.6.8; 32-bit blocking CI gate; production embedder example + Web dashboard
 
+### v4.0.0 (Released 2026-12-21)
+- [x] MAJOR: `uvhttp_server_new_with_loop` removed - the caller owns the event loop
+- [x] Protocol hardening: Host validation, CONNECT 501, asterisk-form, %00/mixed-encoding traversal, WS control frames/close codes/UTF-8
+- [x] TLS 1.3 toggle keeps 1.2, CRL enforcement, RFC 6125 hostname verification; static negotiation and preconditions; IPv6 listening
+
 ### v3.2.0 (Released 2026-12-15)
 - [x] HTTP primitives: 100-continue, cookies, conditional helpers, streaming bodies, multipart, static byte ranges
 - [x] Deployment: Unix-domain socket listening, TLS SNI, SO_REUSEPORT, WebSocket subprotocols
@@ -514,15 +519,16 @@ UVHTTP is built upon excellent open-source projects:
 
 | Version | Date | Highlights |
 |---------|------|------------|
-| **v3.2.0** | 2026-12-15 | HTTP 原语（Range/100-continue/Cookie/multipart/流式 body）/ Unix socket / SNI / 响应头提速 -26% |
-| **v3.1.2** | 2026-11-27 | 示例可达性（52 个 make 目标）/ 日志接口 umbrella 暴露 / 过时 API 字符串清理 |
-| **v3.1.1** | 2026-11-26 | TLS WANT_WRITE 死锁修复、自定义升级首帧保留、响应体长度门禁 |
-| **v3.1.0** | 2026-11-26 | API 原子化收尾 / 生产接缝 / RFC 正确性 / mbedTLS 3.6.8 / 32-bit CI |
-| **v3.0.1** | 2026-11-23 | 安全与正确性补丁：header 溢出 / 目录列表 XSS / 流水线 UAF / TOCTOU / 304 |
-| **v3.0.0** | 2026-10-18 | API 原子化破坏性升级：删 14 死字段 / builder / 限流器，新增 listen_routes 与 request filter |
+| **v4.0.0** | 2026-12-21 | MAJOR: caller-owned event loop / protocol hardening / IPv6 listening |
+| **v3.2.0** | 2026-12-15 | HTTP primitives (Range/100-continue/Cookie/multipart/streaming body) / Unix socket / SNI / response-header speedup -26% |
+| **v3.1.2** | 2026-11-27 | Example reachability (52 make targets) / logging API exposed via the umbrella header / stale API string cleanup |
+| **v3.1.1** | 2026-11-26 | TLS WANT_WRITE deadlock fix, custom-upgrade first-frame preservation, response body length gate |
+| **v3.1.0** | 2026-11-26 | API atomization wrap-up / production seam / RFC correctness / mbedTLS 3.6.8 / 32-bit CI |
+| **v3.0.1** | 2026-11-23 | Security and correctness patch: header overflow / directory-listing XSS / pipelining UAF / TOCTOU / 304 |
+| **v3.0.0** | 2026-10-18 | Breaking API atomization: removed 14 dead fields / builder / rate limiter, added listen_routes and request filter |
 | **v2.8.1** | 2026-09-29 | Zero-copy threshold `UVHTTP_ZEROCOPY_MIN_BODY` restores small-response throughput (PR #387), benchmark gate rewritten as same-runner paired comparison (PR #388) |
 | **v2.8.0** | 2026-09-23 | Large-response zero-copy writev (/large 5.1K→8.8K RPS, PR #378), second-round review fixes (17 defects, PR #380), public API / build-system fixes (PR #381), SSE/streaming/WebSocket benchmarks (PR #379) |
-| **v2.7.2** | 2026-09-07 | 34 项代码评审缺陷修复：query string 路由匹配、MAX_PARAMS 边界、WS 短写截帧、If-Modified-Since 时区/3 种日期格式、accept 下溢等；/large 零拷贝 writev（5.1K→8.8K RPS） |
+| **v2.7.2** | 2026-09-07 | 34 code-review defect fixes: query-string routing, MAX_PARAMS boundary, WS short-write frame truncation, If-Modified-Since timezone/3 date formats, accept underflow; /large zero-copy writev (5.1K→8.8K RPS) |
 | **v2.7.1** | 2026-08-26 | CI fuzz fixes (C11 alignment, PR #364), embedding CMake dependency visibility (PR #365), performance regression gate (10% RPS threshold, PR #366) |
 | **v2.7.0** | 2026-08-21 | TLS session cache re-enabled, CI benchmark workflow (ci-benchmark.yml), code quality fixes (L3-L5), brain documentation, Platinum tier baseline (83K RPS on CI) |
 | **v2.6.2** | 2026-08-17 | Connection-limit memory safety fix (uv_close on accept failure), WebSocket RFC 6455/memory-safety fixes (PR #336), uv_strerror_r consistency |

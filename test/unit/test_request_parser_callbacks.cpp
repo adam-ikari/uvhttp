@@ -1007,20 +1007,45 @@ TEST_F(ParserCallbackTest, HeaderValueOverFieldLimitRejected) {
 }
 
 // ============================================================================
-// 40. Pipelined second request is refused without touching the first
+// 40. Pipelined second request pauses without touching the first
 // ============================================================================
-TEST_F(ParserCallbackTest, PipelinedSecondRequestPausesAndDisablesKeepAlive) {
+TEST_F(ParserCallbackTest, PipelinedSecondRequestPausesWithoutClosing) {
     const char* raw = "GET /first HTTP/1.1\r\nHost: x\r\n\r\n"
                       "GET /second HTTP/1.1\r\nHost: x\r\n\r\n";
 
     int rc = Execute(raw);
     EXPECT_EQ(rc, HPE_PAUSED);
 
-    /* First request was parsed and answered; the connection is marked for
-     * close instead of dropping the second response and desyncing the
-     * response stream. */
+    /* First request was parsed and answered; parsing pauses so the second
+     * request cannot overwrite the in-flight response. The connection stays
+     * keep-alive: on_read preserves the unconsumed bytes and the restart
+     * after the response parses them (end-to-end case in test_stress). */
     EXPECT_STREQ(conn->request->url, "/first");
     ASSERT_NE(conn->response, nullptr);
-    EXPECT_EQ(conn->response->keepalive, 0);
+    EXPECT_EQ(conn->response->keepalive, 1);
+
+    /* The pause must land exactly on the second request: on_read uses
+     * error_pos to preserve the bytes it has not consumed yet. */
+    llhttp_t* parser = (llhttp_t*)conn->request->parser;
+    const char* stop = llhttp_get_error_pos(parser);
+    size_t first_len = strlen("GET /first HTTP/1.1\r\nHost: x\r\n\r\n");
+    ASSERT_NE(stop, nullptr);
+    EXPECT_EQ((size_t)(stop - raw), first_len);
 }
 
+
+// ============================================================================
+// Header value split across parser feeds: continuation must append to the
+// same header, not create a second one (parsing_header_field == 2).
+// ============================================================================
+TEST_F(ParserCallbackTest, HeaderValueSplitAcrossFeedsAppends) {
+    const char *first = "GET / HTTP/1.1\r\nHost: exam";
+    const char *second = "ple.com\r\n\r\n";
+    EXPECT_EQ(ExecuteN(first, strlen(first)), 0);
+    EXPECT_EQ(ExecuteN(second, strlen(second)), 0);
+
+    EXPECT_EQ(conn->request->header_count, (size_t)1)
+        << "a split value must not become two headers";
+    EXPECT_STREQ(uvhttp_request_get_header(conn->request, "Host"),
+                 "example.com");
+}

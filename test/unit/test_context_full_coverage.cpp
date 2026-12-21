@@ -202,7 +202,7 @@ TEST_F(UvhttpContextTest, ContextInitWebSocketSuccess) {
     ASSERT_EQ(err, UVHTTP_OK);
     
     err = uvhttp_context_init_websocket(context);
-#if UVHTTP_FEATURE_TLS
+#if UVHTTP_FEATURE_WEBSOCKET
     EXPECT_EQ(err, UVHTTP_OK);
     EXPECT_EQ(context->ws_drbg_initialized, 1);
     EXPECT_NE(context->ws_entropy, nullptr);
@@ -219,7 +219,7 @@ TEST_F(UvhttpContextTest, ContextInitWebSocketIdempotent) {
     uvhttp_error_t err = uvhttp_context_create(&loop, &context);
     ASSERT_EQ(err, UVHTTP_OK);
     
-#if UVHTTP_FEATURE_TLS
+#if UVHTTP_FEATURE_WEBSOCKET
     // Initialize once
     err = uvhttp_context_init_websocket(context);
     EXPECT_EQ(err, UVHTTP_OK);
@@ -254,7 +254,7 @@ TEST_F(UvhttpContextTest, ContextCleanupWebSocketInitialized) {
     uvhttp_error_t err = uvhttp_context_create(&loop, &context);
     ASSERT_EQ(err, UVHTTP_OK);
     
-#if UVHTTP_FEATURE_TLS
+#if UVHTTP_FEATURE_WEBSOCKET
     err = uvhttp_context_init_websocket(context);
     ASSERT_EQ(err, UVHTTP_OK);
     
@@ -378,7 +378,17 @@ TEST_F(UvhttpContextTest, ContextCompleteWorkflow) {
     // Verify TLS is initialized
     EXPECT_EQ(context->tls_initialized, 1);
 #endif
-    
+
+#if UVHTTP_FEATURE_WEBSOCKET
+    // WebSocket module state is initialized with the WebSocket feature
+    EXPECT_EQ(context->ws_drbg_initialized, 1);
+#else
+    // TLS alone must not initialize WebSocket module state
+    EXPECT_EQ(context->ws_drbg_initialized, 0);
+    EXPECT_EQ(context->ws_drbg, nullptr);
+    EXPECT_EQ(context->ws_entropy, nullptr);
+#endif
+
     // Verify config is initialized
     EXPECT_NE(context->current_config, nullptr);
     
@@ -505,7 +515,7 @@ TEST_F(UvhttpContextTest, CleanupTls_PartialDrbgOnly) {
 // ========== Partial cleanup paths for WebSocket ==========
 
 TEST_F(UvhttpContextTest, CleanupWebsocket_PartialEntropyOnly) {
-#if UVHTTP_FEATURE_TLS
+#if UVHTTP_FEATURE_WEBSOCKET
     uvhttp_context_t* context = nullptr;
     uvhttp_error_t err = uvhttp_context_create(&loop, &context);
     ASSERT_EQ(err, UVHTTP_OK);
@@ -531,7 +541,7 @@ TEST_F(UvhttpContextTest, CleanupWebsocket_PartialEntropyOnly) {
 }
 
 TEST_F(UvhttpContextTest, CleanupWebsocket_PartialDrbgOnly) {
-#if UVHTTP_FEATURE_TLS
+#if UVHTTP_FEATURE_WEBSOCKET
     uvhttp_context_t* context = nullptr;
     uvhttp_error_t err = uvhttp_context_create(&loop, &context);
     ASSERT_EQ(err, UVHTTP_OK);

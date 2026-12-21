@@ -254,3 +254,26 @@ TEST_F(StreamingBodyTest, DefaultBufferingStillWorks) {
     EXPECT_NE(resp.find("got 5 body=hello"), std::string::npos) << resp;
     close(fd);
 }
+
+TEST_F(StreamingBodyTest, ChunkedBodyReachesConsumer) {
+    /* Streamed bodies arrive as data callbacks, so a chunked upload (no
+     * Content-Length) must reach the consumer decoded, without the
+     * chunk-size lines. */
+    ASSERT_EQ(uvhttp_server_set_body_consumer(server_, CollectBody, nullptr),
+              UVHTTP_OK);
+
+    int fd = Connect();
+    ASSERT_GE(fd, 0);
+    std::string req =
+        "POST /upload HTTP/1.1\r\nHost: x\r\n"
+        "Transfer-Encoding: chunked\r\n\r\n"
+        "5\r\nhello\r\n"
+        "6\r\n world\r\n"
+        "0\r\n\r\n";
+    ASSERT_TRUE(SendAll(fd, req));
+
+    std::string resp = ReadResponse(fd);
+    EXPECT_NE(resp.find("HTTP/1.1 200"), std::string::npos) << resp;
+    EXPECT_EQ(g_stream, "hello world");
+    close(fd);
+}

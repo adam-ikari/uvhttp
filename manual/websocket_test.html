@@ -54,19 +54,19 @@
     <div class="container">
         <h1>WebSocket Test</h1>
         
-        <div id="status" class="disconnected">状态: 未连接</div>
+        <div id="status" class="disconnected">Status: disconnected</div>
         
         <div>
-            <button onclick="connect()">连接</button>
-            <button onclick="disconnect()">断开</button>
-            <button onclick="sendPing()">发送Ping</button>
-            <button onclick="sendText()">发送文本</button>
-            <button onclick="clearMessages()">清空消息</button>
+            <button onclick="connect()">Connect</button>
+            <button onclick="disconnect()">Disconnect</button>
+            <button onclick="sendPing()">Send Ping</button>
+            <button onclick="sendText()">Send Text</button>
+            <button onclick="clearMessages()">Clear Messages</button>
         </div>
         
         <div>
-            <input type="text" id="messageInput" placeholder="输入消息..." style="width: 300px; padding: 5px;">
-            <button onclick="sendMessage()">发送</button>
+            <input type="text" id="messageInput" placeholder="Type a message..." style="width: 300px; padding: 5px;">
+            <button onclick="sendMessage()">Send</button>
         </div>
         
         <div id="messages"></div>
@@ -79,7 +79,7 @@
         
         function updateStatus(connected, message) {
             statusDiv.className = connected ? 'connected' : 'disconnected';
-            statusDiv.textContent = '状态: ' + message;
+            statusDiv.textContent = 'Status: ' + message;
         }
         
         function addMessage(text, isError = false) {
@@ -92,7 +92,7 @@
         
         function connect() {
             if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
-                addMessage('已经连接或正在连接中', true);
+                addMessage('Already connected or connecting', true);
                 return;
             }
             
@@ -100,26 +100,26 @@
                 ws = new WebSocket('ws://localhost:8080/ws');
                 
                 ws.onopen = function() {
-                    updateStatus(true, '已连接');
-                    addMessage('WebSocket连接已建立');
+                    updateStatus(true, 'Connected');
+                    addMessage('WebSocket connection established');
                 };
                 
                 ws.onmessage = function(event) {
-                    addMessage('收到消息: ' + event.data);
+                    addMessage('Received: ' + event.data);
                 };
                 
                 ws.onerror = function(error) {
-                    updateStatus(false, '错误');
-                    addMessage('WebSocket错误: ' + error, true);
+                    updateStatus(false, 'Error');
+                    addMessage('WebSocket error: ' + error, true);
                 };
                 
                 ws.onclose = function(event) {
-                    updateStatus(false, '已断开');
-                    addMessage('WebSocket连接已关闭 (code: ' + event.code + ')');
+                    updateStatus(false, 'Disconnected');
+                    addMessage('WebSocket closed (code: ' + event.code + ')');
                 };
                 
             } catch (e) {
-                addMessage('连接失败: ' + e.message, true);
+                addMessage('Connection failed: ' + e.message, true);
             }
         }
         
@@ -135,48 +135,48 @@
             const message = input.value.trim();
             
             if (!message) {
-                addMessage('请输入消息', true);
+                addMessage('Enter a message', true);
                 return;
             }
             
             if (!ws || ws.readyState !== WebSocket.OPEN) {
-                addMessage('WebSocket未连接', true);
+                addMessage('WebSocket not connected', true);
                 return;
             }
             
             ws.send(message);
-            addMessage('发送: ' + message);
+            addMessage('Sent: ' + message);
             input.value = '';
         }
         
         function sendPing() {
             if (!ws || ws.readyState !== WebSocket.OPEN) {
-                addMessage('WebSocket未连接', true);
+                addMessage('WebSocket not connected', true);
                 return;
             }
             
-            addMessage('发送Ping');
-            // WebSocket API会自动处理ping/pong
+            addMessage('Send Ping');
+            // The WebSocket API handles ping/pong automatically
         }
         
         function sendText() {
             if (!ws || ws.readyState !== WebSocket.OPEN) {
-                addMessage('WebSocket未连接', true);
+                addMessage('WebSocket not connected', true);
                 return;
             }
             
             const text = 'Hello WebSocket! Time: ' + new Date().toLocaleTimeString();
             ws.send(text);
-            addMessage('发送: ' + text);
+            addMessage('Sent: ' + text);
         }
         
         function clearMessages() {
             messagesDiv.innerHTML = '';
         }
         
-        // 页面加载时自动连接
+        // Auto-connect on page load
         window.onload = function() {
-            addMessage('页面已加载，点击"连接"按钮连接WebSocket服务器');
+            addMessage('Page loaded; click "Connect" to reach the WebSocket server');
         };
     </script>
 </body>

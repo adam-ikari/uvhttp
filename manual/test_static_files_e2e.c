@@ -69,8 +69,17 @@ static int static_handler(uvhttp_request_t* request, uvhttp_response_t* response
         return 0;
     }
     
-    /* 处理静态文件请求 */
-    uvhttp_static_handle_request(g_app_context->static_ctx, request, response);
+    /* 处理静态文件请求。静态处理器对缺失/越界路径只设状态并返回错误，
+     * 发送响应的责任在调用方；忽略返回值会让连接挂住、客户端收不到任何响应。 */
+    uvhttp_result_t result =
+        uvhttp_static_handle_request(g_app_context->static_ctx, request, response);
+    if (result == UVHTTP_ERROR_NOT_FOUND) {
+        const char* msg = "Not Found";
+        uvhttp_response_set_status(response, 404);
+        uvhttp_response_set_header(response, "Content-Type", "text/plain");
+        uvhttp_response_set_body(response, msg, strlen(msg));
+        uvhttp_response_send(response);
+    }
     
     return 0;
 }
@@ -146,7 +155,8 @@ static int index_handler(uvhttp_request_t* request, uvhttp_response_t* response)
 
 /* 创建测试文件 */
 static int create_test_files(const char* base_dir) {
-    char path[1024];
+    /* base_dir itself may be up to 1024 bytes; leave room for a file name. */
+    char path[2048];
     FILE* fp;
     
     /* 创建 test.txt */
@@ -213,15 +223,24 @@ int main(int argc, char** argv) {
         static_dir = argv[2];
     }
     
-    /* 创建测试文件目录 */
+    /* 创建测试文件目录。URL 前缀是 /static/ 加通配符，而
+     * uvhttp_static_handle_request 直接拼接 root_directory + 请求路径，所以
+     * 文件必须落在 <static_dir>/static/ 下，否则 /static/index.html 会解析成
+     * <static_dir>/static/index.html 而永远 404。 */
+    char serve_dir[1024];
+    snprintf(serve_dir, sizeof(serve_dir), "%s/static", static_dir);
     struct stat st = {0};
     if (stat(static_dir, &st) == -1) {
         mkdir(static_dir, 0755);
         printf("Created directory: %s\n", static_dir);
     }
+    if (stat(serve_dir, &st) == -1) {
+        mkdir(serve_dir, 0755);
+        printf("Created directory: %s\n", serve_dir);
+    }
     
     /* 创建测试文件 */
-    create_test_files(static_dir);
+    create_test_files(serve_dir);
     
     uv_loop_t* loop = uv_default_loop();
     

@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [memory-safety, server, connection-limit]
 created: "2026-08-17T14:17:54"
-updated: "2026-08-17T14:18:06"
+updated: "2026-12-19T03:17:39"
 ---
 
 <!-- compiled_truth -->
@@ -47,4 +47,16 @@ updated: "2026-08-17T14:18:06"
   kind: decision
   summary: Rewrote compiled_truth to the new best understanding
   source: brain update-truth
+  affects: [connection-limit-503-memory-safety]
+
+- time: 2026-12-19T03:03:07
+  kind: evidence
+  summary: "真实 socket 端到端：上限 1 时第二条连接收 503，关闭后第三条恢复 200；上限判断恒 false 的变异使用例红（0f25963）"
+  source: 0f25963
+  affects: [connection-limit-503-memory-safety]
+
+- time: 2026-12-19T03:17:39
+  kind: evidence
+  summary: "503 拒绝的完整响应一次送达；随后是 RST 不是 FIN（服务器未读请求字节，带未读数据 close）——测试断言完整 503 且连接结束（cd1c4b4）"
+  source: cd1c4b4
   affects: [connection-limit-503-memory-safety]

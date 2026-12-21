@@ -1,4 +1,4 @@
-/* UVHTTP 路由器模块完整覆盖率测试 */
+/* Full coverage tests for the UVHTTP router module */
 
 #include <gtest/gtest.h>
 #include <string.h>
@@ -122,19 +122,29 @@ TEST(UvhttpRouterFullCoverageTest, RouterMatch) {
 }
 
 TEST(UvhttpRouterFullCoverageTest, RouterNullParams) {
-    uvhttp_router_find_handler(NULL, "/api", "GET");
-    uvhttp_router_find_handler(NULL, NULL, "GET");
-    uvhttp_router_find_handler(NULL, "/api", NULL);
-    
-    uvhttp_router_add_route(NULL, "/api", NULL);
-    uvhttp_router_add_route(NULL, NULL, NULL);
-    
-    uvhttp_router_add_route_method(NULL, "/api", UVHTTP_GET, NULL);
-    uvhttp_router_add_route_method(NULL, NULL, UVHTTP_GET, NULL);
-    
-    uvhttp_router_match(NULL, "/api", "GET", NULL);
-    uvhttp_router_match(NULL, NULL, "GET", NULL);
-    uvhttp_router_match(NULL, "/api", NULL, NULL);
+    EXPECT_EQ(uvhttp_router_find_handler(NULL, "/api", "GET"), nullptr);
+    EXPECT_EQ(uvhttp_router_find_handler(NULL, NULL, "GET"), nullptr);
+    EXPECT_EQ(uvhttp_router_find_handler(NULL, "/api", NULL), nullptr);
+
+    EXPECT_EQ(uvhttp_router_add_route(NULL, "/api", NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_add_route(NULL, NULL, NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    EXPECT_EQ(uvhttp_router_add_route_method(NULL, "/api", UVHTTP_GET, NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_add_route_method(NULL, NULL, UVHTTP_GET, NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    uvhttp_route_match_t match;
+    EXPECT_EQ(uvhttp_router_match(NULL, "/api", "GET", &match),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_match(NULL, NULL, "GET", &match),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_match(NULL, "/api", NULL, &match),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_match(NULL, "/api", "GET", NULL),
+              UVHTTP_ERROR_INVALID_PARAM);
 }
 
 TEST(UvhttpRouterFullCoverageTest, RouterMultipleCycles) {
@@ -198,4 +208,139 @@ TEST(UvhttpRouterFullCoverageTest, RouterComplexPaths) {
         
         uvhttp_router_free(router);
     }
+}
+/* ========== Wildcard (trailing '*') routes ========== */
+
+static int wildcard_any_handler(uvhttp_request_t*, uvhttp_response_t*) {
+    return 0;
+}
+static int wildcard_get_handler(uvhttp_request_t*, uvhttp_response_t*) {
+    return 0;
+}
+static int wildcard_exact_handler(uvhttp_request_t*, uvhttp_response_t*) {
+    return 0;
+}
+static int wildcard_param_handler(uvhttp_request_t*, uvhttp_response_t*) {
+    return 0;
+}
+
+TEST(UvhttpRouterFullCoverageTest, WildcardMatchesEveryAbsolutePath) {
+    uvhttp_router_t* router = NULL;
+    ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(router, "/*", wildcard_any_handler),
+              UVHTTP_OK);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/", "GET"),
+              wildcard_any_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/foo", "POST"),
+              wildcard_any_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/foo/bar.txt", "DELETE"),
+              wildcard_any_handler);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/anything", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, wildcard_any_handler);
+
+    uvhttp_router_free(router);
+}
+
+TEST(UvhttpRouterFullCoverageTest, WildcardPrefixIsLiteralAndLongestWins) {
+    uvhttp_router_t* router = NULL;
+    ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(router, "/*", wildcard_any_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(router, "/api/*", wildcard_get_handler),
+              UVHTTP_OK);
+
+    /* "/api/" is the prefix: "/api/users" and "/api/" match, "/apix" does
+     * not (the wildcard is not a glob). */
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/users", "GET"),
+              wildcard_get_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/api/", "GET"),
+              wildcard_get_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/apix", "GET"),
+              wildcard_any_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/", "GET"),
+              wildcard_any_handler);
+
+    uvhttp_router_free(router);
+}
+
+TEST(UvhttpRouterFullCoverageTest, ExactRouteBeatsWildcard) {
+    uvhttp_router_t* router = NULL;
+    ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(router, "/*", wildcard_any_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(router, "/foo", wildcard_exact_handler),
+              UVHTTP_OK);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/foo", "GET"),
+              wildcard_exact_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/bar", "GET"),
+              wildcard_any_handler);
+
+    uvhttp_router_free(router);
+}
+
+TEST(UvhttpRouterFullCoverageTest, MethodSpecificWildcardBeatsAny) {
+    uvhttp_router_t* router = NULL;
+    ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(router, "/*", wildcard_any_handler),
+              UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route_method(router, "/*", UVHTTP_GET,
+                                             wildcard_get_handler),
+              UVHTTP_OK);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/x", "GET"),
+              wildcard_get_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/x", "POST"),
+              wildcard_any_handler);
+
+    uvhttp_router_free(router);
+}
+
+TEST(UvhttpRouterFullCoverageTest, WildcardSurvivesTrieMigration) {
+    uvhttp_router_t* router = NULL;
+    ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_router_add_route(router, "/*", wildcard_any_handler),
+              UVHTTP_OK);
+    /* A parameterized route forces the array -> trie migration; the wildcard
+     * list is separate and must still match afterwards. */
+    ASSERT_EQ(uvhttp_router_add_route(router, "/users/:id",
+                                      wildcard_param_handler),
+              UVHTTP_OK);
+    EXPECT_EQ(router->use_trie, 1);
+
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/other", "GET"),
+              wildcard_any_handler);
+    EXPECT_EQ(uvhttp_router_find_handler(router, "/users/42", "GET"),
+              wildcard_param_handler);
+
+    uvhttp_route_match_t match;
+    ASSERT_EQ(uvhttp_router_match(router, "/other", "GET", &match),
+              UVHTTP_OK);
+    EXPECT_EQ(match.handler, wildcard_any_handler);
+
+    uvhttp_router_free(router);
+}
+
+TEST(UvhttpRouterFullCoverageTest, WildcardRejectsUnsupportedForms) {
+    uvhttp_router_t* router = NULL;
+    ASSERT_EQ(uvhttp_router_new(&router), UVHTTP_OK);
+
+    /* '*' must be the last character and cannot combine with ':' segments:
+     * the prefix matcher has no parameter extraction. */
+    EXPECT_EQ(uvhttp_router_add_route(router, "/a*/b", wildcard_any_handler),
+              UVHTTP_ERROR_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_router_add_route(router, "/users/:id/*",
+                                      wildcard_any_handler),
+              UVHTTP_ERROR_INVALID_PARAM);
+
+    ASSERT_EQ(uvhttp_router_add_route(router, "/*", wildcard_any_handler),
+              UVHTTP_OK);
+    EXPECT_EQ(uvhttp_router_add_route(router, "/*", wildcard_any_handler),
+              UVHTTP_ERROR_ALREADY_EXISTS);
+
+    uvhttp_router_free(router);
 }

@@ -105,7 +105,7 @@ add_subdirectory(path/to/uvhttp)
 
 | 变量 | 说明 |
 |----------|-------------|
-| `UVHTTP_VERSION` | 包版本（如 "3.0.0"） |
+| `UVHTTP_VERSION` | 包版本（如 "3.2.0"） |
 | `UVHTTP_INCLUDE_DIRS` | 包含目录 |
 | `UVHTTP_LIBRARIES` | 链接 target（`uvhttp::uvhttp`） |
 | `UVHTTP_LIBRARY_DIRS` | 库目录路径 |

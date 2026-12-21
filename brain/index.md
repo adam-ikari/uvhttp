@@ -1,10 +1,12 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-15T07:33:00.907Z._
+_Auto-generated. Last updated 2026-12-21T08:19:45.215Z._
 
+- [absolute-form-request-target](pages/absolute-form-request-target.md) — category: decision | tags: [request, http, rfc9112, router] | # absolute-form 请求目标必须按路径路由
 - [alloc-hotpath-measured](pages/alloc-hotpath-measured.md) — category: decision | tags: [performance, benchmark, allocator, methodology, yagni] | # 每请求分配已实测：省一次仅 0.026%，内存分配优化不做
 - [api-atomicity-audit](pages/api-atomicity-audit.md) — category: decision | tags: [api, atomicity, orthogonality, audit, v2.10] | # API 原子化审计 — 状态更新（2026-11-25）
 - [api-atomization-orthogonalization](pages/api-atomization-orthogonalization.md) — category: decision | tags: [api, design, roadmap, v2.10] | # v2.10 方向：API 原子化与正交化
+- [async-stop-untested-config](pages/async-stop-untested-config.md) — category: project | tags: [ci, test, mock, async] | # ENABLE_ASYNC_STOP 从未进 CI，mock 不支持 uv_async
 - [benchmark-thermal-throttling](pages/benchmark-thermal-throttling.md) — category: decision | tags: [performance, benchmark, methodology] | # 禁止在本机做性能测量 —— 连配对 A/B 也不行
 - [build-system-make-cmake](pages/build-system-make-cmake.md) — category: decision | tags: [build-system, cmake, make, just, embedded] | ## 决策
 - [chunked-encoding-absent](pages/chunked-encoding-absent.md) — category: decision | tags: [http, chunked, sse, rfc7230] | # 响应侧 chunked encoding 缺失：现状与判断
@@ -12,22 +14,38 @@ _Auto-generated. Last updated 2026-12-15T07:33:00.907Z._
 - [ci-fuzz-c11-fix](pages/ci-fuzz-c11-fix.md) — category: decision | tags: [ci, fuzz, c11, clang] | ## 现状（2026-11-09 起）
 - [ci-gate-real-fixes](pages/ci-gate-real-fixes.md) — category: decision | tags: [ci, gate, format, clang-format, cppcheck, dead-code, trend] | # CI 门禁修复（#416/#417/#418，2026-10-01）
 - [ci-tests-only-on-prerelease](pages/ci-tests-only-on-prerelease.md) — category: decision | tags: [ci, workflow, testing, release] | # CI 测试只在 pre-release 跑
+- [clang-format-ratchet](pages/clang-format-ratchet.md) — category: decision | tags: [ci, format, test] | # clang-format 改为棘轮门禁
+- [cmake-registers-empty-static-tests](pages/cmake-registers-empty-static-tests.md) — category: project | tags: [test, static-files, ci, cmake, false-positive] | # static 关闭时空壳测试仍被 ctest 注册
 - [code-quality-l3-l5-fixes](pages/code-quality-l3-l5-fixes.md) — category: decision | tags: [code-quality, gzip-cache, comments] | ## 内容（v2.7.0，commit aecb053）
 - [connection-limit-503-memory-safety](pages/connection-limit-503-memory-safety.md) — category: decision | tags: [memory-safety, server, connection-limit] | # 结论
 - [content-length-compression-misalign](pages/content-length-compression-misalign.md) — category: decision | tags: [bug, compression, response, content-length] | # 手动 Content-Length + 压缩分帧错位（#464 已修复）
 - [coverage-tls-improvement](pages/coverage-tls-improvement.md) — category: decision | tags: [tls, coverage, test, quality] | # TLS 覆盖率提升三 PR（#461-#463）
+- [cropped-config-test-compile-guards](pages/cropped-config-test-compile-guards.md) — category: project | tags: [test, ci, feature-crop, false-positive] | # 裁剪配置下测试编译失败与空壳注册
 - [cve-exposure-audit](pages/cve-exposure-audit.md) — category: decision | tags: [security, cve, deps, audit] | # CVE 暴露面自查（2026-11-26）— 升级后状态
+- [date-header-required](pages/date-header-required.md) — category: decision | tags: [response, http, rfc9110, caching] | # 每个非 1xx 响应必须有 Date
+- [dev-mode-not-in-ci](pages/dev-mode-not-in-ci.md) — category: project | tags: [ci, logging, cmake] | # ENABLE_DEV_MODE 从未进 CI
 - [docs-site-review-3126](pages/docs-site-review-3126.md) — category: decision | tags: [docs, website, benchmark, review] | # 文档与网站评审（2026-11-27）— 修复后
 - [docs-vitepress-ssr-event-build-fail](pages/docs-vitepress-ssr-event-build-fail.md) — category: project | tags: [docs, ci, vitepress] | # VitePress 文档构建失败（已修复）
 - [embedding-cmake-public-deps](pages/embedding-cmake-public-deps.md) — category: decision | tags: [embedding, cmake, build, add_subdirectory] | ## 发现
 - [embedding-guide-examples](pages/embedding-guide-examples.md) — category: decision | tags: [embedding, guide, examples, add_subdirectory] | ## 交付物
+- [get-path-static-buffer-kept](pages/get-path-static-buffer-kept.md) — category: decision | tags: [request, api, allocation] | # get_path 保留静态缓冲区：按请求分配被否
+- [get-path-traversal-guard](pages/get-path-traversal-guard.md) — category: project | tags: [request, path, security, defect] | # get_path 无查询串分支缺安全校验
 - [handler-ignored-without-router](pages/handler-ignored-without-router.md) — category: decision | tags: [api, defect, dispatch] | # `server->handler` 在无 router 时已真正执行（2026-10-28 修复）
+- [init-failure-must-zero-object](pages/init-failure-must-zero-object.md) — category: decision | tags: [api, memory-safety, lto, test] | # init 失败也必须留下可安全 cleanup 的对象
+- [install-consumer-smoke](pages/install-consumer-smoke.md) — category: project | tags: [ci, install, packaging, find_package] | # find_package / pkg-config 消费者的安装冒烟测试进 PR 门禁
 - [integration-tests-are-servers](pages/integration-tests-are-servers.md) — category: decision | tags: [test, integration, assert, ci, cleanup] | # test/integration 下 19 个文件不是测试
 - [io-uring-evaluation](pages/io-uring-evaluation.md) — category: decision | tags: [performance, architecture, io-uring, libuv, yagni] | # io_uring 评估：当前架构下不可达，待办关闭
 - [lcov-mock-aggregation-underestimate](pages/lcov-mock-aggregation-underestimate.md) — category: decision | tags: [coverage, lcov, test-infra, mock] | # lcov 聚合低估 mock 测试覆盖（connection.c 45.3% 实为 ~79.6%）
+- [lru-eviction-early-exit-tests](pages/lru-eviction-early-exit-tests.md) — category: project | tags: [test, lru_cache, eviction, mutation] | # LRU 淘汰循环两处早退：测试 + 变异负控
 - [macos-cross-platform-build](pages/macos-cross-platform-build.md) — category: decision | tags: [ci, portability, macos, build] | # macOS 跨平台编译：5 个 GNU-only 障碍与 non-blocking 门禁
 - [middleware-stop-does-not-short-circuit-handler](pages/middleware-stop-does-not-short-circuit-handler.md) — category: decision | tags: [middleware, api, defect, v2.10] | # 中间件 STOP 现已可真正短路 handler 体（2026-11-24 修复）
+- [mimalloc-config-untested](pages/mimalloc-config-untested.md) — category: project | tags: [allocator, mimalloc, ci, test] | # mimalloc 分配器配置从未进 CI，测试依赖 glibc 残留
+- [mock-tests-not-registered](pages/mock-tests-not-registered.md) — category: project | tags: [test, mock, ctest, libuv] | # mock 测试只编译不运行，已腐烂到崩溃
+- [multipart-malformed-part-tests](pages/multipart-malformed-part-tests.md) — category: project | tags: [multipart, test, security, upload] | # multipart 畸形 part 头的错误路径测试
 - [no-config-file-parsing](pages/no-config-file-parsing.md) — category: decision | tags: [config, scope, roadmap] | ## 约束（2026-10-17 用户确认，记录为项目约束）
+- [nobody-statuses-suppress-body](pages/nobody-statuses-suppress-body.md) — category: decision | tags: [response, rfc9110, content-length, keep-alive] | # 1xx/204/205/304 不许带 body 与 Content-Length
+- [options-asterisk-200](pages/options-asterisk-200.md) — category: decision | tags: [request, http, rfc9110, router] | # OPTIONS * 由服务器回 200
+- [parse-error-400-before-close](pages/parse-error-400-before-close.md) — category: decision | tags: [connection, http, rfc9112, error-handling] | # 解析错误先回状态行再关连接
 - [perf-regression-gate](pages/perf-regression-gate.md) — category: decision | tags: [performance, benchmark, ci, gate] | ## 现状
 - [performance-benchmark-update](pages/performance-benchmark-update.md) — category: decision | tags: [performance, benchmark, release-v2.6.2] | ## 变更（v2.7.0，commit aecb053，2026-08-21）
 - [production-readiness-push](pages/production-readiness-push.md) — category: decision | tags: [production, roadmap, audit, api, ops] | # 生产级可用推进（2026-11-26）— 内部审计全部清空
@@ -41,14 +59,26 @@ _Auto-generated. Last updated 2026-12-15T07:33:00.907Z._
 - [release-v290](pages/release-v290.md) — category: decision | tags: [release, v2.9.0, benchmark, quality] | # 发布 v2.9.0
 - [release-v291-prep](pages/release-v291-prep.md) — category: decision | tags: [release, v2.9.1, ci, quality, pre-release] | ## 预发布转正式的条件（来源：docs/release-strategy.md）
 - [release-v300](pages/release-v300.md) — category: decision | tags: [release, versioning, api, roadmap-v2.10] | # 发布 v3.0.0
+- [release-v400](pages/release-v400.md) — category: project | tags: [release, semver, api] | # 发布 v4.0.0：MAJOR
 - [request-filter-seam-replaces-rate-limiter](pages/request-filter-seam-replaces-rate-limiter.md) — category: decision | tags: [api, design, v2.10, rate-limit, roadmap-d3] | # 库不实现限流：只给分派前接缝，策略归调用方
+- [request-framing-smuggling-tests](pages/request-framing-smuggling-tests.md) — category: project | tags: [request, http, security, test] | # 歧义分帧的拒绝测试（请求走私向量）
+- [router-array-trie-parity](pages/router-array-trie-parity.md) — category: project | tags: [router, test, parity, trie] | # array/trie 两种 router 存储的差分测试与 12-child 上限
 - [router-cache-parity](pages/router-cache-parity.md) — category: decision | tags: [router, cache, ci] | # 路由缓存实现必须与非缓存路由器行为对齐
 - [runner-toolchain-drift](pages/runner-toolchain-drift.md) — category: project | tags: [ci, cmake, cppcheck, lcov, coverage, runner] | ## 事实
 - [sanitizer-feature-blindspot](pages/sanitizer-feature-blindspot.md) — category: project | tags: [ci, asan, ubsan, coverage, static-files] | # Sanitizer 门禁的 feature 盲区
+- [sendfile-failure-handoff](pages/sendfile-failure-handoff.md) — category: project | tags: [static, sendfile, timeout, use-after-free, test] | # sendfile 失败/超时：连接必须关闭，阻塞线程需唤醒
 - [silent-skip-audit-101-to-18](pages/silent-skip-audit-101-to-18.md) — category: project | tags: [test, ci, quality, false-positive] | # 静默跳过测试治理：101→18（4 个 PR）
+- [static-off-inm-test-noop](pages/static-off-inm-test-noop.md) — category: project | tags: [test, static-files, ci, false-positive] | # static 关闭时条件请求测试恒绿（空壳）
+- [status-reason-phrases](pages/status-reason-phrases.md) — category: decision | tags: [response, http, status] | # 标准状态码的 reason phrase 表
 - [test-validity-always-green](pages/test-validity-always-green.md) — category: project | tags: [test, ci, mutation, quality] | # 测试有效性：恒绿零验证的普查与门禁
+- [tls-cert-tests-silent-skip](pages/tls-cert-tests-silent-skip.md) — category: project | tags: [test, tls, ci, false-positive] | # 证书信息测试静默跳过：if(parse==0) 改为显式断言
 - [tls-session-cache](pages/tls-session-cache.md) — category: decision | tags: [tls, performance, session-cache] | ## 决策（v2.7.0，commit aecb053，P0）
+- [tls-sni-out-of-tree-segv](pages/tls-sni-out-of-tree-segv.md) — category: project | tags: [test, tls, portability, asan] | # test_tls_sni：相对证书路径 + 未初始化 TearDown 导致 SEGV
+- [tls-want-write-poll](pages/tls-want-write-poll.md) — category: project | tags: [tls, want-write, libuv, uv-poll, test] | # TLS 握手的 WANT_WRITE 轮询：不能复用 uv_tcp 的 fd
+- [tls-wire-e2e-test](pages/tls-wire-e2e-test.md) — category: decision | tags: [tls, test, e2e, curl] | # 真实 TLS 握手与 HTTPS 请求的线级测试
+- [tsan-not-a-gate-races-in-tests](pages/tsan-not-a-gate-races-in-tests.md) — category: project | tags: [test, tsan, threading, ci] | # TSAN 已进 nightly 门禁
 - [v300-mechanism-audit](pages/v300-mechanism-audit.md) — category: decision | tags: [audit, cmake, packaging, api, docs] | # v3.0.0 后机制有效性审计
 - [version-310-decision](pages/version-310-decision.md) — category: decision | tags: [version, semver, release, decision] | # 版本决策（2026-11-26）— 3.1.1
 - [websocket-tls-pr335-merge](pages/websocket-tls-pr335-merge.md) — category: decision | tags: [websocket, tls, pr] | ## 背景
+- [ws-empty-first-fragment](pages/ws-empty-first-fragment.md) — category: project | tags: [websocket, protocol, fragment, defect] | # 空首片段：分片状态不能从重组缓冲区指针推断
 - [zerocopy-small-body-regression](pages/zerocopy-small-body-regression.md) — category: decision | tags: [performance, benchmark, writev, methodology] | 评估完毕（2026-09-30）：维持「代价大于收益」，正式关闭重构。

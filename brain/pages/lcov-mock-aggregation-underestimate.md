@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [coverage, lcov, test-infra, mock]
 created: "2026-10-06T01:07:51"
-updated: "2026-11-24T01:32:28"
+updated: "2026-12-19T16:17:09"
 ---
 
 <!-- compiled_truth -->
@@ -73,4 +73,10 @@ for block in records:
   kind: decision
   summary: "PR #507 落地修复：scripts/ci/fix_lcov_aggregation.py 跨 SF 块求和 DA/BRDA/FNDA，已接入 ci-nightly.yml coverage 步骤（lcov capture 后、remove 前）。本地用 test/coverage/request_coverage.info 合成重复块验证合并后与原始一致；真实 connection.c 45.3%→~79.6% 需在 nightly CI 用 lcov 2.x 复验"
   source: "2026-11-23 PR #507 合并"
+  affects: [lcov-mock-aggregation-underestimate]
+
+- time: 2026-12-19T16:17:09
+  kind: evidence
+  summary: "2026-12-19 gcovr 实测（GCC 11，static+router cache，mock 测试已注册）：85.2% 行 / 97.6% 函数 / 75.2% 分支，nightly 门限 79/93/71 通过；最低分支 tls.c 58.4%、static.c 66.6%（d2e26a8）"
+  source: d2e26a8
   affects: [lcov-mock-aggregation-underestimate]

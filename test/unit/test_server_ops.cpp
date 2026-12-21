@@ -15,7 +15,10 @@
 #include "uvhttp_context.h"
 #include "uvhttp_error.h"
 #include "uvhttp_features.h"
+#include "uvhttp_router.h"
 #include "uvhttp_server.h"
+
+#include "test_loop_drain.h"
 
 #include <arpa/inet.h>
 #include <atomic>
@@ -42,8 +45,7 @@ class ServerOpsTest : public ::testing::Test {
             server_ = nullptr;
         }
         if (loop_) {
-            uv_run(loop_, UV_RUN_NOWAIT);
-            uv_loop_close(loop_);
+            ASSERT_EQ(uvhttp_test_drain_and_close(loop_), 0);
             uvhttp_free(loop_);
         }
     }
@@ -245,4 +247,104 @@ TEST_F(ServerOpsTest, DirectConnectionNewDoesNotUndercountActive) {
         uv_run(loop_, UV_RUN_NOWAIT);
     }
     EXPECT_EQ(server_->active_connections, 0u);
+}
+
+/* Ownership transfer is total and cannot be double-applied: handing over a
+ * second router/context used to be accepted, silently leaking the first one
+ * (the server releases only what it holds). Re-passing the same object is
+ * idempotent; a different one is refused. */
+TEST_F(ServerOpsTest, TakeRouterRejectsASecondDifferentRouter) {
+    uvhttp_router_t* first = nullptr;
+    ASSERT_EQ(uvhttp_router_new(&first), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_server_take_router(server_, first), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_take_router(server_, first), UVHTTP_OK)
+        << "re-passing the same router is idempotent";
+
+    uvhttp_router_t* second = nullptr;
+    ASSERT_EQ(uvhttp_router_new(&second), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_take_router(server_, second),
+              UVHTTP_ERROR_INVALID_PARAM)
+        << "a second router would leak the first";
+    /* The server does not own `second`: the caller must free it. */
+    uvhttp_router_free(second);
+}
+
+TEST_F(ServerOpsTest, TakeContextRejectsASecondDifferentContext) {
+    uvhttp_context_t* first = nullptr;
+    ASSERT_EQ(uvhttp_context_create(loop_, &first), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_server_take_context(server_, first), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_take_context(server_, first), UVHTTP_OK);
+
+    uvhttp_context_t* second = nullptr;
+    ASSERT_EQ(uvhttp_context_create(loop_, &second), UVHTTP_OK);
+    EXPECT_EQ(uvhttp_server_take_context(server_, second),
+              UVHTTP_ERROR_INVALID_PARAM);
+    uvhttp_context_destroy(second);
+}
+
+/* The connection limit is a live count: after over-limit clients got their
+ * 503 and closed, the slots must come back. A decrement that only ran on one
+ * of the handle-close paths would leave active_connections inflated and every
+ * later client refused. */
+TEST_F(ServerOpsTest, ActiveConnectionsReturnsToZeroAfterStop) {
+    uvhttp_config_t* config = nullptr;
+    ASSERT_EQ(uvhttp_config_new(&config), UVHTTP_OK);
+    config->max_connections = 2;
+    ASSERT_EQ(uvhttp_server_take_config(server_, config), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_server_listen(server_, "127.0.0.1", 0), UVHTTP_OK);
+
+    struct sockaddr_in addr;
+    int namelen = sizeof(addr);
+    memset(&addr, 0, sizeof(addr));
+    ASSERT_EQ(uv_tcp_getsockname(&server_->tcp_handle,
+                                 (struct sockaddr*)&addr, &namelen),
+              0);
+    int port = ntohs(addr.sin_port);
+
+    /* Three clients against a limit of two: the third must be refused. */
+    int fds[3];
+    for (int i = 0; i < 3; ++i) {
+        fds[i] = ConnectPort(port);
+        ASSERT_GE(fds[i], 0);
+        for (int k = 0; k < 10; ++k) {
+            uv_run(loop_, UV_RUN_NOWAIT);
+        }
+    }
+    EXPECT_EQ(server_->active_connections, 2u)
+        << "the over-limit client must not be counted";
+    for (int fd : fds) {
+        close(fd);
+    }
+
+    ASSERT_EQ(uvhttp_server_stop(server_), UVHTTP_OK);
+    for (int i = 0; i < 50; ++i) {
+        uv_run(loop_, UV_RUN_NOWAIT);
+    }
+    EXPECT_EQ(server_->active_connections, 0u)
+        << "closed connections must release their slots";
+}
+
+/* uv_loop_close() must be retried, not ignored: while threadpool work is
+ * pending it returns UV_EBUSY, and freeing the loop then races the worker
+ * that posts the completion. The work callback sleeps so the first close
+ * attempt always sees an active request; the helper must drain it and run
+ * the completion before reporting the loop closed. */
+TEST(LoopDrainTest, ClosesOnlyAfterPendingThreadpoolWorkCompletes) {
+    uv_loop_t* loop = uv_loop_new();
+    ASSERT_NE(loop, nullptr);
+    std::atomic<int> completion_calls{0};
+    uv_work_t req;
+    req.data = &completion_calls;
+    ASSERT_EQ(uv_queue_work(
+                  loop, &req, [](uv_work_t*) { usleep(5000); },
+                  [](uv_work_t* r, int) {
+                      ((std::atomic<int>*)r->data)->fetch_add(1);
+                  }),
+              0);
+
+    /* A busy loop must not be freed (the worker would touch freed memory):
+     * fail here and leak it instead. */
+    ASSERT_EQ(uvhttp_test_drain_and_close(loop), 0);
+    EXPECT_EQ(completion_calls.load(), 1);
+    uvhttp_free(loop);
 }

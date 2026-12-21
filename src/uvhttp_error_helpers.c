@@ -96,11 +96,12 @@ void uvhttp_handle_write_error(uv_write_t* req, int status,
 void uvhttp_log_safe_error(int error_code, const char* context,
                            const char* user_msg) {
     char safe_buffer[UVHTTP_ERROR_LOG_BUFFER_SIZE];
-    /* 注意: error_code 是 UVHTTP 错误码, 必须用 uvhttp_error_string 解析,
-     * 不能用 uv_strerror。后者对未知(非 libuv errno)的错误码会 strdup 出
-     * "Unknown system error N" 且永不释放(泄漏), 同时 UVHTTP 错误码也会被
-     * 误报成 libuv 的未知系统错误。uvhttp_error_string 返回静态字符串字面量,
-     * 无内存分配。 */
+    /* Note: error_code is a UVHTTP error code and must be resolved with
+     * uvhttp_error_string, not uv_strerror. For an unknown code (one that is
+     * not a libuv errno), uv_strerror strdups "Unknown system error N" and
+     * never frees it (a leak), and it also misreports UVHTTP codes as unknown
+     * libuv system errors. uvhttp_error_string returns a static string
+     * literal, with no allocation. */
     const char* error_desc =
         error_code ? uvhttp_error_string(error_code) : user_msg;
 

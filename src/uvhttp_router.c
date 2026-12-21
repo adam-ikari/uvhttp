@@ -130,20 +130,71 @@ static uint32_t create_route_node(uvhttp_router_t* router) {
     return router->node_pool_used++;
 }
 
+// store a parameter name on its trie node (capped to the field size)
+static void set_param_name(uvhttp_route_node_t* node, const char* name) {
+    size_t name_len = strlen(name);
+    if (name_len > sizeof(node->param_name_data) - 1) {
+        name_len = sizeof(node->param_name_data) - 1;
+    }
+    memcpy(node->param_name_data, name, name_len);
+    node->param_name_data[name_len] = '\0';
+    node->param_name_len = (uint8_t)name_len;
+}
+
 // find or create child node - returns index into node pool
+//
+// A node is identified by (segment text, is_param). A leaf additionally holds
+// a single method+handler, so when the new route ends here and the existing
+// leaf serves a different method we create a sibling instead of reusing it:
+// otherwise the later registration would silently overwrite the earlier one
+// (the hash-table implementation keys entries by path+method and keeps both).
+//
+// A static segment longer than the 32-byte inline field is stored out of
+// line: segment_len is 0 and segment_data holds a pointer to a heap copy.
+static const char* long_segment_text(const uvhttp_route_node_t* node) {
+    const char* stored = NULL;
+    memcpy(&stored, node->segment_data, sizeof(stored));
+    return stored;
+}
+
 static uint32_t find_or_create_child(uvhttp_router_t* router,
                                      uint32_t parent_index, const char* segment,
-                                     int is_param) {
+                                     int is_param, int is_final,
+                                     uvhttp_method_t method) {
     uvhttp_route_node_t* parent = &router->node_pool[parent_index];
 
     // find existing child node
     for (size_t i = 0; i < parent->child_count; i++) {
         uint32_t child_index = parent->child_indices[i];
         uvhttp_route_node_t* child = &router->node_pool[child_index];
-        if (strncmp(child->segment_data, segment, child->segment_len) == 0 &&
-            strlen(segment) == child->segment_len) {
+        if (child->is_param != is_param) {
+            continue;
+        }
+        // Same shape (param vs param) with the same method is the same route:
+        // report the existing node so the caller returns ALREADY_EXISTS
+        // instead of registering an ambiguous twin whose winner depends on
+        // traversal order.
+        if (is_param && is_final && child->handler &&
+            child->method == method) {
             return child_index;
         }
+        if (!child->is_param && child->segment_len == 0) {
+            const char* stored = long_segment_text(child);
+            if (!stored || strcmp(stored, segment) != 0) {
+                continue;
+            }
+        } else if (strncmp(child->segment_data, segment, child->segment_len) !=
+                       0 ||
+                   strlen(segment) != child->segment_len) {
+            continue;
+        }
+        // Reuse a non-leaf node, or a leaf already serving this method (the
+        // caller then reports ALREADY_EXISTS). A leaf of another method gets a
+        // sibling so both stay routable.
+        if (is_final && child->handler && child->method != method) {
+            continue;
+        }
+        return child_index;
     }
 
     // create new child node
@@ -163,8 +214,18 @@ static uint32_t find_or_create_child(uvhttp_router_t* router,
 
     uvhttp_route_node_t* child = &router->node_pool[child_index];
     size_t seg_len = strlen(segment);
-    child->segment_len = (uint8_t)(seg_len < 32 ? seg_len : 31);
-    memcpy(child->segment_data, segment, child->segment_len);
+    if (seg_len <= sizeof(child->segment_data) - 1) {
+        memcpy(child->segment_data, segment, seg_len);
+        child->segment_len = (uint8_t)seg_len;
+    } else {
+        char* copy = (char*)uvhttp_alloc(seg_len + 1);
+        if (!copy) {
+            return UINT32_MAX;
+        }
+        memcpy(copy, segment, seg_len + 1);
+        memcpy(child->segment_data, &copy, sizeof(copy));
+        child->segment_len = 0;
+    }
     child->is_param = is_param;
 
     parent->child_indices[parent->child_count++] = child_index;
@@ -261,6 +322,16 @@ uvhttp_error_t uvhttp_router_new(uvhttp_router_t** router) {
 void uvhttp_router_free(uvhttp_router_t* router) {
     if (router) {
         if (router->node_pool) {
+            /* static segments that did not fit the inline field are heap
+             * copies, marked by segment_len == 0 */
+            for (uint32_t i = 0; i < router->node_pool_used; i++) {
+                uvhttp_route_node_t* node = &router->node_pool[i];
+                if (!node->is_param && node->segment_len == 0) {
+                    char* stored = NULL;
+                    memcpy(&stored, node->segment_data, sizeof(stored));
+                    uvhttp_free(stored);
+                }
+            }
             uvhttp_free(router->node_pool);
             router->node_pool = NULL;
         }
@@ -272,6 +343,10 @@ void uvhttp_router_free(uvhttp_router_t* router) {
             uvhttp_free(router->static_prefix);
             router->static_prefix = NULL;
         }
+        if (router->wildcard_routes) {
+            uvhttp_free(router->wildcard_routes);
+            router->wildcard_routes = NULL;
+        }
         uvhttp_free(router);
     }
 }
@@ -280,6 +355,13 @@ void uvhttp_router_free(uvhttp_router_t* router) {
 static uvhttp_error_t add_array_route(uvhttp_router_t* router, const char* path,
                                       uvhttp_method_t method,
                                       uvhttp_request_handler_t handler) {
+    for (size_t i = 0; i < router->array_route_count; i++) {
+        if (router->array_routes[i].method == method &&
+            strcmp(router->array_routes[i].path, path) == 0) {
+            return UVHTTP_ERROR_ALREADY_EXISTS;
+        }
+    }
+
     if (router->array_route_count >= router->array_capacity) {
         // expand array capacity
         size_t new_capacity = router->array_capacity * 2;
@@ -318,6 +400,74 @@ static uvhttp_request_handler_t find_array_route(const uvhttp_router_t* router,
     return NULL;
 }
 
+/* Wildcard (trailing '*') routes live in their own list: they have the lowest
+ * route priority and must survive an array -> trie migration unchanged. */
+static uvhttp_error_t add_wildcard_route(uvhttp_router_t* router,
+                                         const char* path,
+                                         uvhttp_method_t method,
+                                         uvhttp_request_handler_t handler) {
+    for (size_t i = 0; i < router->wildcard_route_count; i++) {
+        if (router->wildcard_routes[i].method == method &&
+            strcmp(router->wildcard_routes[i].path, path) == 0) {
+            return UVHTTP_ERROR_ALREADY_EXISTS;
+        }
+    }
+
+    if (router->wildcard_route_count >= router->wildcard_capacity) {
+        size_t new_capacity =
+            router->wildcard_capacity ? router->wildcard_capacity * 2 : 4;
+        array_route_t* new_routes = uvhttp_realloc(
+            router->wildcard_routes, new_capacity * sizeof(array_route_t));
+        if (!new_routes) {
+            return UVHTTP_ERROR_OUT_OF_MEMORY;
+        }
+        router->wildcard_routes = new_routes;
+        router->wildcard_capacity = new_capacity;
+    }
+
+    array_route_t* route =
+        &router->wildcard_routes[router->wildcard_route_count];
+    strncpy(route->path, path, sizeof(route->path) - 1);
+    route->path[sizeof(route->path) - 1] = '\0';
+    route->method = method;
+    route->handler = handler;
+    router->wildcard_route_count++;
+    router->route_count++;
+
+    return UVHTTP_OK;
+}
+
+/* Longest matching prefix wins; on equal prefixes a method-specific route
+ * beats UVHTTP_ANY. Returns NULL when nothing matches. */
+static uvhttp_request_handler_t find_wildcard_route(
+    const uvhttp_router_t* router, const char* path, uvhttp_method_t method) {
+    uvhttp_request_handler_t best = NULL;
+    size_t best_prefix = 0;
+    int best_specific = 0;
+    size_t path_len = strlen(path);
+
+    for (size_t i = 0; i < router->wildcard_route_count; i++) {
+        const array_route_t* route = &router->wildcard_routes[i];
+        if (route->method != method && route->method != UVHTTP_ANY) {
+            continue;
+        }
+        /* The stored path ends with '*'; everything before it is the prefix. */
+        size_t prefix_len = strlen(route->path) - 1;
+        if (prefix_len > path_len ||
+            strncmp(path, route->path, prefix_len) != 0) {
+            continue;
+        }
+        int specific = route->method != UVHTTP_ANY;
+        if (!best || prefix_len > best_prefix ||
+            (prefix_len == best_prefix && specific && !best_specific)) {
+            best = route->handler;
+            best_prefix = prefix_len;
+            best_specific = specific;
+        }
+    }
+    return best;
+}
+
 // migrate array router to Trie
 static uvhttp_error_t migrate_to_trie(uvhttp_router_t* router) {
     if (UVHTTP_LIKELY(router->use_trie)) {
@@ -340,14 +490,16 @@ static uvhttp_error_t migrate_to_trie(uvhttp_router_t* router) {
 
         char* token = strtok(path_copy, "/");
         while (token) {
+            char* next_token = strtok(NULL, "/");
             int is_param = (token[0] == ':');
             if (is_param) {
                 token++;
             }
 
-            current_index =
-                find_or_create_child(router, current_index, token, is_param);
-            if (current_index == UINT32_MAX) {
+            uint32_t child_index =
+                find_or_create_child(router, current_index, token, is_param,
+                                     next_token == NULL, route->method);
+            if (child_index == UINT32_MAX) {
                 /* Migration is all-or-nothing: leave the array routes attached
                  * and use_trie at 0. The router keeps serving every route it
                  * already had; only the route that triggered migration fails.
@@ -367,7 +519,12 @@ static uvhttp_error_t migrate_to_trie(uvhttp_router_t* router) {
                 return UVHTTP_ERROR_OUT_OF_MEMORY;
             }
 
-            token = strtok(NULL, "/");
+            if (is_param) {
+                set_param_name(&router->node_pool[child_index], token);
+            }
+            current_index = child_index;
+
+            token = next_token;
         }
 
         // sethandler
@@ -414,6 +571,46 @@ uvhttp_error_t uvhttp_router_add_route_method(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Trailing '*' is the prefix wildcard. It is matched separately from
+     * exact/parameter routes, so reject forms this matcher does not express
+     * instead of silently registering a route that can never match. */
+    const char* star = strchr(path, '*');
+    if (star) {
+        if (star[1] != '\0' || strchr(path, ':') != NULL) {
+            return UVHTTP_ERROR_INVALID_PARAM;
+        }
+        return add_wildcard_route(router, path, method, handler);
+    }
+
+    // a route with more param segments than MAX_PARAMS could never report
+    // them all in uvhttp_route_match_t::params - reject it up front. Same for
+    // a param name or a static segment longer than the trie node stores.
+    size_t param_segments = 0;
+    const char* segment = path;
+    while (*segment) {
+        while (*segment == '/') {
+            segment++;
+        }
+        if (!*segment) {
+            break;
+        }
+        const char* segment_end = segment;
+        while (*segment_end && *segment_end != '/') {
+            segment_end++;
+        }
+        size_t segment_len = (size_t)(segment_end - segment);
+        if (*segment == ':') {
+            param_segments++;
+            if (segment_len - 1 > MAX_ROUTE_PARAM_NAME_LEN) {
+                return UVHTTP_ERROR_INVALID_PARAM;
+            }
+        }
+        segment = segment_end;
+    }
+    if (param_segments > MAX_PARAMS) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+
     // check if contains path parameter
     int has_params = (strchr(path, ':') != NULL);
 
@@ -434,37 +631,43 @@ uvhttp_error_t uvhttp_router_add_route_method(
         path_copy[sizeof(path_copy) - 1] = '\0';
 
         char* token = strtok(path_copy, "/");
+        const char* final_param_name = NULL;
         while (token) {
+            char* next_token = strtok(NULL, "/");
             int is_param = (token[0] == ':');
             if (is_param) {
                 token++;
-                // save parameter name - optimization: only calculate strlen
-                // once
-                size_t token_len = strlen(token);
-                for (size_t i = 0; i < token_len; i++) {
-                    if (token[i] == '/') {
-                        uvhttp_route_node_t* current =
-                            &router->node_pool[current_index];
-                        size_t name_len = i < 32 ? i : 31;
-                        memcpy(current->param_name_data, token, name_len);
-                        current->param_name_data[name_len] = '\0';
-                        current->param_name_len = (uint8_t)name_len;
-                        break;
-                    }
-                }
             }
 
-            current_index =
-                find_or_create_child(router, current_index, token, is_param);
-            if (current_index == UINT32_MAX) {
+            uint32_t child_index =
+                find_or_create_child(router, current_index, token, is_param,
+                                     next_token == NULL, method);
+            if (child_index == UINT32_MAX) {
                 return UVHTTP_ERROR_OUT_OF_MEMORY;
             }
+            if (is_param) {
+                // the final node may be an existing route (ALREADY_EXISTS):
+                // set its param name only after that check, or the rejected
+                // registration would rename the live route's parameter
+                if (next_token == NULL) {
+                    final_param_name = token;
+                } else {
+                    set_param_name(&router->node_pool[child_index], token);
+                }
+            }
+            current_index = child_index;
 
-            token = strtok(NULL, "/");
+            token = next_token;
         }
 
         // sethandler
         uvhttp_route_node_t* current = &router->node_pool[current_index];
+        if (current->handler && current->method == method) {
+            return UVHTTP_ERROR_ALREADY_EXISTS;
+        }
+        if (final_param_name) {
+            set_param_name(current, final_param_name);
+        }
         current->method = method;
         current->handler = handler;
         router->route_count++;
@@ -500,55 +703,75 @@ static int match_route_node(const uvhttp_router_t* router, uint32_t node_index,
     const char* segment = segments[segment_index];
 
     // find matching child node - use indices for better cache locality
-    for (size_t i = 0; i < node->child_count; i++) {
-        uint32_t child_index = node->child_indices[i];
-        const uvhttp_route_node_t* child = &router->node_pool[child_index];
-
-        if (child->is_param) {
-            /* bound check: match->params is a fixed MAX_PARAMS array — a
-             * route tree with more param segments than that must fail the
-             * match, not write past the end (Fix 2) */
-            if (match->param_count >= MAX_PARAMS) {
-                return -1;
+    // two passes: exact (static) children before parameter children, so a
+    // static segment wins over a param sibling regardless of registration
+    // order (the hash-table implementation also matches exact paths first)
+    for (int pass = 0; pass < 2; pass++) {
+        int want_param = (pass == 1);
+        for (size_t i = 0; i < node->child_count; i++) {
+            uint32_t child_index = node->child_indices[i];
+            const uvhttp_route_node_t* child = &router->node_pool[child_index];
+            if ((int)child->is_param != want_param) {
+                continue;
             }
-            // parameter node, match any segment
-            size_t name_len = child->param_name_len;
-            size_t name_copy_len =
-                name_len < sizeof(match->params[match->param_count].name) - 1
-                    ? name_len
-                    : sizeof(match->params[match->param_count].name) - 1;
-            memcpy(match->params[match->param_count].name,
-                   child->param_name_data, name_copy_len);
-            match->params[match->param_count].name[name_copy_len] = '\0';
 
-            size_t value_len = strlen(segment);
-            size_t value_copy_len =
-                value_len < sizeof(match->params[match->param_count].value) - 1
-                    ? value_len
-                    : sizeof(match->params[match->param_count].value) - 1;
-            memcpy(match->params[match->param_count].value, segment,
-                   value_copy_len);
-            match->params[match->param_count].value[value_copy_len] = '\0';
+            if (child->is_param) {
+                /* bound check: match->params is a fixed MAX_PARAMS array — a
+                 * route tree with more param segments than that must fail the
+                 * match, not write past the end (Fix 2) */
+                if (match->param_count >= MAX_PARAMS) {
+                    return -1;
+                }
+                // parameter node, match any segment
+                size_t name_len = child->param_name_len;
+                size_t name_copy_len =
+                    name_len < sizeof(match->params[match->param_count].name) - 1
+                        ? name_len
+                        : sizeof(match->params[match->param_count].name) - 1;
+                memcpy(match->params[match->param_count].name,
+                       child->param_name_data, name_copy_len);
+                match->params[match->param_count].name[name_copy_len] = '\0';
 
-            match->param_count++;
+                size_t value_len = strlen(segment);
+                if (value_len >=
+                    sizeof(match->params[match->param_count].value)) {
+                    /* cannot report the value in full: fail instead of
+                     * silently truncating it (the hash-table implementation
+                     * rejects the same entry) */
+                    return -1;
+                }
+                memcpy(match->params[match->param_count].value, segment,
+                       value_len);
+                match->params[match->param_count].value[value_len] = '\0';
 
-            int result =
-                match_route_node(router, child_index, segments, segment_count,
-                                 segment_index + 1, method, match);
-            if (result == 0) {
-                return 0;
-            }
-            match->param_count--;  // backtrack
-        } else {
-            // exact match - use segment_len for faster comparison
-            size_t seg_len = strlen(segment);
-            if (seg_len == child->segment_len &&
-                strncmp(child->segment_data, segment, seg_len) == 0) {
-                int result = match_route_node(router, child_index, segments,
-                                              segment_count, segment_index + 1,
-                                              method, match);
+                match->param_count++;
+
+                int result = match_route_node(
+                    router, child_index, segments, segment_count,
+                    segment_index + 1, method, match);
                 if (result == 0) {
                     return 0;
+                }
+                match->param_count--;  // backtrack
+            } else {
+                // exact match - long segments are stored out of line
+                int segment_matches;
+                if (child->segment_len == 0) {
+                    const char* stored = long_segment_text(child);
+                    segment_matches = stored && strcmp(stored, segment) == 0;
+                } else {
+                    size_t seg_len = strlen(segment);
+                    segment_matches =
+                        seg_len == child->segment_len &&
+                        strncmp(child->segment_data, segment, seg_len) == 0;
+                }
+                if (segment_matches) {
+                    int result = match_route_node(
+                        router, child_index, segments, segment_count,
+                        segment_index + 1, method, match);
+                    if (result == 0) {
+                        return 0;
+                    }
                 }
             }
         }
@@ -612,7 +835,41 @@ static int static_file_handler_wrapper(uvhttp_request_t* request,
     return -1;
 }
 
-uvhttp_request_handler_t uvhttp_router_find_handler(
+/* The trie splits paths on '/', so strtok collapses empty segments
+ * ("/a//b" and "/a/" look like "/a/b" and "/a"). The array and hash-table
+ * matchers compare paths exactly, so trie mode must reject such paths too;
+ * "/" (root) stays valid. */
+static int path_has_empty_segment(const char* path) {
+    size_t len = strlen(path);
+    return (len > 1 && path[len - 1] == '/') || strstr(path, "//") != NULL;
+}
+
+/* Split a request path into segments. Unlike strtok on a fixed-size copy this
+ * refuses paths longer than the HTTP layer accepts and paths with too many
+ * segments, rather than silently truncating either. Returns 0 on success. */
+static int split_path_segments(const char* path, char* path_copy,
+                               size_t path_copy_size, const char** segments,
+                               size_t max_segments, size_t* segment_count) {
+    size_t len = strlen(path);
+    if (len >= path_copy_size) {
+        return -1;
+    }
+    memcpy(path_copy, path, len + 1);
+
+    size_t count = 0;
+    char* token = strtok(path_copy, "/");
+    while (token) {
+        if (count >= max_segments) {
+            return -1;
+        }
+        segments[count++] = token;
+        token = strtok(NULL, "/");
+    }
+    *segment_count = count;
+    return 0;
+}
+
+static uvhttp_request_handler_t find_handler_for_method(
     const uvhttp_router_t* router, const char* path, const char* method) {
     if (UVHTTP_UNLIKELY(!router || !path || !method)) {
         return NULL;
@@ -626,21 +883,8 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
         uvhttp_route_match_t match;
         memset(&match, 0, sizeof(match));
 
-        // parse path segments
-        char path_copy[MAX_ROUTE_PATH_LEN];
-        strncpy(path_copy, path, sizeof(path_copy) - 1);
-        path_copy[sizeof(path_copy) - 1] = '\0';
-
-        const char* segments[MAX_ROUTE_PATH_LEN];
-        int segment_count = 0;
-
-        char* token = strtok(path_copy, "/");
-        while (token && segment_count < MAX_ROUTE_PATH_LEN) {
-            segments[segment_count++] = token;
-            token = strtok(NULL, "/");
-        }
-
-        // first check static router
+        // first check static router (before parsing: long paths under the
+        // static prefix are still served)
         if (UVHTTP_LIKELY(router->static_prefix && router->static_context)) {
             size_t prefix_len = strlen(router->static_prefix);
             if (strncmp(path, router->static_prefix, prefix_len) == 0) {
@@ -649,7 +893,19 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
             }
         }
 
+        // parse path segments
+        char path_copy[UVHTTP_MAX_PATH_SIZE];
+        const char* segments[MAX_ROUTE_PATH_LEN];
+        size_t segment_count = 0;
+        if (split_path_segments(path, path_copy, sizeof(path_copy), segments,
+                                MAX_ROUTE_PATH_LEN, &segment_count) != 0) {
+            return NULL;
+        }
+
         // matchrouter - use root index
+        if (path_has_empty_segment(path)) {
+            return NULL;
+        }
         if (match_route_node(router, router->root_index, segments,
                              segment_count, 0, method_enum, &match) == 0) {
             return match.handler;
@@ -671,6 +927,14 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
         }
     }
 
+    /* Wildcard routes are the lowest-priority route match: below exact and
+     * parameter routes, above the static fallback. */
+    uvhttp_request_handler_t wildcard =
+        find_wildcard_route(router, path, method_enum);
+    if (wildcard) {
+        return wildcard;
+    }
+
     // if no matching router, check fallback router
     if (router->fallback_context) {
         return static_file_handler_wrapper;
@@ -679,9 +943,9 @@ uvhttp_request_handler_t uvhttp_router_find_handler(
     return NULL;
 }
 
-uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
-                                   const char* path, const char* method,
-                                   uvhttp_route_match_t* match) {
+static uvhttp_error_t match_for_method(const uvhttp_router_t* router,
+                                       const char* path, const char* method,
+                                       uvhttp_route_match_t* match) {
     if (!router || !path || !method || !match) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
@@ -709,28 +973,80 @@ uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
             match->handler = handler;
             return UVHTTP_OK;
         }
+        uvhttp_request_handler_t wildcard =
+            find_wildcard_route(router, path, method_enum);
+        if (wildcard) {
+            match->handler = wildcard;
+            return UVHTTP_OK;
+        }
+        if (router->fallback_context) {
+            match->handler = static_file_handler_wrapper;
+            return UVHTTP_OK;
+        }
         return UVHTTP_ERROR_NOT_FOUND;
     }
 
     /* optimization 3: Trie tree match (supports parameters) */
-    /* parse path segments */
-    char path_copy[MAX_ROUTE_PATH_LEN];
-    strncpy(path_copy, path, sizeof(path_copy) - 1);
-    path_copy[sizeof(path_copy) - 1] = '\0';
-
-    const char* segments[MAX_ROUTE_PATH_LEN];
-    int segment_count = 0;
-
-    char* token = strtok(path_copy, "/");
-    while (token && segment_count < MAX_ROUTE_PATH_LEN) {
-        segments[segment_count++] = token;
-        token = strtok(NULL, "/");
+    /* strtok below would collapse empty segments; keep the trie as strict as
+     * the array and hash-table matchers */
+    if (path_has_empty_segment(path)) {
+        return UVHTTP_ERROR_NOT_FOUND;
     }
 
-    return match_route_node(router, router->root_index, segments, segment_count,
-                            0, method_enum, match) == 0
-               ? UVHTTP_OK
-               : UVHTTP_ERROR_NOT_FOUND;
+    /* parse path segments */
+    char path_copy[UVHTTP_MAX_PATH_SIZE];
+    const char* segments[MAX_ROUTE_PATH_LEN];
+    size_t segment_count = 0;
+    if (split_path_segments(path, path_copy, sizeof(path_copy), segments,
+                            MAX_ROUTE_PATH_LEN, &segment_count) != 0) {
+        return UVHTTP_ERROR_NOT_FOUND;
+    }
+
+    if (match_route_node(router, router->root_index, segments, segment_count,
+                         0, method_enum, match) == 0) {
+        return UVHTTP_OK;
+    }
+    uvhttp_request_handler_t wildcard =
+        find_wildcard_route(router, path, method_enum);
+    if (wildcard) {
+        match->handler = wildcard;
+        return UVHTTP_OK;
+    }
+    if (router->fallback_context) {
+        match->handler = static_file_handler_wrapper;
+        return UVHTTP_OK;
+    }
+    return UVHTTP_ERROR_NOT_FOUND;
+}
+
+uvhttp_request_handler_t uvhttp_router_find_handler(
+    const uvhttp_router_t* router, const char* path, const char* method) {
+    if (!router || !path || !method) {
+        return NULL;
+    }
+    uvhttp_request_handler_t handler =
+        find_handler_for_method(router, path, method);
+    /* RFC 9110 §9.1: a server that supports GET must support HEAD. An exact
+     * HEAD route wins; otherwise HEAD is served by the GET route and the
+     * response layer suppresses the body (head_request). */
+    if (!handler && strcasecmp(method, "HEAD") == 0) {
+        handler = find_handler_for_method(router, path, "GET");
+    }
+    return handler;
+}
+
+uvhttp_error_t uvhttp_router_match(const uvhttp_router_t* router,
+                                   const char* path, const char* method,
+                                   uvhttp_route_match_t* match) {
+    if (!router || !path || !method || !match) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+    uvhttp_error_t rc = match_for_method(router, path, method, match);
+    /* Same GET fallback as find_handler (RFC 9110 §9.1). */
+    if (rc == UVHTTP_ERROR_NOT_FOUND && strcasecmp(method, "HEAD") == 0) {
+        rc = match_for_method(router, path, "GET", match);
+    }
+    return rc;
 }
 
 uvhttp_error_t uvhttp_parse_path_params(const char* path,

@@ -128,6 +128,9 @@ uvhttp_error_t uvhttp_tls_context_enable_early_data(uvhttp_tls_context_t* ctx,
                                                     int enable);
 
 /* Sessionoptimization */
+/* The shipped mbedTLS build manages session-ticket keys itself: these two
+ * report UVHTTP_ERROR_NOT_SUPPORTED instead of pretending to apply a key or
+ * rotate one. The session cache lifetime is settable and works. */
 uvhttp_error_t uvhttp_tls_context_set_ticket_key(uvhttp_tls_context_t* ctx,
                                                  const unsigned char* key,
                                                  size_t key_len);

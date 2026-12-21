@@ -39,14 +39,17 @@ TEST(UvhttpLruCacheFullCoverageTest, CacheCreateFailure) {
     uvhttp_error_t result = uvhttp_lru_cache_create(1024 * 1024, 100, 3600, NULL);
     EXPECT_NE(result, UVHTTP_OK);
     
-    /* 测试零内存限制 */
-    uvhttp_lru_cache_t* cache = NULL;
+    /* 测试零内存限制；毒化 out 参数，失败后必须被置 NULL */
+    uvhttp_lru_cache_t* cache = (uvhttp_lru_cache_t*)0x1;
     result = uvhttp_lru_cache_create(0, 100, 3600, &cache);
     EXPECT_NE(result, UVHTTP_OK);
+    EXPECT_EQ(cache, nullptr);
     
     /* 测试零条目数 */
+    cache = (uvhttp_lru_cache_t*)0x1;
     result = uvhttp_lru_cache_create(1024 * 1024, 0, 3600, &cache);
     EXPECT_NE(result, UVHTTP_OK);
+    EXPECT_EQ(cache, nullptr);
 }
 
 /* 测试LRU缓存添加和查找 */

@@ -2,7 +2,7 @@
 slug: roadmap
 title: Roadmap
 role: milestones
-updated: "2026-10-18T07:44:16"
+updated: "2026-12-18T17:10:05"
 ---
 
 # Roadmap
@@ -34,11 +34,11 @@ gantt
   router 迁移致路由全丢（修复） :done, d1, 2026-10-09, 2d
   配置静默失效全线（14 字段）  :done, d2, after d1, 4d
   删内置限流 + request filter 接缝 :done, d3, after d2, 3d
-  set_body 原子性 + cache setter 校验 :active, d4, after d3, 2d
+  set_body 原子性 + cache setter 校验 :done, d4, after d3, 2d
   构造/释放原子化              :done, d5, after d4, 5d
-  所有权进类型 + builder 收敛   :active, d6, after d5, 5d
-  子模块独立生命周期            :pending, d7, after d6, 7d
-  API 参考与示例同步           :pending, d8, after d7, 3d
+  所有权进类型 + builder 收敛   :done, d6, after d5, 5d
+  子模块独立生命周期            :cancelled, d7, after d6, 7d
+  API 参考与示例同步           :done, d8, after d7, 3d
 ```
 
 ### v2.7.x — 质量巩固与嵌入验证（2026 Q3）
@@ -92,13 +92,13 @@ gantt
 | router 迁移致路由全丢 | P0 | ✅ 已完成（2026-10-09，`84707d7`） | 原缺陷：`migrate_to_trie` 中途失败（`child_indices[12]` 撞顶）时 detach 并 free 整张 array 路由表，而 `use_trie` 仍为 0 —— 已注册路由静默全丢、整站 404 且无报错。改为**原子迁移**：要么全迁成，要么什么都不变（保留 array 表、`use_trie` 保持 0，仅触发迁移的那条注册失败）。测试：`test/unit/test_router_child_limit.cpp` 的 `RouterMigrationAtomicity` 6 用例（默认构建 + ASan 16/16）。brain 页 10-09 之后未同步，本次仅更正状态 |
 | 配置静默失效全线 | P0 | ✅ 已完成（2026-10-11，PR #472 `d257c92`） | 原诊断：`uvhttp_config_t` 26 字段中 14 个从不被执行路径读取（3 个「仅写不读」+ 11 个零读点），`update_size_limits` / `set_max_body_size` 返回 `UVHTTP_OK` 并打 INFO 日志，实际执行用编译期常量 —— 零应用且报告成功。已按「不留兼容层」的决定整刀删除：14 字段 + 4 个假旋钮 API。现结构体 12 字段全部有执行路径读取，判据写在 `include/uvhttp_config.h` 的结构体注释里 —— 需要这些旋钮时，连同读取它的代码一起加回来 |
 | set_body 原子性 | P1 | ✅ 已完成（2026-10-11，PR #473 `886b73f`） | 原问题：先 `free` 旧 body 再 `alloc`，OOM 时旧值不可恢复，而同对象上 `set_header` 因 `uvhttp_realloc` 失败保留原块而天然原子 —— 两个 setter 失败语义不一致。现改为先分配新块、成功后才释放旧块，与 `set_header` 对齐 |
-| cache setter 入参校验 | P2 | 🔶 部分完成（2026-10-11，PR #473 `886b73f`） | 不变量已在写点建立：`lru_cache_set_max_entries` 拒绝非正值并告警（与 create 同一规则）、`lru_cache_set_batch_eviction_size` 对 <1 告警并回退默认 2、`gzip_cache_set_max_entries` 拒绝非正值并按新上限收缩数组。仍无校验的只剩 TTL：`lru_cache_set_cache_ttl` 与 `gzip_cache_set_cache_ttl` 把任意整数直写（负 TTL 静默接受），response 系 setter 可作模板 |
+| cache setter 入参校验 | P2 | ✅ 已完成（2026-10-11 PR #473 `886b73f`；TTL 由 `aa97883` 补齐） | 不变量已在写点建立：`lru_cache_set_max_entries` 拒绝非正值并告警（与 create 同一规则）、`lru_cache_set_batch_eviction_size` 对 <1 告警并回退默认 2、`gzip_cache_set_max_entries` 拒绝非正值并按新上限收缩数组。TTL 也已收口：`lru_cache_set_cache_ttl` 与 `gzip_cache_set_cache_ttl` 拒绝负值并告警，0 仍表示永不过期（与文档一致） |
 | 限流语义修正 | P0 | ✅ 已完成（2026-10-18，走第三条路） | 原诊断成立（签名 per-client、实现 per-server 单计数，A 打满连带 429 B；白名单走 `sockaddr_in`，IPv6 进不了键），但两条预设路线都没选：真 per-client 要新增一张按 IP 的表 + 淘汰策略 + 内存上限，是**新特性**，与本轮特性冻结矛盾；改签名承认 per-server 则保留一个没人敢用的 API。改为**整块删除内置限流**（7 个 API + 8 个 server 字段 + `UVHTTP_FEATURE_RATE_LIMIT`），只留一个分派前接缝 `uvhttp_server_set_request_filter()`，窗口/维度/存储/淘汰全归调用方。原动机（全站连坐）由「按 key 计数是调用方的代码」解决。详见 [[request-filter-seam-replaces-rate-limiter]] |
 | 构造/释放原子化 | P1 | ✅ 已完成 | 原问题（`uvhttp_server_create` 错误回滚逐步手工置 `server->config/router = NULL`）先由 #475 改成「局部持有 + 单一移交点」，该入口随后被 #479 整体删除 —— 载体已不存在，范式保留在 `listen_routes` |
-| 所有权进类型 + builder 收敛 | P1 | 🔶 部分完成 | 后半截已完成（#479，**破坏性**移除 builder 层：`uvhttp_server_builder_t` / `server_create` / `uvhttp_get|post|put|delete|any` / `set_max_connections` / `server_run` / `stop_simple` / `simple_free` / `uvhttp_serve`，`uvhttp_delete` 的命名空间污染随之消失）。前半截待办：`set_router`/`set_context` 接管所有权仍只写在 `@note`，未进类型 |
-| 子模块独立生命周期 | P2 | 📋 待办 | TLS / WS / 压缩内联在同一个 6-cache-line `server` struct 内，`#if` + `_padding` 拼布局（限流原属本条，已随 d3 整块删除，接缝只占两个指针字段） |
-| 构造入口收敛 | P2 | 🔶 剩两个 | #479 已删 `uvhttp_server_create`，`server_new` / `server_new_with_loop` 仍在，差别只在「谁管 loop」 |
-| API 参考与示例同步 | P1 | 📋 待办 | 改造后 `docs/` API 参考与 `examples/` 需同步 |
+| 所有权进类型 + builder 收敛 | P1 | ✅ 已完成（2026-12-18） | 后半截（#479，**破坏性**移除 builder 层：`uvhttp_server_builder_t` / `server_create` / `uvhttp_get|post|put|delete|any` / `set_max_connections` / `server_run` / `stop_simple` / `simple_free` / `uvhttp_serve`，`uvhttp_delete` 的命名空间污染随之消失）。前半截已收口：`take_router` / `take_context` 的 `take_` 前缀就是方向页允许的「明确标注」；改成 `**` 会禁止 take 之后继续用 router 注册路由的既有合法用法，也防不住同一对象交给两个 server 的双持有，不改 |
+| 子模块独立生命周期 | P2 | ❌ 已关闭（2026-12-18，重新评估） | TLS / WS / 压缩的状态已是独立堆对象（`uvhttp_tls_context_t`、`ws_connection_manager_t`、`uvhttp_gzip_cache_t`，各有 create/free），`server` struct 只存指针 + `tls_enabled`；搬进 modules struct 只多一次间接访问，不改变生命周期。inline 的 tcp/async/unix handle 属 server 自身。限流已随 d3 删除 |
+| 构造入口收敛 | P2 | ✅ 已完成（2026-12-18） | 第二个入口 `uvhttp_server_new_with_loop` 已删：库不再拥有事件循环，`loop` 一律归调用方，`uvhttp_server_new(loop, ...)` 是唯一入口。依据是「uvhttp 是库不是框架」，不再为罕见场景加参数。`owns_loop` 字段（保留 4 字节 padding 维持 cache 布局）与 `server_free` 内的关循环分支一并清除；simple_server 改用 `uv_default_loop()`。docs/spec 与 API_REFERENCE 同步。验证：默认 140/140、coverage 150/150、UBSan 150/150、ASan 150/150，BUILD_EXAMPLES=ON 编译通过，`make check-docs` 通过 |
+| API 参考与示例同步 | P1 | ✅ 已完成（2026-12-18） | API_REFERENCE 版本头/已删构造入口/loop 所有权；request、error、config、build-system、test-coverage 规格对齐；README、ROADMAP、FAQ、introduction 的数字与平台状态；simple_server 版本号。examples 在 release-gate examples 配置下全部编译。历史 CHANGELOG/release notes 保持原样 |
 
 > 完整的原子性判据、12 条违约点与清理清单见 [[api-atomicity-audit]]。
 

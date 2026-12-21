@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [tls, performance, session-cache]
 created: "2026-08-21T03:34:43"
-updated: "2026-09-29T01:22:29"
+updated: "2026-12-19T08:51:01"
 ---
 
 <!-- compiled_truth -->
@@ -35,4 +35,10 @@ mbedtls 的 TLS 会话缓存此前被禁用（每次握手都做完整非对称�
   kind: decision
   summary: Rewrote compiled_truth to the new best understanding
   source: "brain 审核会话（2026-09-29）回填 — 依据 commit aecb053 / cf1d456 / 仓库现状"
+  affects: [tls-session-cache]
+
+- time: 2026-12-19T08:51:01
+  kind: evidence
+  summary: "会话复用有真实观测：openssl -tls1_2 -reconnect 输出 Reused；session cache 上限设 0 后全 New，用例红（7293707）"
+  source: 7293707
   affects: [tls-session-cache]

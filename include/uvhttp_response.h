@@ -69,7 +69,8 @@ struct uvhttp_response {
     size_t headers_capacity; /* 8 bytes - Total headers capacity */
     void* gzip_cache;        /* 8 bytes - Gzip compression cache
                                 (uvhttp_gzip_cache_t*), borrowed from server */
-    int _padding2[8];        /* 32 bytes - Padding to 64 bytes */
+    int accept_gzip;  /* 4 bytes - peer accepts gzip (RFC 9110 §12.5.3) */
+    int _padding2[7]; /* 28 bytes - Padding to 64 bytes */
     /* Cache line 2 total: 64 bytes */
 
     /* ========== Cache line 3+ (128+ bytes): Headers array ========== */
@@ -121,49 +122,49 @@ uvhttp_error_t uvhttp_response_send_raw(const char* data, size_t length,
 /* ============ Compression API ============ */
 #if UVHTTP_FEATURE_COMPRESSION
 /**
- * @brief 启用响应压缩
+ * @brief Enable response compression
  *
- * @param response 响应对象
- * @param enable 是否启用压缩 (0=禁用, 1=启用)
- * @return uvhttp_error_t UVHTTP_OK 成功，错误码失败
+ * @param response Response object
+ * @param enable Whether to compress (0=disable, 1=enable)
+ * @return uvhttp_error_t UVHTTP_OK on success, an error code on failure
  *
- * @note 零开销：未启用时无任何性能损失
- * @note 自动选择最佳压缩算法
- * @note 压缩仅对 >= compress_threshold 的响应生效
- * @note 默认阈值: 1024 字节
+ * @note Zero overhead: no cost at all when disabled
+ * @note Picks the best compression algorithm automatically
+ * @note Compression only applies to responses >= compress_threshold
+ * @note Default threshold: 1024 bytes
  */
 uvhttp_error_t uvhttp_response_set_compress(uvhttp_response_t* response,
                                             int enable);
 
 /**
- * @brief 设置压缩算法
+ * @brief Set the compression algorithm
  *
- * @param response 响应对象
- * @param algorithm 压缩算法 (0=auto, 1=gzip)
- * @return uvhttp_error_t UVHTTP_OK 成功，错误码失败
+ * @param response Response object
+ * @param algorithm Compression algorithm (0=auto, 1=gzip)
+ * @return uvhttp_error_t UVHTTP_OK on success, an error code on failure
  *
- * @note 编译期选择，未启用的算法零成本
- * @note 0=auto (自动选择最佳算法)
- * @note 1=gzip (gzip 压缩)
+ * @note Chosen at compile time; a disabled algorithm costs nothing
+ * @note 0=auto (pick the best algorithm)
+ * @note 1=gzip (gzip compression)
  */
 uvhttp_error_t uvhttp_response_set_compress_algorithm(
     uvhttp_response_t* response, int algorithm);
 
 /**
- * @brief 设置压缩阈值
+ * @brief Set the compression threshold
  *
- * @param response 响应对象
- * @param threshold 压缩阈值（字节），默认 1024
- * @return uvhttp_error_t UVHTTP_OK 成功，错误码失败
+ * @param response Response object
+ * @param threshold Compression threshold in bytes, default 1024
+ * @return uvhttp_error_t UVHTTP_OK on success, an error code on failure
  *
- * @note 小于阈值的响应不会被压缩
- * @note 避免小文件压缩反而增大的问题
- * @note 建议值: 512-2048 字节
+ * @note Responses below the threshold are not compressed
+ * @note Avoids compression making small bodies larger
+ * @note Suggested range: 512-2048 bytes
  */
 uvhttp_error_t uvhttp_response_set_compress_threshold(
     uvhttp_response_t* response, size_t threshold);
 #else
-/* 零开销空实现：编译期优化完全移除压缩相关代码 */
+/* Zero-overhead no-ops: the compiler removes all compression code */
 static inline uvhttp_error_t uvhttp_response_set_compress(
     uvhttp_response_t* response, int enable) {
     (void)response;
@@ -191,50 +192,50 @@ static inline uvhttp_error_t uvhttp_response_set_compress_threshold(
 /* These functions are always available for checking compression eligibility */
 
 /**
- * @brief 根据文件扩展名判断是否应该压缩
+ * @brief Decide whether to compress based on the file extension
  *
- * @param filename 文件名或路径
- * @return int 1=应该压缩, 0=不应该压缩
+ * @param filename File name or path
+ * @return int 1=should compress, 0=should not
  *
- * @note 零开销：简单的字符串比较
- * @note 基于常见文件扩展名的最佳实践
- * @note 应用层可覆盖此函数实现自定义逻辑
+ * @note Zero overhead: a simple string comparison
+ * @note Based on best practice for common file extensions
+ * @note Applications can override this function for custom logic
  *
- * 可压缩的文件扩展名:
- * - 文本文件: .html, .htm, .css, .js, .json, .xml, .txt, .md
- * - 脚本文件: .php, .py, .rb, .pl, .sh, .bat, .cmd
- * - 配置文件: .ini, .cfg, .conf, .yaml, .yml, .toml
- * - 数据文件: .csv, .sql, .log
+ * Compressible extensions:
+ * - Text: .html, .htm, .css, .js, .json, .xml, .txt, .md
+ * - Scripts: .php, .py, .rb, .pl, .sh, .bat, .cmd
+ * - Config: .ini, .cfg, .conf, .yaml, .yml, .toml
+ * - Data: .csv, .sql, .log
  *
- * 不压缩的文件扩展名:
- * - 图片: .jpg, .jpeg, .png, .gif, .bmp, .webp, .svg, .ico
- * - 视频: .mp4, .avi, .mkv, .mov, .wmv, .flv, .webm
- * - 音频: .mp3, .wav, .ogg, .flac, .aac, .m4a
- * - 压缩文件: .zip, .rar, .7z, .tar, .gz, .bz2, .xz
- * - 二进制文件: .exe, .dll, .so, .dylib, .bin
+ * Non-compressible extensions:
+ * - Images: .jpg, .jpeg, .png, .gif, .bmp, .webp, .svg, .ico
+ * - Video: .mp4, .avi, .mkv, .mov, .wmv, .flv, .webm
+ * - Audio: .mp3, .wav, .ogg, .flac, .aac, .m4a
+ * - Archives: .zip, .rar, .7z, .tar, .gz, .bz2, .xz
+ * - Binaries: .exe, .dll, .so, .dylib, .bin
  */
 int uvhttp_should_compress_by_extension(const char* filename);
 
 /**
- * @brief 根据内容类型判断是否应该压缩
+ * @brief Decide whether to compress based on the content type
  *
- * @param content_type MIME 类型 (例如: "text/html", "application/json")
- * @return int 1=应该压缩, 0=不应该压缩
+ * @param content_type MIME type (e.g. "text/html", "application/json")
+ * @return int 1=should compress, 0=should not
  *
- * @note 零开销：简单的字符串比较
- * @note 基于 MIME 类型的最佳实践
+ * @note Zero overhead: a simple string comparison
+ * @note Based on best practice for MIME types
  *
- * 可压缩的内容类型:
- * - text/ (所有文本类型)
+ * Compressible content types:
+ * - text/ (all text types)
  * - application/json
  * - application/xml
  * - application/javascript
  * - application/xhtml+xml
  *
- * 不压缩的内容类型:
- * - image/ (所有图片)
- * - video/ (所有视频)
- * - audio/ (所有音频)
+ * Non-compressible content types:
+ * - image/ (all images)
+ * - video/ (all video)
+ * - audio/ (all audio)
  * - application/zip
  * - application/gzip
  * - application/x-gzip
@@ -242,7 +243,7 @@ int uvhttp_should_compress_by_extension(const char* filename);
  * - application/pdf
  * - application/vnd.*
  *
- * 未知类型，不压缩（保守策略）
+ * Unknown types are not compressed (conservative policy)
  */
 int uvhttp_should_compress_by_content_type(const char* content_type);
 

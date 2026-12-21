@@ -10,6 +10,7 @@
 #    include "uvhttp_allocator.h"
 #    include "uvhttp_error.h"
 #    include "uvhttp_features.h"
+#    include "uvhttp_logging.h"
 
 #    include <string.h>
 #    include <time.h>
@@ -87,6 +88,8 @@ uvhttp_error_t uvhttp_gzip_cache_create(size_t max_memory_usage,
                                         uvhttp_gzip_cache_t** cache) {
     if (!cache)
         return UVHTTP_ERROR_INVALID_PARAM;
+    /* Failure must leave a defined value in the out parameter. */
+    *cache = NULL;
     if (max_entries <= 0)
         max_entries = UVHTTP_GZIP_CACHE_DEFAULT_MAX_ENTRIES;
     if (max_memory_usage == 0) {
@@ -300,6 +303,12 @@ void uvhttp_gzip_cache_set_cache_ttl(uvhttp_gzip_cache_t* cache,
                                      int cache_ttl) {
     if (!cache)
         return;
+    if (cache_ttl < 0) {
+        UVHTTP_LOG_WARN(
+            "Ignoring cache_ttl=%d (must be >= 0; 0 means never expire)",
+            cache_ttl);
+        return;
+    }
     cache->cache_ttl = cache_ttl;
 }
 

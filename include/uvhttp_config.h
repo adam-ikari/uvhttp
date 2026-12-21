@@ -25,14 +25,14 @@ typedef struct uvhttp_context uvhttp_context_t;
 /* Configuration structure */
 typedef struct {
     /* Server configuration */
-    int max_connections; /* Maximum connections, default 1000, based on system
+    int max_connections; /* Maximum connections, default 2048, based on system
                             resource limits */
-    int backlog; /* Listen queue length, default 128, Linux kernel default */
+    int backlog; /* Listen queue length, default 256, Linux kernel default */
     int connection_timeout; /* Connection timeout (seconds), default 60 seconds,
                                prevent slow connection attacks */
 
     /* Performance configuration */
-    size_t max_file_size; /* Maximum file size for file response, default 100MB,
+    size_t max_file_size; /* Maximum file size for file response, default 10MB,
                              balance memory and bandwidth */
 
     /* Security configuration */
@@ -55,9 +55,9 @@ typedef struct {
     /* Network configuration */
     int tcp_keepalive_timeout; /* TCP Keep-Alive timeout, default 60 seconds,
                                   standard value */
-    int sendfile_timeout_ms;   /* sendfile timeout, default 5000ms, balance
+    int sendfile_timeout_ms;   /* sendfile timeout, default 30000ms, balance
                                   performance and reliability */
-    int sendfile_max_retry;    /* sendfile maximum retry count, default 3 times,
+    int sendfile_max_retry;    /* sendfile maximum retry count, default 2 times,
                                   empirical value */
 
     /* Backpressure: pause reads while the pending write queue reaches this

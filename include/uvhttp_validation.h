@@ -17,7 +17,9 @@
 
 #include <ctype.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -81,9 +83,45 @@ static inline int uvhttp_validate_url_path(const char* path) {
     if (strstr(path, "..\\"))
         return FALSE;
 
-    // Check for URL-encoded path traversal (%2e%2e, %2e%2e%2f, etc.)
-    if (strstr(path, "%2e%2e") || strstr(path, "%2E%2E"))
-        return FALSE;
+    // Check for path traversal after percent-decoding: "../" can be spelled
+    // "..%2f", "..%2e/", ".%2e/", "%2e%2e%5c", ... Only dots and separators
+    // matter, so decode %XX on the fly and reject a segment made of two or
+    // more dots with nothing else in it (".." or "..."). A decoded NUL is
+    // data here, not the end of the string.
+    {
+        int dots = 0;
+        int other = 0;
+        for (const char* p = path;; p++) {
+            int c = (unsigned char)*p;
+            if (c == '\0') {
+                if (dots >= 2 && other == 0)
+                    return FALSE;
+                break;
+            }
+            if (c == '%' && *(p + 1) && *(p + 2) &&
+                isxdigit((unsigned char)*(p + 1)) &&
+                isxdigit((unsigned char)*(p + 2))) {
+                int hi = isdigit((unsigned char)*(p + 1))
+                             ? *(p + 1) - '0'
+                             : (tolower((unsigned char)*(p + 1)) - 'a' + 10);
+                int lo = isdigit((unsigned char)*(p + 2))
+                             ? *(p + 2) - '0'
+                             : (tolower((unsigned char)*(p + 2)) - 'a' + 10);
+                c = hi * 16 + lo;
+                p += 2;
+            }
+            if (c == '/' || c == '\\') {
+                if (dots >= 2 && other == 0)
+                    return FALSE;
+                dots = 0;
+                other = 0;
+            } else if (c == '.') {
+                dots++;
+            } else {
+                other++;
+            }
+        }
+    }
 
     // Validate URL encoding sequences (must be %XX format)
     for (const char* p = path; *p; p++) {
@@ -91,8 +129,16 @@ static inline int uvhttp_validate_url_path(const char* path) {
             // Check if there are at least 2 more characters
             if (!*(p + 1) || !*(p + 2))
                 return FALSE;
+            // isxdigit takes the value of an unsigned char (or EOF); a plain
+            // char may be negative here.
+            unsigned char hi = (unsigned char)*(p + 1);
+            unsigned char lo = (unsigned char)*(p + 2);
             // Check if next 2 characters are valid hex digits
-            if (!isxdigit(*(p + 1)) || !isxdigit(*(p + 2)))
+            if (!isxdigit(hi) || !isxdigit(lo))
+                return FALSE;
+            /* %00 decodes to NUL: any C-string consumer would see a
+             * truncated path, and no file name can contain NUL. */
+            if (hi == '0' && lo == '0')
                 return FALSE;
             p += 2;  // Skip the hex digits
         }
@@ -105,6 +151,76 @@ static inline int uvhttp_validate_url_path(const char* path) {
     }
 
     return TRUE;
+}
+
+/**
+ * @brief Whether an Accept-Encoding field value accepts a content coding
+ *
+ * @param header Accept-Encoding field value (NULL: any coding acceptable)
+ * @param coding Content coding token, e.g. "gzip"
+ * @return int TRUE if the coding is acceptable, FALSE otherwise
+ *
+ * @note RFC 9110 §12.5.3: q=0 refuses the coding, the most specific entry
+ *       wins (coding beats "*"), tokens are case-insensitive
+ * @note A field value that does not list the coding (and has no "*")
+ *       refuses it
+ */
+static inline int uvhttp_accepts_content_coding(const char* header,
+                                                const char* coding) {
+    if (!header)
+        return TRUE;
+    size_t coding_len = strlen(coding);
+    int coding_q = -1;
+    int star_q = -1;
+    const char* p = header;
+    while (*p) {
+        while (*p == ',' || *p == ' ' || *p == '\t') {
+            p++;
+        }
+        const char* tok = p;
+        while (*p && *p != ',' && *p != ';') {
+            p++;
+        }
+        const char* tok_end = p;
+        while (tok_end > tok && (tok_end[-1] == ' ' || tok_end[-1] == '\t')) {
+            tok_end--;
+        }
+        int q = 1000; /* q=1 unless an explicit q-value follows */
+        if (*p == ';') {
+            p++;
+            while (*p && *p != ',') {
+                if (*p == 'q' || *p == 'Q') {
+                    p++;
+                    while (*p == ' ' || *p == '\t') {
+                        p++;
+                    }
+                    if (*p == '=') {
+                        p++;
+                        while (*p == ' ' || *p == '\t') {
+                            p++;
+                        }
+                        q = (int)(strtod(p, NULL) * 1000.0);
+                    }
+                    break;
+                }
+                p++;
+            }
+            while (*p && *p != ',') {
+                p++;
+            }
+        }
+        size_t len = (size_t)(tok_end - tok);
+        if (len == coding_len && strncasecmp(tok, coding, coding_len) == 0) {
+            coding_q = q;
+        } else if (len == 1 && tok[0] == '*') {
+            star_q = q;
+        }
+    }
+    if (coding_q >= 0)
+        return coding_q > 0 ? TRUE : FALSE;
+    if (star_q >= 0)
+        return star_q > 0 ? TRUE : FALSE;
+    return FALSE;
 }
 
 /**

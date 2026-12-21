@@ -160,6 +160,36 @@ TEST_F(ExpectContinueTest, NoExpectSendsNoInterimResponse) {
     close(fd);
 }
 
+/* Interim 响应是裸写的，handler 的最终响应随后才发。两者共用一条连接与
+ * 同一写队列：若 interim 的完成回调动了最终响应状态，或两次写顺序颠倒，
+ * 客户端会看到 100 在 200 之后、或 200 丢失。顺序与内容一起钉住。 */
+TEST_F(ExpectContinueTest, FinalResponseFollowsInterimInOrder) {
+    int fd = Connect();
+    ASSERT_GE(fd, 0);
+    const char headers[] =
+        "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
+        "Expect: 100-continue\r\n\r\n";
+    ASSERT_EQ(send(fd, headers, strlen(headers), 0), (ssize_t)strlen(headers));
+
+    std::string interim;
+    ASSERT_TRUE(ReadUntil(fd, "\r\n\r\n", interim));
+    ASSERT_EQ(interim.find("HTTP/1.1 100 Continue"), 0u) << interim;
+
+    ASSERT_EQ(send(fd, "hello", 5, 0), 5);
+    std::string rest;
+    ASSERT_TRUE(ReadUntil(fd, "got 5", rest));
+
+    std::string all = interim + rest;
+    size_t at100 = all.find("HTTP/1.1 100 Continue");
+    size_t at200 = all.find("HTTP/1.1 200");
+    ASSERT_NE(at100, std::string::npos) << all;
+    ASSERT_NE(at200, std::string::npos) << all;
+    EXPECT_LT(at100, at200) << "100 必须先于 200：" << all;
+    EXPECT_EQ(all.find("HTTP/1.1 100 Continue", at100 + 1), std::string::npos)
+        << "100 只应出现一次：" << all;
+    close(fd);
+}
+
 TEST_F(ExpectContinueTest, Http10DoesNotGetInterimResponse) {
     int fd = Connect();
     ASSERT_GE(fd, 0);

@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <cstring>
 #include <cstdint>
+#include <unistd.h>
 
 #include "uvhttp_gzip_cache.h"
 
@@ -180,10 +181,37 @@ TEST_F(GzipCacheTest, EntryLargerThanBudgetNotCached) {
 TEST_F(GzipCacheTest, TtlEviction) {
     ASSERT_EQ(uvhttp_gzip_cache_create(1024 * 1024, 4, 1, &cache), UVHTTP_OK);
     uvhttp_gzip_cache_put(cache, test_hash("t"), 1, "z", 1);
-    /* negative TTL disables expiry -> entry survives */
+    /* A negative TTL is rejected at the write point (the 1s from create is kept),
+     * so the entry still hits within the same second. */
     uvhttp_gzip_cache_set_cache_ttl(cache, -1);
     size_t out = 0;
     EXPECT_NE(uvhttp_gzip_cache_find(cache, test_hash("t"), 1, &out), nullptr);
+}
+
+/* A negative TTL must be rejected: is_expired() never treats cache_ttl<=0 as
+ * expired, so if a negative were accepted it would behave like 0 yet
+ * contradict the documentation. This pins "0 is legal" as behavior (an entry
+ * never expires); the negative case converges on the same invariant: the
+ * write point only accepts >=0. */
+TEST_F(GzipCacheTest, PositiveTtlExpiresAndZeroDoesNot) {
+    ASSERT_EQ(uvhttp_gzip_cache_create(1024 * 1024, 4, 1, &cache), UVHTTP_OK);
+    /* 1s TTL: the entry hits within that second and must be evicted after it. */
+    uvhttp_gzip_cache_put(cache, test_hash("short"), 1, "z", 1);
+    size_t out = 0;
+    EXPECT_NE(uvhttp_gzip_cache_find(cache, test_hash("short"), 1, &out),
+              nullptr);
+    sleep(2);
+    EXPECT_EQ(uvhttp_gzip_cache_find(cache, test_hash("short"), 1, &out),
+              nullptr)
+        << "an entry with a 1s TTL must expire two seconds later";
+
+    /* 0 = never expires: still there after the same interval. */
+    uvhttp_gzip_cache_set_cache_ttl(cache, 0);
+    uvhttp_gzip_cache_put(cache, test_hash("never"), 1, "z", 1);
+    sleep(2);
+    EXPECT_NE(uvhttp_gzip_cache_find(cache, test_hash("never"), 1, &out),
+              nullptr)
+        << "0 is a legal value: never expires";
 }
 
 /* --- same-key replace --- */
@@ -196,6 +224,73 @@ TEST_F(GzipCacheTest, PutSameKeyReplacesValue) {
     ASSERT_NE(got, nullptr);
     EXPECT_EQ(out, 6u);
     EXPECT_EQ(std::memcmp(got, "newval", 6), 0);
+}
+
+/* Growing max_entries past the current capacity reallocates the slot array:
+ * entries stored before the grow must survive it. */
+TEST_F(GzipCacheTest, SetMaxEntriesGrowKeepsExistingEntries) {
+    ASSERT_EQ(uvhttp_gzip_cache_create(1024 * 1024, 2, 0, &cache), UVHTTP_OK);
+    uvhttp_gzip_cache_put(cache, test_hash("a"), 1, "aa", 2);
+    uvhttp_gzip_cache_put(cache, test_hash("b"), 1, "bb", 2);
+    uvhttp_gzip_cache_set_max_entries(cache, 8);
+
+    size_t out = 0;
+    const char* got = uvhttp_gzip_cache_find(cache, test_hash("a"), 1, &out);
+    ASSERT_NE(got, nullptr);
+    EXPECT_EQ(out, 2u);
+    EXPECT_EQ(memcmp(got, "aa", 2), 0);
+    got = uvhttp_gzip_cache_find(cache, test_hash("b"), 1, &out);
+    ASSERT_NE(got, nullptr);
+    EXPECT_EQ(memcmp(got, "bb", 2), 0);
+
+    /* The grown capacity is usable: old count (2) plus 6 new entries. */
+    for (int i = 0; i < 6; ++i) {
+        ASSERT_EQ(uvhttp_gzip_cache_put(cache, 0x900 + (uint64_t)i, 1, "z", 1),
+                  UVHTTP_OK);
+    }
+    int entries = -1;
+    uvhttp_gzip_cache_get_stats(cache, nullptr, &entries, nullptr, nullptr);
+    EXPECT_EQ(entries, 8);
+}
+
+/* Shrinking the memory budget evicts LRU entries until the total fits. */
+TEST_F(GzipCacheTest, SetMaxMemoryUsageShrinkEvictsToBudget) {
+    ASSERT_EQ(uvhttp_gzip_cache_create(64 * 1024, 8, 0, &cache), UVHTTP_OK);
+    char buf[1024];
+    memset(buf, 'x', sizeof(buf));
+    for (int i = 0; i < 4; ++i) {
+        uvhttp_gzip_cache_put(cache, 0x100 + (uint64_t)i, 1, buf, sizeof(buf));
+    }
+    size_t mem = 0;
+    int entries = -1;
+    uvhttp_gzip_cache_get_stats(cache, &mem, &entries, nullptr, nullptr);
+    ASSERT_EQ(entries, 4);
+
+    /* Room for roughly two entries. */
+    uvhttp_gzip_cache_set_max_memory_usage(cache, 2 * (sizeof(buf) + 64));
+    uvhttp_gzip_cache_get_stats(cache, &mem, &entries, nullptr, nullptr);
+    EXPECT_LE(mem, 2 * (sizeof(buf) + 64));
+    EXPECT_EQ(entries, 2);
+
+    /* The MRU entry survives; the oldest was evicted first. */
+    size_t out = 0;
+    EXPECT_NE(uvhttp_gzip_cache_find(cache, 0x103, 1, &out), nullptr);
+    EXPECT_EQ(uvhttp_gzip_cache_find(cache, 0x100, 1, &out), nullptr);
+}
+
+/* Zero arguments are rejected without changing the current limits. */
+TEST_F(GzipCacheTest, SettersRejectZero) {
+    ASSERT_EQ(uvhttp_gzip_cache_create(4096, 4, 0, &cache), UVHTTP_OK);
+    uvhttp_gzip_cache_put(cache, test_hash("k"), 1, "v", 1);
+    uvhttp_gzip_cache_set_max_entries(cache, 0);
+    uvhttp_gzip_cache_set_max_memory_usage(cache, 0);
+    int entries = -1;
+    size_t mem = 0;
+    uvhttp_gzip_cache_get_stats(cache, &mem, &entries, nullptr, nullptr);
+    EXPECT_EQ(entries, 1);
+    EXPECT_GT(mem, 0u);
+    size_t out = 0;
+    EXPECT_NE(uvhttp_gzip_cache_find(cache, test_hash("k"), 1, &out), nullptr);
 }
 
 #endif /* UVHTTP_FEATURE_COMPRESSION */

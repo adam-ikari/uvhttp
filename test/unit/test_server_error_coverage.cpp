@@ -160,7 +160,6 @@ TEST(UvhttpServerErrorCoverageTest, ServerStructureFields) {
     EXPECT_GE(server->max_connections, 0);
     EXPECT_GE(server->max_message_size, 0);
     EXPECT_EQ(server->is_listening, 0);
-    EXPECT_EQ(server->owns_loop, 0);
     EXPECT_EQ(server->active_connections, 0);
     EXPECT_NE(server->loop, nullptr);
 

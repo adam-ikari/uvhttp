@@ -65,6 +65,8 @@ typedef struct uvhttp_mime_mapping {
  * @param config Static file
  * @param context outputParameter, Returncreate
  * @return UVHTTP_OK Success, othervaluerepresentsError
+ * @note On failure *context is NULL; on success release it with
+ *       uvhttp_static_free.
  */
 uvhttp_error_t uvhttp_static_create(const uvhttp_static_config_t* config,
                                     uvhttp_static_context_t** context);

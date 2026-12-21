@@ -105,7 +105,7 @@ Finding uvhttp sets these variables:
 
 | Variable | Description |
 |----------|-------------|
-| `UVHTTP_VERSION` | Package version (e.g., "3.0.0") |
+| `UVHTTP_VERSION` | Package version (e.g., "3.2.0") |
 | `UVHTTP_INCLUDE_DIRS` | Include directories |
 | `UVHTTP_LIBRARIES` | Link target (`uvhttp::uvhttp`) |
 | `UVHTTP_LIBRARY_DIRS` | Library directory paths |

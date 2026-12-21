@@ -21,6 +21,7 @@
 #include "uvhttp_response.h"
 
 #include <gtest/gtest.h>
+#include <string>
 #include <string.h>
 
 /* 测试初始化响应 - NULL 参数 */
@@ -393,4 +394,96 @@ TEST(UvhttpResponseEnhancedTest, SecondSetBodyReplacesFirst) {
         << "第二次 set_body 必须整体替换，不得保留旧内容";
 
     uvhttp_response_cleanup(&response);
+}
+
+/* Every status the library or its examples emit must have a real reason
+ * phrase - "Unknown" in the status line is what byte-range responses used to
+ * send (HTTP/1.1 206 Unknown). */
+TEST(UvhttpResponseEnhancedTest, StatusReasonPhrases) {
+    const struct {
+        int code;
+        const char* reason;
+    } cases[] = {
+        {100, "Continue"},
+        {101, "Switching Protocols"},
+        {200, "OK"},
+        {201, "Created"},
+        {202, "Accepted"},
+        {204, "No Content"},
+        {206, "Partial Content"},
+        {302, "Found"},
+        {304, "Not Modified"},
+        {400, "Bad Request"},
+        {401, "Unauthorized"},
+        {403, "Forbidden"},
+        {404, "Not Found"},
+        {405, "Method Not Allowed"},
+        {409, "Conflict"},
+        {413, "Payload Too Large"},
+        {414, "URI Too Long"},
+        {415, "Unsupported Media Type"},
+        {416, "Range Not Satisfiable"},
+        {429, "Too Many Requests"},
+        {500, "Internal Server Error"},
+        {501, "Not Implemented"},
+        {502, "Bad Gateway"},
+        {503, "Service Unavailable"},
+        {504, "Gateway Timeout"},
+        {102, "Processing"},
+        {103, "Early Hints"},
+        {203, "Non-Authoritative Information"},
+        {205, "Reset Content"},
+        {207, "Multi-Status"},
+        {208, "Already Reported"},
+        {226, "IM Used"},
+        {300, "Multiple Choices"},
+        {301, "Moved Permanently"},
+        {303, "See Other"},
+        {305, "Use Proxy"},
+        {307, "Temporary Redirect"},
+        {308, "Permanent Redirect"},
+        {402, "Payment Required"},
+        {406, "Not Acceptable"},
+        {407, "Proxy Authentication Required"},
+        {408, "Request Timeout"},
+        {410, "Gone"},
+        {411, "Length Required"},
+        {412, "Precondition Failed"},
+        {417, "Expectation Failed"},
+        {421, "Misdirected Request"},
+        {422, "Unprocessable Content"},
+        {423, "Locked"},
+        {424, "Failed Dependency"},
+        {425, "Too Early"},
+        {426, "Upgrade Required"},
+        {428, "Precondition Required"},
+        {431, "Request Header Fields Too Large"},
+        {451, "Unavailable For Legal Reasons"},
+        {505, "HTTP Version Not Supported"},
+        {506, "Variant Also Negotiates"},
+        {507, "Insufficient Storage"},
+        {508, "Loop Detected"},
+        {510, "Not Extended"},
+        {511, "Network Authentication Required"},
+    };
+
+    for (const auto& c : cases) {
+        uvhttp_response_t response;
+        memset(&response, 0, sizeof(response));
+        ASSERT_EQ(uvhttp_response_set_status(&response, c.code), UVHTTP_OK)
+            << c.code;
+
+        char* data = nullptr;
+        size_t length = 0;
+        ASSERT_EQ(uvhttp_response_build_data(&response, &data, &length),
+                  UVHTTP_OK)
+            << c.code;
+        std::string head(data, length);
+        uvhttp_free(data);
+        uvhttp_response_cleanup(&response);
+
+        EXPECT_NE(head.find(" " + std::string(c.reason) + "\r\n"),
+                  std::string::npos)
+            << c.code << ": " << head.substr(0, head.find("\r\n"));
+    }
 }

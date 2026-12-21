@@ -2,16 +2,15 @@
  * UVHTTP Simple Server Example
  *
  * This is the simplest possible HTTP server using UVHTTP.
- * It demonstrates the basic setup and routing pattern using
- * uvhttp_server_new_with_loop(), which lets the library manage
- * the libuv event loop lifecycle.
+ * It demonstrates the basic setup and routing pattern on the
+ * default libuv event loop, which the application owns.
  *
  * Build:
  *   gcc -o simple_server simple_server.c -I../include -L../build/dist/lib -luvhttp -luv
  *
  * Run:
  *   export LD_LIBRARY_PATH=../build/dist/lib:$LD_LIBRARY_PATH
- *   ./simple_server
+ *   ./simple_server [port]     (default 8080)
  *
  * Test:
  *   curl http://localhost:8080/
@@ -20,9 +19,16 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <uvhttp.h>
 #include <uv.h>
+
+/* The CMake build defines the real version; the fallback keeps the example
+ * compilable when it is copied out and built by hand. */
+#ifndef UVHTTP_VERSION_STRING
+#    define UVHTTP_VERSION_STRING "dev"
+#endif
 
 /**
  * Handler for the root path "/"
@@ -34,7 +40,7 @@ int root_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     return uvhttp_respond_with_headers(
         res, 200,
         (uvhttp_header_view_t[]){{"Content-Type", "text/plain"},
-                                 {"X-Powered-By", "UVHTTP/2.5.0"}},
+                                 {"X-Powered-By", "UVHTTP/" UVHTTP_VERSION_STRING}},
         2, body, strlen(body));
 }
 
@@ -55,7 +61,7 @@ int api_data_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
     const char* body =
         "{"
         "  \"message\": \"Hello from UVHTTP\","
-        "  \"version\": \"2.5.0\","
+        "  \"version\": \"" UVHTTP_VERSION_STRING "\","
         "  \"status\": \"success\""
         "}";
     return uvhttp_respond(res, 200, "application/json", body, strlen(body));
@@ -64,14 +70,20 @@ int api_data_handler(uvhttp_request_t* req, uvhttp_response_t* res) {
 /**
  * Main function - server setup and event loop
  *
- * Uses uvhttp_server_new_with_loop() to let the library manage the
- * event loop. The loop is created internally and cleaned up when
- * uvhttp_server_free() is called.
+ * Uses the default libuv loop: the application creates, runs and closes
+ * it, and uvhttp_server_free() leaves it alone.
  */
-int main(void) {
-    // Create UVHTTP server (creates internal event loop)
+int main(int argc, char* argv[]) {
+    /* 8080 is a common default, so let the port be overridden -- otherwise
+     * this example cannot run on a machine where anything else holds it. */
+    int port = argc > 1 ? atoi(argv[1]) : 8080;
+
+    // The event loop belongs to the application
+    uv_loop_t* loop = uv_default_loop();
+
+    // Create UVHTTP server on that loop
     uvhttp_server_t* server = NULL;
-    if (uvhttp_server_new_with_loop(&server) != UVHTTP_OK) {
+    if (uvhttp_server_new(loop, &server) != UVHTTP_OK) {
         fprintf(stderr, "Failed to create server\n");
         return 1;
     }
@@ -92,8 +104,8 @@ int main(void) {
     uvhttp_router_add_route(router, "/hello", hello_handler);
     uvhttp_router_add_route(router, "/api/data", api_data_handler);
 
-    // Start listening on all interfaces, port 8080
-    int result = uvhttp_server_listen(server, "0.0.0.0", 8080);
+    // Start listening on all interfaces
+    int result = uvhttp_server_listen(server, "0.0.0.0", port);
     if (result != UVHTTP_OK) {
         fprintf(stderr, "Failed to start server: %s\n", uvhttp_error_string(result));
         uvhttp_server_free(server);
@@ -102,7 +114,7 @@ int main(void) {
 
     printf("UVHTTP Simple Server\n");
     printf("====================\n");
-    printf("Listening on http://0.0.0.0:8080\n");
+    printf("Listening on http://0.0.0.0:%d\n", port);
     printf("\n");
     printf("Available endpoints:\n");
     printf("  GET  /           - Welcome message\n");
@@ -111,11 +123,12 @@ int main(void) {
     printf("\n");
     printf("Press Ctrl+C to stop\n");
 
-    // Run the event loop (blocking) — the loop is owned by the server
-    // uv_run(server->loop, UV_RUN_DEFAULT);
-    // The server's internal loop is already running.
+    // Run the event loop (blocking). uvhttp_server_listen() only binds and
+    // arms the listener -- it does not run the loop -- and nothing else here
+    // does, so without this the server prints its banner and exits.
+    uv_run(loop, UV_RUN_DEFAULT);
 
-    // Cleanup — also closes the internal event loop
+    // Cleanup: the server releases its own resources, not the loop
     uvhttp_server_free(server);
 
     return 0;

@@ -43,6 +43,8 @@ const char* uvhttp_error_string(uvhttp_error_t error) {
         return "Operation cancelled";
     case UVHTTP_ERROR_NOT_SUPPORTED:
         return "Not supported";
+    case UVHTTP_ERROR_INVALID_DATA:
+        return "Invalid data";
 
     /* Server errors */
     case UVHTTP_ERROR_SERVER_INIT:
@@ -369,6 +371,10 @@ const char* uvhttp_error_description(uvhttp_error_t error) {
     case UVHTTP_ERROR_NOT_SUPPORTED:
 
         return "Operation is not supported by this build";
+
+    case UVHTTP_ERROR_INVALID_DATA:
+
+        return "The input data is invalid";
 
         /* Server errors */
 
@@ -735,6 +741,10 @@ const char* uvhttp_error_suggestion(uvhttp_error_t error) {
     case UVHTTP_ERROR_NOT_SUPPORTED:
 
         return "Check build features or use a supported operation";
+
+    case UVHTTP_ERROR_INVALID_DATA:
+
+        return "Validate the input before using it";
 
         /* Server errors */
 

@@ -34,8 +34,7 @@ UVHTTP implements WebSocket. A connection starts as HTTP: the client sends an up
 #include "uvhttp.h"
 
 // WebSocket connection established callback
-int on_connect(uvhttp_ws_connection_t* ws_conn, void* user_data) {
-    (void)user_data;
+int on_connect(uvhttp_ws_connection_t* ws_conn) {
     printf("WebSocket connection established\n");
     return 0;
 }
@@ -44,10 +43,8 @@ int on_connect(uvhttp_ws_connection_t* ws_conn, void* user_data) {
 int on_message(uvhttp_ws_connection_t* ws_conn, 
                const char* data, 
                size_t len, 
-               int opcode, 
-               void* user_data) {
+               int opcode) {
     (void)ws_conn;
-    (void)user_data;
     
     printf("Received message: %.*s\n", (int)len, data);
     
@@ -58,9 +55,8 @@ int on_message(uvhttp_ws_connection_t* ws_conn,
 }
 
 // WebSocket connection closed callback
-int on_close(uvhttp_ws_connection_t* ws_conn, void* user_data) {
+int on_close(uvhttp_ws_connection_t* ws_conn) {
     (void)ws_conn;
-    (void)user_data;
     printf("WebSocket connection closed\n");
     return 0;
 }
@@ -68,10 +64,8 @@ int on_close(uvhttp_ws_connection_t* ws_conn, void* user_data) {
 // WebSocket error callback
 int on_error(uvhttp_ws_connection_t* ws_conn, 
              int error_code, 
-             const char* error_msg, 
-             void* user_data) {
+             const char* error_msg) {
     (void)ws_conn;
-    (void)user_data;
     printf("WebSocket error: %d - %s\n", error_code, error_msg);
     return 0;
 }
@@ -160,8 +154,7 @@ int on_connect(uvhttp_ws_connection_t* ws_conn) {
 static uvhttp_ws_connection_t* g_connections[MAX_CONNECTIONS];
 static int g_connection_count = 0;
 
-int on_connect(uvhttp_ws_connection_t* ws_conn, void* user_data) {
-    (void)user_data;
+int on_connect(uvhttp_ws_connection_t* ws_conn) {
     
     if (g_connection_count < MAX_CONNECTIONS) {
         g_connections[g_connection_count++] = ws_conn;
@@ -174,8 +167,7 @@ int on_connect(uvhttp_ws_connection_t* ws_conn, void* user_data) {
     return 0;
 }
 
-int on_close(uvhttp_ws_connection_t* ws_conn, void* user_data) {
-    (void)user_data;
+int on_close(uvhttp_ws_connection_t* ws_conn) {
     
     // Remove from the connection list
     for (int i = 0; i < g_connection_count; i++) {
@@ -233,11 +225,9 @@ int main() {
 int on_message(uvhttp_ws_connection_t* ws_conn, 
                const char* data, 
                size_t len, 
-               int opcode, 
-               void* user_data) {
+               int opcode) {
     (void)ws_conn;
     (void)opcode;
-    (void)user_data;
     
     if (len > MAX_MESSAGE_SIZE) {
         printf("Message too large: %zu bytes\n", len);
@@ -254,13 +244,13 @@ int on_message(uvhttp_ws_connection_t* ws_conn,
 
 ### 4. Error Handling
 
+`error_code` is the RFC 6455 close code the server is about to send: 1002 for a protocol error, 1011 for an internal error (for example allocation failure). `error_msg` carries the detail.
+
 ```c
 int on_error(uvhttp_ws_connection_t* ws_conn, 
              int error_code, 
-             const char* error_msg, 
-             void* user_data) {
+             const char* error_msg) {
     (void)ws_conn;
-    (void)user_data;
     
     printf("WebSocket error: %d - %s\n", error_code, error_msg);
     

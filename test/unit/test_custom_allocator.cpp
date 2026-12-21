@@ -29,10 +29,30 @@ struct Counters {
     int live = 0;
 };
 Counters g_counters;
+
+/* Fault injection: -1 means unlimited, 0 fails the next allocation, n > 0
+ * allows n more allocations before failing. Once the budget is exhausted every
+ * allocation fails until it is reset, so an error path cannot accidentally
+ * recover halfway. */
+int g_alloc_budget = -1;
+
+bool alloc_should_fail() {
+    if (g_alloc_budget < 0) {
+        return false;
+    }
+    if (g_alloc_budget == 0) {
+        return true;
+    }
+    g_alloc_budget--;
+    return false;
+}
 }  // namespace
 
 extern "C" {
 void* uvhttp_custom_alloc(size_t size) {
+    if (alloc_should_fail()) {
+        return nullptr;
+    }
     g_counters.alloc++;
     g_counters.live++;
     return std::malloc(size);
@@ -52,6 +72,9 @@ void* uvhttp_custom_realloc(void* ptr, size_t size) {
 }
 
 void* uvhttp_custom_calloc(size_t nmemb, size_t size) {
+    if (alloc_should_fail()) {
+        return nullptr;
+    }
     g_counters.calloc_calls++;
     g_counters.live++;
     return std::calloc(nmemb, size);
@@ -59,6 +82,7 @@ void* uvhttp_custom_calloc(size_t nmemb, size_t size) {
 }
 
 #include "uvhttp_allocator.h"
+#include "uvhttp_context.h"
 
 #include <gtest/gtest.h>
 
@@ -107,3 +131,32 @@ TEST(CustomAllocator, LiveCountBalances) {
     uvhttp_free(b);
     EXPECT_EQ(g_counters.live, live_before);
 }
+
+/* uvhttp_context_init calls three sub-initializers whose failures were
+ * ignored: it returned UVHTTP_OK and set initialized=1 even when nothing
+ * could be allocated. Only a full TYPE=2 library build routes the library's
+ * own allocations through the budget above, so this case is compiled only
+ * there (CMake passes UVHTTP_TREE_ALLOCATOR_TYPE). */
+#if defined(UVHTTP_TREE_ALLOCATOR_TYPE) && UVHTTP_TREE_ALLOCATOR_TYPE == 2
+TEST(CustomAllocator, ContextInitReportsSubInitFailure) {
+    uv_loop_t loop;
+    ASSERT_EQ(uv_loop_init(&loop), 0);
+
+    uvhttp_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_context_create(&loop, &ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+
+    g_alloc_budget = 0; /* fail the very next allocation */
+    uvhttp_error_t err = uvhttp_context_init(ctx);
+    g_alloc_budget = -1;
+
+    EXPECT_NE(err, UVHTTP_OK) << "子初始化失败不能报告成功";
+    EXPECT_EQ(ctx->initialized, 0) << "失败时不能置 initialized";
+    EXPECT_EQ(ctx->tls_initialized, 0);
+    EXPECT_EQ(ctx->ws_drbg_initialized, 0);
+    EXPECT_EQ(ctx->current_config, nullptr);
+
+    uvhttp_context_destroy(ctx);
+    uv_loop_close(&loop);
+}
+#endif /* UVHTTP_TREE_ALLOCATOR_TYPE == 2 */

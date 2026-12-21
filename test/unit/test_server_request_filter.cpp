@@ -20,6 +20,7 @@
  */
 
 extern "C" {
+#include "uvhttp_config.h"
 #include "uvhttp_context.h"
 #include "uvhttp_response_internal.h"
 #include "uvhttp_protocol_upgrade.h"
@@ -30,6 +31,7 @@ extern "C" {
 }
 
 #include <atomic>
+#include <functional>
 #include <cstddef>
 #include <cstring>
 #include <gtest/gtest.h>
@@ -191,12 +193,20 @@ class LiveServer {
     LiveServer(const LiveServer&) = delete;
     LiveServer& operator=(const LiveServer&) = delete;
 
-    void start(bool with_router = true) {
+    void start(bool with_router = true, bool trust_proxy = false) {
         ASSERT_EQ(uv_loop_init(&loop_), 0);
         loop_ready_ = true;
         ASSERT_EQ(uvhttp_server_new(&loop_, &server_), UVHTTP_OK);
         ASSERT_NE(server_, nullptr);
         ASSERT_EQ(uvhttp_server_set_handler(server_, HandleRequest), UVHTTP_OK);
+
+        if (trust_proxy) {
+            uvhttp_config_t* cfg = nullptr;
+            ASSERT_EQ(uvhttp_config_new(&cfg), UVHTTP_OK);
+            ASSERT_NE(cfg, nullptr);
+            cfg->trust_proxy_headers = 1;
+            ASSERT_EQ(uvhttp_server_take_config(server_, cfg), UVHTTP_OK);
+        }
 
         /* empty router 用于验证 find_handler 落空后的 server->handler
          * catch-all 分支；with_router=false 则覆盖「根本没有 router」时
@@ -261,6 +271,28 @@ class LiveServer {
 
     std::string url(const std::string& path = "/") {
         return base_url_ + path;
+    }
+
+    /* Server and context fields are not thread-safe: the loop thread reads
+     * them while uv_run is active. Run mutations and counter reads with the
+     * loop stopped, then restart it. Keep fn to quick field operations - the
+     * server is not serving during it. */
+    void on_loop(const std::function<void()>& fn) {
+        bool was_running = running_.load();
+        if (thread_.joinable()) {
+            running_ = false;
+            thread_.join();
+        }
+        fn();
+        if (was_running) {
+            running_ = true;
+            thread_ = std::thread([this] {
+                while (running_) {
+                    uv_run(&loop_, UV_RUN_NOWAIT);
+                    usleep(1000);
+                }
+            });
+        }
     }
 
    private:
@@ -379,45 +411,185 @@ TEST_F(RequestFilter, ContextCountersTrackTraffic) {
     LiveServer srv;
     srv.start();
     uvhttp_context_t* context = nullptr;
-    ASSERT_EQ(uvhttp_context_create(&srv.loop(), &context), UVHTTP_OK);
-    ASSERT_EQ(uvhttp_server_take_context(srv.server(), context), UVHTTP_OK);
-
-    size_t requests_before = context->total_requests;
-    size_t connections_before = context->total_connections;
+    size_t requests_before = 0;
+    size_t connections_before = 0;
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_context_create(&srv.loop(), &context), UVHTTP_OK);
+        EXPECT_EQ(uvhttp_server_take_context(srv.server(), context),
+                  UVHTTP_OK);
+        if (context) {
+            requests_before = context->total_requests;
+            connections_before = context->total_connections;
+        }
+    });
+    ASSERT_NE(context, nullptr);
 
     auto got = fetch(srv.url("/counted"));
     EXPECT_EQ(code_of(got), "200");
-    EXPECT_EQ(context->total_requests, requests_before + 1);
-    EXPECT_GT(context->total_connections, connections_before);
+    size_t requests_after = 0;
+    size_t connections_after = 0;
+    srv.on_loop([&] {
+        requests_after = context->total_requests;
+        connections_after = context->total_connections;
+    });
+    EXPECT_EQ(requests_after, requests_before + 1);
+    EXPECT_GT(connections_after, connections_before);
 }
 
 TEST_F(RequestFilter, FilterRunsOncePerRequestWithUsableContext) {
     LiveServer srv;
     srv.start();
     int marker = 99;
-    ASSERT_EQ(
-        uvhttp_server_set_request_filter(srv.server(), AllowFilter, &marker),
-        UVHTTP_OK);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                                   &marker),
+                  UVHTTP_OK);
+    });
 
     auto got = fetch(srv.url("/widgets"));
     EXPECT_EQ(code_of(got), "200");
     EXPECT_EQ(g_filter_calls, 1) << "每请求恰好一次";
     EXPECT_EQ(g_handler_calls, 1) << "放行后照常分派";
-    EXPECT_EQ(g_filter_user_data, &marker) << "user_data 原样透传";
-    EXPECT_EQ(g_filter_path, "/widgets");
+    void* seen_user_data = nullptr;
+    std::string seen_path;
+    std::string seen_ip;
+    uvhttp_request_t* seen_request = nullptr;
+    uvhttp_response_t* seen_response = nullptr;
+    srv.on_loop([&] {
+        seen_user_data = g_filter_user_data;
+        seen_path = g_filter_path;
+        seen_ip = g_filter_client_ip;
+        seen_request = g_filter_request;
+        seen_response = g_filter_response;
+    });
+    EXPECT_EQ(seen_user_data, &marker) << "user_data 原样透传";
+    EXPECT_EQ(seen_path, "/widgets");
     /* per-client 策略的前提：filter 里拿得到对端地址（IPv6 与 XFF 由
      * uvhttp_request_get_client_ip 内部处理） */
-    EXPECT_EQ(g_filter_client_ip, "127.0.0.1");
-    EXPECT_NE(g_filter_request, nullptr);
-    EXPECT_NE(g_filter_response, nullptr);
+    EXPECT_EQ(seen_ip, "127.0.0.1");
+    EXPECT_NE(seen_request, nullptr);
+    EXPECT_NE(seen_response, nullptr);
+}
+
+/* trust_proxy_headers=1：代理头成为 client IP 来源。XFF 由每个代理追加，
+ * 最左项是客户端可伪造的，取最右的非空项。 */
+TEST_F(RequestFilter, ClientIpUsesLastForwardedForEntryWhenTrusted) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
+
+    auto got = fetch(srv.url("/"),
+                     " -H 'X-Forwarded-For: 10.0.0.1, 10.0.0.2'");
+    EXPECT_EQ(code_of(got), "200");
+    std::string seen_ip;
+    srv.on_loop([&] { seen_ip = g_filter_client_ip; });
+    EXPECT_EQ(seen_ip, "10.0.0.2");
+}
+
+/* 客户端伪造的最左项不得覆盖代理追加的真实地址。 */
+TEST_F(RequestFilter, ClientIpIgnoresSpoofedForwardedForPrefix) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
+
+    auto got = fetch(srv.url("/"), " -H 'X-Forwarded-For: 6.6.6.6, 10.0.0.9'");
+    EXPECT_EQ(code_of(got), "200");
+    std::string seen_ip;
+    srv.on_loop([&] { seen_ip = g_filter_client_ip; });
+    EXPECT_EQ(seen_ip, "10.0.0.9")
+        << "a client-supplied X-Forwarded-For prefix must not win";
+}
+
+/* 空条目不是客户端地址：跳过它们，别把空串当 IP 返回。 */
+TEST_F(RequestFilter, ClientIpSkipsEmptyForwardedForEntries) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
+
+    auto got = fetch(srv.url("/"), " -H 'X-Forwarded-For:  , 10.0.0.2'");
+    EXPECT_EQ(code_of(got), "200");
+    std::string seen_ip;
+    srv.on_loop([&] { seen_ip = g_filter_client_ip; });
+    EXPECT_EQ(seen_ip, "10.0.0.2");
+}
+
+/* 不是 IP 的代理头条目不能成为 client IP：右侧（受信代理追加的）
+ * 条目非法时退回真实对端地址。 */
+TEST_F(RequestFilter, ClientIpIgnoresNonIpProxyEntries) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
+
+    auto got =
+        fetch(srv.url("/"), " -H 'X-Forwarded-For: 10.0.0.1, not-an-ip'");
+    EXPECT_EQ(code_of(got), "200");
+    std::string seen_ip;
+    srv.on_loop([&] { seen_ip = g_filter_client_ip; });
+    EXPECT_EQ(seen_ip, "127.0.0.1")
+        << "a non-address proxy entry must not become the client IP";
+}
+
+/* X-Forwarded-For 全为空时退到 X-Real-IP，而不是返回空串。 */
+TEST_F(RequestFilter, ClientIpFallsBackToRealIpWhenForwardedForEmpty) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
+
+    auto got = fetch(srv.url("/"),
+                     " -H 'X-Forwarded-For;' -H 'X-Real-IP: 10.0.0.3'");
+    EXPECT_EQ(code_of(got), "200");
+    std::string seen_ip;
+    srv.on_loop([&] { seen_ip = g_filter_client_ip; });
+    EXPECT_EQ(seen_ip, "10.0.0.3");
+}
+
+/* 两个代理头都为空时仍要给出真实对端地址。 */
+TEST_F(RequestFilter, ClientIpFallsBackToPeerWhenProxyHeadersEmpty) {
+    LiveServer srv;
+    srv.start(/*with_router=*/true, /*trust_proxy=*/true);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), AllowFilter,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
+
+    auto got = fetch(srv.url("/"),
+                     " -H 'X-Forwarded-For;' -H 'X-Real-IP;'");
+    EXPECT_EQ(code_of(got), "200");
+    std::string seen_ip;
+    srv.on_loop([&] { seen_ip = g_filter_client_ip; });
+    EXPECT_EQ(seen_ip, "127.0.0.1");
 }
 
 TEST_F(RequestFilter, DenyWithOwnResponseReachesClient) {
     LiveServer srv;
     srv.start();
-    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(),
-                                               DenyWithOwnResponse, nullptr),
-              UVHTTP_OK);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(),
+                                                   DenyWithOwnResponse,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
 
     auto got = fetch(srv.url("/"));
     EXPECT_EQ(code_of(got), "429");
@@ -432,12 +604,35 @@ TEST_F(RequestFilter, DenyWithOwnResponseReachesClient) {
         << "同一连接上响应只应出现一次：" << raw;
 }
 
+/* 过滤器返回拒绝但自己没发响应：库兜底发 403，连接必须仍然可用。
+ * 若兜底把连接打死，客户端下一次请求就连不上，而单请求用例看不出来。 */
+TEST_F(RequestFilter, FallbackDenialKeepsConnectionAlive) {
+    LiveServer srv;
+    srv.start();
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(),
+                                                   DenyWithoutResponse,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
+
+    /* 两个 URL 复用同一条 TCP 连接（每段响应各配一个 -o /dev/null） */
+    std::string codes =
+        run_curl("curl -s --connect-timeout 2 --max-time 5 -o /dev/null "
+                 "-o /dev/null -w '%{http_code} ' " +
+                 srv.url("/first") + " " + srv.url("/second") + " 2>/dev/null");
+    EXPECT_EQ(codes, "403 403 ") << "兜底拒绝后连接应可复用";
+    EXPECT_EQ(g_filter_calls, 2);
+}
+
 TEST_F(RequestFilter, FallbackKeepsStatusSetByFilter) {
     LiveServer srv;
     srv.start();
-    ASSERT_EQ(
-        uvhttp_server_set_request_filter(srv.server(), DenyStatusOnly, nullptr),
-        UVHTTP_OK);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(),
+                                                   DenyStatusOnly, nullptr),
+                  UVHTTP_OK);
+    });
 
     /* filter 设了 429 但没发送：兜底不得把状态改回 403 */
     auto got = fetch(srv.url("/"));
@@ -448,9 +643,12 @@ TEST_F(RequestFilter, FallbackKeepsStatusSetByFilter) {
 TEST_F(RequestFilter, FallbackEmitsLegalForbidden) {
     LiveServer srv;
     srv.start();
-    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(),
-                                               DenyWithoutResponse, nullptr),
-              UVHTTP_OK);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(),
+                                                   DenyWithoutResponse,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
 
     auto got = fetch(srv.url("/"));
     EXPECT_EQ(code_of(got), "403");
@@ -465,10 +663,12 @@ TEST_F(RequestFilter, FallbackEmitsLegalForbidden) {
 TEST_F(RequestFilter, DenialGatesProtocolUpgrade) {
     LiveServer srv;
     srv.start();
-    ASSERT_EQ(uvhttp_server_register_protocol_upgrade(srv.server(), "probe",
-                                                      "probe", ProbeDetector,
-                                                      RejectUpgrade, nullptr),
-              UVHTTP_OK);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_register_protocol_upgrade(
+                      srv.server(), "probe", "probe", ProbeDetector,
+                      RejectUpgrade, nullptr),
+                  UVHTTP_OK);
+    });
 
     const std::string upgrade = " -H 'Connection: Upgrade' -H 'Upgrade: probe'";
 
@@ -481,9 +681,12 @@ TEST_F(RequestFilter, DenialGatesProtocolUpgrade) {
     /* 接缝在探测之前：被拒的请求不得到达用户的 detector */
     g_detector_calls = 0;
     g_upgrade_handler_calls = 0;
-    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(),
-                                               DenyWithOwnResponse, nullptr),
-              UVHTTP_OK);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(),
+                                                   DenyWithOwnResponse,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
     auto denied = fetch(srv.url("/"), upgrade);
     EXPECT_EQ(code_of(denied), "429");
     EXPECT_EQ(g_detector_calls, 0) << "filter 必须先于协议升级探测";
@@ -495,9 +698,12 @@ TEST_F(RequestFilter, KeepAliveSurvivesDenial) {
      * 若拒绝把连接打死，第二个请求拿不到预期码。 */
     LiveServer srv;
     srv.start();
-    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(),
-                                               DenyWithoutResponse, nullptr),
-              UVHTTP_OK);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(),
+                                                   DenyWithoutResponse,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
 
     /* 两个 URL 必须各配一个 -o，否则 curl 只把第一份响应丢弃，第二份打到
      * stdout 混进 -w 的输出里 */
@@ -509,8 +715,11 @@ TEST_F(RequestFilter, KeepAliveSurvivesDenial) {
     EXPECT_EQ(g_filter_calls, 2);
 
     /* 放开接缝后同一路径仍可服务 */
-    ASSERT_EQ(uvhttp_server_set_request_filter(srv.server(), nullptr, nullptr),
-              UVHTTP_OK);
+    srv.on_loop([&] {
+        EXPECT_EQ(uvhttp_server_set_request_filter(srv.server(), nullptr,
+                                                   nullptr),
+                  UVHTTP_OK);
+    });
     auto got = fetch(srv.url("/third"));
     EXPECT_EQ(code_of(got), "200");
     EXPECT_EQ(body_of(got), "handled");

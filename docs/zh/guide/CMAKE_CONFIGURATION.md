@@ -59,7 +59,7 @@ set(UVHTTP_MAX_HEADER_VALUE_SIZE 8192 CACHE STRING "Max HTTP header value size")
 |--------|--------|------|----------|
 | `UVHTTP_STATIC_MAX_CACHE_SIZE` | 1048576 | 静态文件缓存大小（字节） | 根据内存调整 |
 | `UVHTTP_STATIC_MAX_PATH_SIZE` | 1024 | 静态文件路径最大长度 | 512-2048 |
-| `UVHTTP_STATIC_MAX_FILE_SIZE` | 10485760 | 静态文件最大大小（字节） | 根据需求调整 |
+| `UVHTTP_STATIC_MAX_FILE_SIZE` | 1073741824 | 静态文件最大大小（字节，默认 1 GB） | 根据需求调整 |
 | `UVHTTP_STATIC_SMALL_FILE_THRESHOLD` | 4096 | 小文件阈值（字节） | 4096-8192 |
 
 ### WebSocket
@@ -86,7 +86,7 @@ set(UVHTTP_MAX_HEADER_VALUE_SIZE 8192 CACHE STRING "Max HTTP header value size")
 |--------|--------|------|----------|
 | `UVHTTP_SENDFILE_CHUNK_SIZE` | 65536 | sendfile 块大小（字节） | 32768-131072 |
 | `UVHTTP_SENDFILE_TIMEOUT_MS` | 30000 | sendfile 超时（毫秒） | 10000-60000 |
-| `UVHTTP_LRU_CACHE_BATCH_EVICTION_SIZE` | 2 | LRU 缓存批量驱逐大小 | 1-10 |
+| `UVHTTP_LRU_CACHE_BATCH_EVICTION_SIZE` | 10 | LRU 缓存批量驱逐大小 | 1-10 |
 | `UVHTTP_ZEROCOPY_MIN_BODY` | 4096 | 走零拷贝 writev 发送路径的最小响应 body 大小（字节） | 4096-8192 |
 
 ### 其他

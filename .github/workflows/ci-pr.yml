@@ -67,6 +67,32 @@ jobs:
             exit 1
           fi
       
+      - name: Package consumer smoke test
+        # installs into a throwaway prefix and builds+runs a find_package
+        # consumer: the packaging surface is otherwise only checked at release
+        run: bash scripts/ci/check-install-consumer.sh build
+
+      - name: Embedding example (add_subdirectory consumer)
+        # The other documented integration path: an external project that
+        # pulls the library in as a subdirectory. examples/embedding is that
+        # project; it is not part of the main build.
+        run: |
+          cmake -S examples/embedding -B build-embedding \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-embedding -j$(nproc)
+          # Serving, not just linking: start it and make one real request.
+          ./build-embedding/embedding_server 28080 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS --max-time 1 http://127.0.0.1:28080/; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "embedding_server did not answer on :28080" >&2
+          exit 1
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -192,6 +218,10 @@ jobs:
       - name: Check brain pages
         run: bash scripts/check-brain.sh
 
+      - name: Check CMake option table
+        # docs/dev/CI_CD.md's Option Coverage table must list every option()
+        run: python3 scripts/ci/check-option-table.py
+
   # ========== 裁剪配置编译验证矩阵 ==========
   # 哲学文档第九节：CI 此前只测默认配置。此 job 用 matrix 验证多个特性组合
   # 均可**编译**（编译时裁剪 / ROUTER_CACHE / 静态文件等）——各 feature 有独立
@@ -218,6 +248,21 @@ jobs:
           - name: custom-alloc
             description: "自定义分配器接口（弱符号默认实现）"
             flags: "-DUVHTTP_ALLOCATOR_TYPE=2 -DBUILD_WITH_MIMALLOC=OFF"
+          - name: async-stop
+            description: "跨线程 stop（uv_async_t 路径，默认关闭）"
+            flags: "-DENABLE_ASYNC_STOP=ON"
+          - name: dev-mode
+            description: "开发模式（日志代码真实编译，默认关闭）"
+            flags: "-DENABLE_DEV_MODE=ON"
+          - name: mimalloc
+            description: "mimalloc 分配器（UVHTTP_ALLOCATOR_TYPE=1，默认关闭）"
+            flags: "-DUVHTTP_ALLOCATOR_TYPE=1 -DBUILD_WITH_MIMALLOC=ON"
+          - name: no-tests
+            description: "嵌入者形态：库 + 示例，不构建测试（BUILD_TESTS=OFF）"
+            flags: "-DBUILD_TESTS=OFF -DBUILD_EXAMPLES=ON"
+          - name: faster-math
+            description: "快速数学优化（-ffast-math，默认关闭）"
+            flags: "-DENABLE_FASTER_MATH=ON"
 
     steps:
       - name: Checkout code

@@ -253,7 +253,7 @@ int on_message(uvhttp_ws_connection_t* ws_conn,
 
 ### 4. 错误处理
 
-关闭码分开处理：正常关闭记一笔，协议错误和数据类型不支持各自记日志，其余交给默认分支：
+关闭码分开处理：正常关闭记一笔，协议错误和数据类型不支持各自记日志，其余交给默认分支。`error_code` 是服务器即将发送的 RFC 6455 关闭码：协议错误 1002，内部错误（如内存分配失败）1011；`error_msg` 是具体原因：
 
 ```c
 int on_error(uvhttp_ws_connection_t* ws_conn, 

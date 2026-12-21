@@ -46,7 +46,12 @@
 
 uvhttp_error_t uvhttp_context_create(uv_loop_t* loop,
                                      uvhttp_context_t** context) {
-    if (!loop || !context) {
+    if (!context) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+    /* Failure must leave a defined value in the out parameter. */
+    *context = NULL;
+    if (!loop) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
@@ -95,13 +100,39 @@ uvhttp_error_t uvhttp_context_init(uvhttp_context_t* context) {
      * Allocator type selected via UVHTTP_ALLOCATOR_TYPE compile macro
      */
 
+    /* Each sub-initializer can fail (OOM / DRBG seeding). Propagate the first
+     * real failure instead of marking the context initialized: the old code
+     * ignored all three results and returned UVHTTP_OK, so a caller could not
+     * tell that TLS, WebSocket and config were all missing. NOT_SUPPORTED just
+     * means the feature is compiled out and is not an error. */
+    int tls_was_initialized = context->tls_initialized;
+    int ws_was_initialized = context->ws_drbg_initialized;
+
+    uvhttp_error_t err = uvhttp_context_init_tls(context);
+    if (err != UVHTTP_OK && err != UVHTTP_ERROR_NOT_SUPPORTED) {
+        return err;
+    }
+
+    err = uvhttp_context_init_websocket(context);
+    if (err != UVHTTP_OK && err != UVHTTP_ERROR_NOT_SUPPORTED) {
+        if (!tls_was_initialized) {
+            uvhttp_context_cleanup_tls(context);
+        }
+        return err;
+    }
+
+    err = uvhttp_context_init_config(context);
+    if (err != UVHTTP_OK) {
+        if (!ws_was_initialized) {
+            uvhttp_context_cleanup_websocket(context);
+        }
+        if (!tls_was_initialized) {
+            uvhttp_context_cleanup_tls(context);
+        }
+        return err;
+    }
+
     context->initialized = 1;
-
-    /* Initialize global variable replacement fields */
-    uvhttp_context_init_tls(context);
-    uvhttp_context_init_websocket(context);
-    uvhttp_context_init_config(context);
-
     return UVHTTP_OK;
 }
 
@@ -190,8 +221,10 @@ void uvhttp_context_cleanup_tls(uvhttp_context_t* context) {
 }
 #endif
 
-/* Initialize WebSocket module state */
-#if UVHTTP_FEATURE_TLS
+/* Initialize WebSocket module state. WebSocket needs mbedtls, so it is only
+ * compiled when both features are on - but the guard is the WebSocket flag:
+ * a TLS-only build must not allocate WebSocket DRBG state. */
+#if UVHTTP_FEATURE_WEBSOCKET && UVHTTP_FEATURE_TLS
 uvhttp_error_t uvhttp_context_init_websocket(uvhttp_context_t* context) {
     if (!context) {
         return UVHTTP_ERROR_INVALID_PARAM;

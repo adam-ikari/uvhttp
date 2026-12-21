@@ -151,6 +151,30 @@ jobs:
             description: "自定义分配器接口（弱符号默认实现）"
             flags: "-DUVHTTP_ALLOCATOR_TYPE=2 -DBUILD_WITH_MIMALLOC=OFF"
             run-tests: true
+          - name: examples-static
+            description: "静态文件示例（默认示例配置下 04_static_files 被特性门跳过）"
+            flags: "-DBUILD_EXAMPLES=ON -DBUILD_WITH_STATIC_FILES=ON"
+            run-tests: false
+          - name: tls-only
+            description: "TLS 开、WebSocket 关（WS 模块状态不得跟随 TLS 开关）"
+            flags: "-DBUILD_WITH_HTTPS=ON -DBUILD_WITH_WEBSOCKET=OFF"
+            run-tests: true
+          - name: async-stop
+            description: "跨线程 stop（uv_async_t 路径，默认关闭）"
+            flags: "-DENABLE_ASYNC_STOP=ON"
+            run-tests: true
+          - name: lto
+            description: "链接时优化（改变栈布局，暴露未初始化内存）"
+            flags: "-DENABLE_LTO=ON"
+            run-tests: true
+          - name: dev-mode
+            description: "开发模式（日志代码真实编译，默认关闭）"
+            flags: "-DENABLE_DEV_MODE=ON"
+            run-tests: true
+          - name: mimalloc
+            description: "mimalloc 分配器（UVHTTP_ALLOCATOR_TYPE=1，默认关闭）"
+            flags: "-DUVHTTP_ALLOCATOR_TYPE=1 -DBUILD_WITH_MIMALLOC=ON"
+            run-tests: true
 
     steps:
       - name: Checkout code

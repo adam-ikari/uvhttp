@@ -74,6 +74,30 @@ void Pump(uv_loop_t* loop) {
     uv_run(loop, UV_RUN_NOWAIT);
 }
 
+/* Pump the loop and read from fd until marker shows up in buf (or timeout).
+ * Returns whether the marker was found. */
+bool ReadUntil(uv_loop_t* loop, int fd, std::string* buf, const char* marker) {
+    char chunk[4096];
+    for (int i = 0; i < 400; ++i) {
+        Pump(loop);
+        if (buf->find(marker) != std::string::npos) {
+            return true;
+        }
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        if (poll(&pfd, 1, 10) <= 0) {
+            continue;
+        }
+        ssize_t n = recv(fd, chunk, sizeof(chunk), 0);
+        if (n <= 0) {
+            return false;
+        }
+        buf->append(chunk, (size_t)n);
+    }
+    return buf->find(marker) != std::string::npos;
+}
+
 }  // namespace
 
 class WebSocketCoalescedFrameTest : public ::testing::Test {
@@ -135,9 +159,8 @@ TEST_F(WebSocketCoalescedFrameTest, FirstFrameInHandshakeWriteIsDelivered) {
         "Sec-WebSocket-Version: 13\r\n"
         "\r\n";
     /* Masked TEXT frame, payload "HELLO". Zero mask keeps the payload plain. */
-    static const unsigned char kFrame[] = {
-        0x81, 0x85, 0x00, 0x00, 0x00, 0x00,
-        'H',  'E',  'L',  'L',  'O'};
+    static const unsigned char kFrame[] = {0x81, 0x85, 0x00, 0x00, 0x00, 0x00,
+                                           'H',  'E',  'L',  'L',  'O'};
 
     std::string wire(kHandshake, sizeof(kHandshake) - 1);
     wire.append((const char*)kFrame, sizeof(kFrame));
@@ -159,6 +182,44 @@ TEST_F(WebSocketCoalescedFrameTest, FirstFrameInHandshakeWriteIsDelivered) {
 
     EXPECT_EQ(g_message_calls, 1);
     EXPECT_EQ(g_message_payload, "HELLO");
+}
+
+/* The coalesced case above is delivered while the handshake finishes, not by
+ * on_websocket_read. A frame sent after the 101 response must go through the
+ * real WebSocket read callback installed by
+ * uvhttp_connection_switch_to_websocket. */
+TEST_F(WebSocketCoalescedFrameTest,
+       PostHandshakeFrameArrivesThroughWebSocketRead) {
+    int fd = ConnectTo(port_);
+    ASSERT_GE(fd, 0);
+
+    static const char kHandshake[] =
+        "GET /ws HTTP/1.1\r\n"
+        "Host: localhost\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n"
+        "\r\n";
+    ASSERT_EQ(send(fd, kHandshake, sizeof(kHandshake) - 1, 0),
+              (ssize_t)(sizeof(kHandshake) - 1));
+
+    std::string raw;
+    ASSERT_TRUE(ReadUntil(loop_, fd, &raw, "\r\n\r\n")) << raw;
+    ASSERT_NE(raw.find("101 Switching Protocols"), std::string::npos) << raw;
+
+    /* Masked TEXT frame, payload "WORLD". Zero mask keeps the payload plain. */
+    static const unsigned char kFrame[] = {0x81, 0x85, 0x00, 0x00, 0x00, 0x00,
+                                           'W',  'O',  'R',  'L',  'D'};
+    ASSERT_EQ(send(fd, kFrame, sizeof(kFrame), 0), (ssize_t)sizeof(kFrame));
+
+    for (int i = 0; i < 200 && g_message_calls == 0; ++i) {
+        Pump(loop_);
+    }
+    close(fd);
+
+    EXPECT_EQ(g_message_calls, 1);
+    EXPECT_EQ(g_message_payload, "WORLD");
 }
 
 #endif /* UVHTTP_FEATURE_WEBSOCKET */

@@ -96,22 +96,23 @@ runs in the pre-release gate (ci-release-gate.yml, job asan-gate).
 
 ## Test Registration
 
-CTest registers 119 unit test files, discovered with
-`file(GLOB_RECURSE ...)`; each file becomes its own CTest test. Integration
-tests are standalone server programs and fuzz tests are libFuzzer harnesses.
+CTest registers the unit-test executables discovered with
+`file(GLOB_RECURSE ...)`; each file becomes its own CTest test (140 in the
+default build, 150 with all features). Manual test servers (`manual/`) are
+standalone programs and fuzz tests (`test/fuzz/`) are libFuzzer harnesses.
 Neither of the latter two is registered with CTest.
 
 ## Directory Structure
 
 ```
 uvhttp/
-├── src/           # Source files (17 .c files)
-├── include/       # Public headers (28 .h files)
+├── src/           # Source files (22 .c files)
+├── include/       # Public headers (32 .h files)
 ├── test/          # Test files
 │   ├── unit/      # Google Test unit tests
-│   ├── integration/  # Integration test servers
 │   ├── mock/      # libuv mock library
-│   └── fuzz/      # libFuzzer harnesses
+│   └── fuzz/      # libFuzzer harnesses (5)
+├── manual/        # Long-running test servers, started by hand
 ├── deps/          # Vendored dependencies (git submodules)
 ├── examples/      # Example programs
 ├── benchmark/     # Benchmark server

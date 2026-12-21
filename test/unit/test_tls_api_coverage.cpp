@@ -4,6 +4,8 @@
  * 测试 uvhttp_tls.c 的核心 API
  */
 
+#include "test_cert_path.h"
+
 #include <gtest/gtest.h>
 
 #if UVHTTP_FEATURE_TLS
@@ -235,7 +237,8 @@ TEST(UvhttpTlsApiCoverageTest, SetVerifyDepthValid) {
     if (ctx) {
         uvhttp_error_t result = uvhttp_tls_context_set_verify_depth(ctx, 5);
 
-        /* 不强制检查结果 */
+        /* mbedTLS 3.6 没有链深度旋钮：必须明说，而不是返回 OK 却什么也不做 */
+        EXPECT_EQ(result, UVHTTP_ERROR_NOT_SUPPORTED);
 
         uvhttp_tls_context_free(ctx);
     }
@@ -248,7 +251,8 @@ TEST(UvhttpTlsApiCoverageTest, SetVerifyDepthZero) {
     if (ctx) {
         uvhttp_error_t result = uvhttp_tls_context_set_verify_depth(ctx, 0);
 
-        /* 不强制检查结果 */
+        /* 0 表示保留默认，是真正的 no-op */
+        EXPECT_EQ(result, UVHTTP_OK);
 
         uvhttp_tls_context_free(ctx);
     }
@@ -261,7 +265,7 @@ TEST(UvhttpTlsApiCoverageTest, SetVerifyDepthNegative) {
     if (ctx) {
         uvhttp_error_t result = uvhttp_tls_context_set_verify_depth(ctx, -1);
 
-        /* 负值可能被拒绝或接受 */
+        EXPECT_EQ(result, UVHTTP_ERROR_TLS_INVALID_PARAM);
 
         uvhttp_tls_context_free(ctx);
     }
@@ -351,6 +355,24 @@ TEST(UvhttpTlsApiCoverageTest, SetSessionCacheValid) {
 }
 
 /* ========== 测试启用 TLS 1.3 ========== */
+
+TEST(UvhttpTlsApiCoverageTest, TicketKeyApisReportNotSupported) {
+    uvhttp_tls_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+
+    const unsigned char key[16] = {0};
+    EXPECT_EQ(uvhttp_tls_context_set_ticket_key(ctx, key, sizeof(key)),
+              UVHTTP_ERROR_NOT_SUPPORTED)
+        << "a key that is never applied must not report success";
+    EXPECT_EQ(uvhttp_tls_context_rotate_ticket_key(ctx),
+              UVHTTP_ERROR_NOT_SUPPORTED);
+
+    /* The lifetime setter is real (session cache timeout), so it stays OK. */
+    EXPECT_EQ(uvhttp_tls_context_set_ticket_lifetime(ctx, 3600), UVHTTP_OK);
+
+    uvhttp_tls_context_free(ctx);
+}
 
 TEST(UvhttpTlsApiCoverageTest, EnableTls13NullContext) {
     uvhttp_error_t result = uvhttp_tls_context_enable_tls13(nullptr, 1);
@@ -488,12 +510,12 @@ TEST(UvhttpTlsApiCoverageTest, GetCertSubjectNullBuf) {
 TEST(UvhttpTlsApiCoverageTest, GetCertSubjectValid) {
     mbedtls_x509_crt cert;
     mbedtls_x509_crt_init(&cert);
-    int ret = mbedtls_x509_crt_parse_file(&cert, "test/certs/server.crt");
-    if (ret == 0) {
-        char buf[256];
-        int result = uvhttp_tls_get_cert_subject(&cert, buf, sizeof(buf));
-        EXPECT_GT(result, 0);
-    }
+    std::string path = uvhttp_test_cert_path("server.crt");
+    ASSERT_EQ(mbedtls_x509_crt_parse_file(&cert, path.c_str()), 0)
+        << "无法解析 " << path;
+    char buf[256];
+    int result = uvhttp_tls_get_cert_subject(&cert, buf, sizeof(buf));
+    EXPECT_GT(result, 0);
     mbedtls_x509_crt_free(&cert);
 }
 
@@ -506,12 +528,12 @@ TEST(UvhttpTlsApiCoverageTest, GetCertIssuerNull) {
 TEST(UvhttpTlsApiCoverageTest, GetCertIssuerValid) {
     mbedtls_x509_crt cert;
     mbedtls_x509_crt_init(&cert);
-    int ret = mbedtls_x509_crt_parse_file(&cert, "test/certs/server.crt");
-    if (ret == 0) {
-        char buf[256];
-        int result = uvhttp_tls_get_cert_issuer(&cert, buf, sizeof(buf));
-        EXPECT_GT(result, 0);
-    }
+    std::string path = uvhttp_test_cert_path("server.crt");
+    ASSERT_EQ(mbedtls_x509_crt_parse_file(&cert, path.c_str()), 0)
+        << "无法解析 " << path;
+    char buf[256];
+    int result = uvhttp_tls_get_cert_issuer(&cert, buf, sizeof(buf));
+    EXPECT_GT(result, 0);
     mbedtls_x509_crt_free(&cert);
 }
 
@@ -524,11 +546,108 @@ TEST(UvhttpTlsApiCoverageTest, GetCertSerialNull) {
 TEST(UvhttpTlsApiCoverageTest, GetCertSerialValid) {
     mbedtls_x509_crt cert;
     mbedtls_x509_crt_init(&cert);
-    int ret = mbedtls_x509_crt_parse_file(&cert, "test/certs/server.crt");
-    if (ret == 0) {
-        char buf[256];
-        int result = uvhttp_tls_get_cert_serial(&cert, buf, sizeof(buf));
-        EXPECT_GT(result, 0);
-    }
+    std::string path = uvhttp_test_cert_path("server.crt");
+    ASSERT_EQ(mbedtls_x509_crt_parse_file(&cert, path.c_str()), 0)
+        << "无法解析 " << path;
+    char buf[256];
+    int result = uvhttp_tls_get_cert_serial(&cert, buf, sizeof(buf));
+    EXPECT_GT(result, 0);
     mbedtls_x509_crt_free(&cert);
+}
+/* ========== SNI 证书表的容量与替换 ========== */
+
+TEST(UvhttpTlsApiCoverageTest, AddCertificateFillsTableAndRejectsNinth) {
+    const std::string cert = uvhttp_test_cert_path("server2.crt");
+    const std::string key = uvhttp_test_cert_path("server2.key");
+
+    uvhttp_tls_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+
+    for (int i = 0; i < 8; ++i) {
+        std::string host = "host" + std::to_string(i) + ".example";
+        EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, host.c_str(),
+                                                     cert.c_str(), key.c_str()),
+                  UVHTTP_OK)
+            << host;
+    }
+
+    /* The ninth distinct hostname does not fit, and the API says so instead
+     * of silently dropping or overwriting an entry. */
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "overflow.example",
+                                                 cert.c_str(), key.c_str()),
+              UVHTTP_ERROR_TLS_CONTEXT);
+
+    /* Replacing an existing hostname still works while the table is full. */
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "host0.example",
+                                                 cert.c_str(), key.c_str()),
+              UVHTTP_OK);
+
+    /* Invalid hostnames are rejected before the table is touched. */
+    EXPECT_EQ(
+        uvhttp_tls_context_add_certificate(ctx, "", cert.c_str(), key.c_str()),
+        UVHTTP_ERROR_TLS_INVALID_PARAM);
+    std::string too_long(300, 'a');
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, too_long.c_str(),
+                                                 cert.c_str(), key.c_str()),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+
+    uvhttp_tls_context_free(ctx);
+}
+
+/* A replace that fails to parse must leave the existing entry working: the
+ * old certificate is only released after the new pair parsed successfully. */
+TEST(UvhttpTlsApiCoverageTest, FailedReplaceKeepsExistingCertificate) {
+    const std::string cert = uvhttp_test_cert_path("server2.crt");
+    const std::string key = uvhttp_test_cert_path("server2.key");
+
+    uvhttp_tls_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+    for (int i = 0; i < 8; ++i) {
+        std::string host = "host" + std::to_string(i) + ".example";
+        ASSERT_EQ(uvhttp_tls_context_add_certificate(ctx, host.c_str(),
+                                                     cert.c_str(), key.c_str()),
+                  UVHTTP_OK);
+    }
+
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(
+                  ctx, "host0.example", "/nonexistent.crt", key.c_str()),
+              UVHTTP_ERROR_TLS_CERT);
+
+    /* host0 still owns its slot: a ninth distinct hostname cannot fit. */
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "overflow.example",
+                                                 cert.c_str(), key.c_str()),
+              UVHTTP_ERROR_TLS_CONTEXT);
+
+    /* And it can still be replaced with valid files. */
+    EXPECT_EQ(uvhttp_tls_context_add_certificate(ctx, "host0.example",
+                                                 cert.c_str(), key.c_str()),
+              UVHTTP_OK);
+
+    uvhttp_tls_context_free(ctx);
+}
+
+/* An empty or all-whitespace list must be rejected: installing it would
+ * disable every ciphersuite. Unknown names are rejected too; a known one is
+ * accepted. */
+TEST(UvhttpTlsApiCoverageTest, SetTls13CipherSuitesRejectsEmptyList) {
+    uvhttp_tls_context_t* ctx = nullptr;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, ""),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, " , "),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, "NO_SUCH_SUITE"),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+
+    const int* known = mbedtls_ssl_list_ciphersuites();
+    ASSERT_NE(known[0], 0);
+    const char* name = mbedtls_ssl_get_ciphersuite_name(known[0]);
+    ASSERT_NE(name, nullptr);
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, name), UVHTTP_OK);
+
+    uvhttp_tls_context_free(ctx);
 }

@@ -16,6 +16,8 @@ curl -i http://127.0.0.1:8081/
 
 They run `uv_run(loop, UV_RUN_DEFAULT)` and never return — stop with Ctrl+C or
 `kill`. `test_static/` holds static assets used by `test_static_files_e2e.c`.
+TLS tools resolve `test/certs` from either the repository root or `build/`,
+so both invocation styles work.
 
 ## Why they are not registered
 

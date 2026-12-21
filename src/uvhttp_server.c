@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <uv.h>
 
 #if UVHTTP_FEATURE_WEBSOCKET
@@ -61,6 +62,14 @@ typedef struct ws_route_entry {
  * @param req write request object
  * @param status write operation state
  */
+/* The 503 body is built per rejection (it carries a Date), so the buffer must
+ * outlive on_connection: it lives in the same allocation as the write request
+ * and is released with it in the completion callback. */
+typedef struct {
+    uv_write_t req;
+    char data[256];
+} uvhttp_503_write_t;
+
 static void write_503_response_cb(uv_write_t* req, int status) {
     /* The temp_client uv_tcp_t that received this 503 response is stashed in
      * req->data by on_connection. It is not tracked anywhere else, so we must
@@ -189,27 +198,51 @@ static void on_connection(uv_stream_t* server_handle, int status) {
         if (uv_accept(server_handle, temp_client) == 0) {
             /* Send HTTP 503 response - use static constants to avoid repeated
              * allocation */
-            static const char response_503[] = UVHTTP_VERSION_1_1
-                " 503 Service Unavailable\r\n"
-                "Content-Type: text/plain\r\n"
-                "Content-Length: " UVHTTP_STRINGIFY(
-                    UVHTTP_503_RESPONSE_CONTENT_LENGTH) "\r\n"
-                                                        "Connection: close\r\n"
-                                                        "\r\n"
-                                                        "Service Unavailable";
-
-            uv_write_t* write_req = uvhttp_alloc(sizeof(uv_write_t));
-            if (write_req) {
-                uv_buf_t buf =
-                    uv_buf_init((char*)response_503, sizeof(response_503) - 1);
+                /* RFC 9110 §6.6.1: an origin server must date every response
+                 * except 1xx, and this one is generated outside the response
+                 * builder. */
+                char date[64] = "";
+                time_t now = time(NULL);
+                struct tm tm_buf;
+                if (now != (time_t)-1 && gmtime_r(&now, &tm_buf)) {
+                    strftime(date, sizeof(date), "%a, %d %b %Y %H:%M:%S GMT",
+                             &tm_buf);
+                }
+                uvhttp_503_write_t* w = uvhttp_alloc(sizeof(*w));
+                if (!w) {
+                    UVHTTP_LOG_ERROR(
+                        "Failed to allocate write request for 503 response\n");
+                    uv_close((uv_handle_t*)temp_client,
+                             (uv_close_cb)uvhttp_free);
+                    return;
+                }
+                int n = snprintf(w->data, sizeof(w->data),
+                                 UVHTTP_VERSION_1_1
+                                 " 503 Service Unavailable\r\n"
+                                 "Date: %s\r\n"
+                                 "Content-Type: text/plain\r\n"
+                                 "Content-Length: " UVHTTP_STRINGIFY(
+                                     UVHTTP_503_RESPONSE_CONTENT_LENGTH)
+                                 "\r\n"
+                                 "Connection: close\r\n"
+                                 "\r\n"
+                                 "Service Unavailable",
+                                 date);
+                if (n < 0 || (size_t)n >= sizeof(w->data)) {
+                    uvhttp_free(w);
+                    uv_close((uv_handle_t*)temp_client,
+                             (uv_close_cb)uvhttp_free);
+                    return;
+                }
+                uv_buf_t buf = uv_buf_init(w->data, (unsigned int)n);
 
                 /* Stash temp_client on the write request so
                  * write_503_response_cb can close+free it after the response is
                  * flushed. */
-                write_req->data = temp_client;
+                w->req.data = temp_client;
 
                 int write_result =
-                    uv_write(write_req, (uv_stream_t*)temp_client, &buf, 1,
+                    uv_write(&w->req, (uv_stream_t*)temp_client, &buf, 1,
                              write_503_response_cb);
                 if (write_result < 0) {
                     /* Use uv_strerror_r, not uv_strerror: consistent with
@@ -221,19 +254,13 @@ static void on_connection(uv_stream_t* server_handle, int status) {
                     uv_strerror_r(write_result, err_desc, sizeof(err_desc));
                     UVHTTP_LOG_ERROR("Failed to send 503 response: %s\n",
                                      err_desc);
-                    // If write failure, immediately release write_req and close
-                    // connection
-                    uvhttp_free(write_req);
+                    // If write failure, immediately release the request and
+                    // close connection
+                    uvhttp_free(w);
                     uv_close((uv_handle_t*)temp_client,
                              (uv_close_cb)uvhttp_free);
                     return;
                 }
-            } else {
-                UVHTTP_LOG_ERROR(
-                    "Failed to allocate write request for 503 response\n");
-                uv_close((uv_handle_t*)temp_client, (uv_close_cb)uvhttp_free);
-                return;
-            }
         } else {
             UVHTTP_LOG_ERROR("Failed to accept temporary connection\n");
             /* uv_close, not uvhttp_free: temp_client was initialized via
@@ -325,13 +352,15 @@ uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Clear the out parameter before any validation: on failure the caller
+     * must not be left holding an uninitialised pointer it may free. */
+    *server = NULL;
+
     if (!loop) {
         UVHTTP_LOG_ERROR("loop parameter is required - must be provided by "
                          "application layer");
         return UVHTTP_ERROR_INVALID_PARAM;
     }
-
-    *server = NULL;
 
     /* Ignore SIGPIPE: writes to a disconnected peer (e.g. sendfile to a
      * closed socket on the thread pool) must return EPIPE and be handled
@@ -376,9 +405,8 @@ uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server) {
     s->body_consumer_user_data = NULL;
     s->request_filter_user_data = NULL;
 
-    // Loop must be provided by application layer
+    // Loop is owned by the application layer
     s->loop = loop;
-    s->owns_loop = 0;
 
     if (uv_tcp_init(s->loop, &s->tcp_handle) != 0) {
         uvhttp_free(s);
@@ -567,12 +595,7 @@ static void server_destroy(uvhttp_server_t* server) {
     }
 #endif
 
-    /* if the library owns the loop, close and free it */
-    if (server->owns_loop && server->loop) {
-        uv_loop_close(server->loop);
-        uvhttp_free(server->loop);
-        server->loop = NULL;
-    }
+    /* The loop belongs to the caller: never close or free it here. */
 
     uvhttp_free(server);
 }
@@ -590,34 +613,6 @@ void uvhttp_server_release_handle_cb(uv_handle_t* handle) {
     uvhttp_server_release_ref((uvhttp_server_t*)handle->data);
 }
 
-/* create Server with internal event loop */
-uvhttp_error_t uvhttp_server_new_with_loop(uvhttp_server_t** server) {
-    if (!server) {
-        return UVHTTP_ERROR_INVALID_PARAM;
-    }
-
-    uv_loop_t* loop = uvhttp_alloc(sizeof(uv_loop_t));
-    if (!loop) {
-        return UVHTTP_ERROR_OUT_OF_MEMORY;
-    }
-
-    int ret = uv_loop_init(loop);
-    if (ret != 0) {
-        uvhttp_free(loop);
-        return UVHTTP_ERROR_IO_ERROR;
-    }
-
-    uvhttp_error_t err = uvhttp_server_new(loop, server);
-    if (err != UVHTTP_OK) {
-        uv_loop_close(loop);
-        uvhttp_free(loop);
-        return err;
-    }
-
-    (*server)->owns_loop = 1;
-    return UVHTTP_OK;
-}
-
 uvhttp_error_t uvhttp_server_listen(uvhttp_server_t* server, const char* host,
                                     int port) {
     if (!server) {
@@ -628,8 +623,9 @@ uvhttp_error_t uvhttp_server_listen(uvhttp_server_t* server, const char* host,
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
-    /* Range-check the port here rather than trusting uv_ip4_addr: libuv
-     * writes it with htons(), so an out-of-range value is silently truncated
+    /* Range-check the port here rather than trusting the libuv address
+     * helpers: libuv writes it with htons(), so an out-of-range value is
+     * silently truncated
      * (65536 -> 0, i.e. an ephemeral port; 99999 -> 34463) and the caller
      * ends up listening somewhere else with no error. This used to live in
      * uvhttp_serve, which was the only caller that validated it; when that
@@ -656,8 +652,18 @@ uvhttp_error_t uvhttp_server_listen(uvhttp_server_t* server, const char* host,
         }
     }
 
-    struct sockaddr_in addr;
-    if (uv_ip4_addr(host, port, &addr) != 0) {
+    /* IPv4 and IPv6: libuv binds a sockaddr, so pick the family from the
+     * literal. A host containing ':' can only be IPv6 (a malformed string is
+     * rejected by uv_ip6_addr). */
+    struct sockaddr_storage addr;
+    memset(&addr, 0, sizeof(addr));
+    int addr_rc;
+    if (strchr(host, ':')) {
+        addr_rc = uv_ip6_addr(host, port, (struct sockaddr_in6*)&addr);
+    } else {
+        addr_rc = uv_ip4_addr(host, port, (struct sockaddr_in*)&addr);
+    }
+    if (addr_rc != 0) {
         UVHTTP_LOG_ERROR("Invalid listen host: %s\n", host);
         return UVHTTP_ERROR_INVALID_PARAM;
     }

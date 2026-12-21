@@ -64,6 +64,19 @@ TEST_F(ConditionalDecisionTest, EtagWildcard) {
     EXPECT_EQ(uvhttp_request_is_not_modified(&request_, kEtag, kMtime), 1);
 }
 
+/* "*" matches any current representation, so it must not depend on the
+ * representation having an ETag: the header's grammar is independent of the
+ * validator we happen to send. It also tolerates optional whitespace. */
+TEST_F(ConditionalDecisionTest, EtagWildcardWithoutEtag) {
+    AddHeader("If-None-Match", "*");
+    EXPECT_EQ(uvhttp_request_is_not_modified(&request_, nullptr, kMtime), 1);
+}
+
+TEST_F(ConditionalDecisionTest, EtagWildcardToleratesWhitespace) {
+    AddHeader("If-None-Match", " * ");
+    EXPECT_EQ(uvhttp_request_is_not_modified(&request_, kEtag, kMtime), 1);
+}
+
 TEST_F(ConditionalDecisionTest, EtagMismatch) {
     AddHeader("If-None-Match", "\"other\"");
     EXPECT_EQ(uvhttp_request_is_not_modified(&request_, kEtag, kMtime), 0);
@@ -96,12 +109,61 @@ TEST_F(ConditionalDecisionTest, IfModifiedSinceAsctimeFormat) {
     EXPECT_EQ(uvhttp_request_is_not_modified(&request_, nullptr, kMtime), 1);
 }
 
+/* Calendar fields out of range must be rejected: strptime accepts 00 for the
+ * day and month and 25:61:61 for the time, and timegm then normalises them
+ * into some other instant -- so a garbage date silently becomes a valid one
+ * and can turn a 200 into a 304. */
+TEST_F(ConditionalDecisionTest, ParseHttpDateRejectsOutOfRangeFields) {
+    time_t t = 0;
+    EXPECT_EQ(uvhttp_parse_http_date("Thu, 00 Jan 2099 00:00:00 GMT", &t), 0);
+    EXPECT_EQ(uvhttp_parse_http_date("Thu, 31 Feb 2023 00:00:00 GMT", &t), 0);
+    EXPECT_EQ(uvhttp_parse_http_date("Thu, 01 Jan 2099 25:61:61 GMT", &t), 0);
+    EXPECT_EQ(uvhttp_parse_http_date("garbage", &t), 0);
+    EXPECT_EQ(uvhttp_parse_http_date(nullptr, &t), 0);
+}
+
+TEST_F(ConditionalDecisionTest, ParseHttpDateAcceptsValidForms) {
+    time_t t = 0;
+    ASSERT_EQ(uvhttp_parse_http_date("Thu, 01 Jan 2099 00:00:00 GMT", &t), 1);
+    time_t expect = 0;
+    struct tm tm = {0};
+    strptime("Thu, 01 Jan 2099 00:00:00 GMT", "%a, %d %b %Y %H:%M:%S GMT", &tm);
+    expect = timegm(&tm);
+    EXPECT_EQ(t, expect);
+}
+
 TEST_F(ConditionalDecisionTest, NullRequestIsNeverNotModified) {
     EXPECT_EQ(uvhttp_request_is_not_modified(nullptr, kEtag, kMtime), 0);
 }
 
 TEST_F(ConditionalDecisionTest, NoValidatorsIsNotModified) {
     EXPECT_EQ(uvhttp_request_is_not_modified(&request_, kEtag, kMtime), 0);
+}
+
+/* uvhttp_request_has_header_token: token-list headers (Connection, Upgrade)
+ * legally repeat, so every occurrence must be scanned, and the match is a
+ * whole token - a prefix or a different case of the value must not match. */
+TEST_F(ConditionalDecisionTest, HasHeaderTokenScansEveryOccurrence) {
+    AddHeader("Connection", "keep-alive");
+    AddHeader("Connection", "Upgrade");
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "Upgrade"), 1)
+        << "the second occurrence must be scanned, not just the first";
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "keep-alive"), 1);
+}
+
+TEST_F(ConditionalDecisionTest, HasHeaderTokenMatchesWholeTokensOnly) {
+    AddHeader("Connection", "keep-alive, close");
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "close"), 1);
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "clos"), 0)
+        << "a prefix of a token is not a token";
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "keep"), 0);
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", "CLOSE"), 1)
+        << "tokens compare case-insensitively";
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Upgrade", "close"), 0)
+        << "another header of the same value must not match";
+    EXPECT_EQ(uvhttp_request_has_header_token(nullptr, "Connection", "close"), 0);
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, nullptr, "close"), 0);
+    EXPECT_EQ(uvhttp_request_has_header_token(&request_, "Connection", ""), 0);
 }
 
 /* ---- Wire test for uvhttp_respond_not_modified ---- */

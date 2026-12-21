@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [bug, compression, response, content-length]
 created: "2026-10-06T01:19:19"
-updated: "2026-10-06T02:39:07"
+updated: "2026-12-21T11:04:35"
 ---
 
 <!-- compiled_truth -->
@@ -78,4 +78,22 @@ COMPRESSION=OFF 时 unused-function，build-matrix minimal/no-compression
   kind: decision
   summary: "手动 Content-Length + 压缩导致客户端分帧错位（数据损坏级），已在 #464 修复"
   source: "#464 修复"
+  affects: [content-length-compression-misalign]
+
+- time: 2026-12-19T00:47:57
+  kind: decision
+  summary: "推广到所有响应：有 body 时调用方 CL 一律纠正为真实长度（14f90b5），不再只在压缩路径同步；无 body（sendfile/HEAD）保持调用方值"
+  source: 14f90b5
+  affects: [content-length-compression-misalign]
+
+- time: 2026-12-20T18:27:19
+  kind: decision
+  summary: "重复 Content-Length 只发第一个：调用方两次 set_header 会让线上出现两个 framing 头，缓存与客户端可能取值不同（smuggling 原料）；首个仍由 sync_content_length 校正。线级用例 + 变异负控；默认 143/143、ASan/UBSan 154/154（b68f72d）"
+  source: b68f72d
+  affects: [content-length-compression-misalign]
+
+- time: 2026-12-21T11:04:35
+  kind: decision
+  summary: "头数组满时不再发无法标注的压缩体：set_header(Content-Encoding) 失败则回退 identity（否则 gzip 字节被当 identity 读），缓存命中分支同样。填满头数组的用例 + 变异负控；默认 143/143、ASan/UBSan 154/154（f0bb0cf）"
+  source: f0bb0cf
   affects: [content-length-compression-misalign]

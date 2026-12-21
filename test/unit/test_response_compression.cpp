@@ -295,3 +295,77 @@ int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
+/* Headers longer than the initial 2*UVHTTP_INITIAL_BUFFER_SIZE buffer force
+ * the reallocation branch: build once into a too-small buffer, then rebuild
+ * with the exact size. The final header block must be complete and the body
+ * still attached. */
+TEST_F(UvhttpCompressionTest, ManyHeadersForceHeaderBufferGrow) {
+    ASSERT_EQ(uvhttp_response_set_compress(&response, 0), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_response_set_body(&response, "payload", 7), UVHTTP_OK);
+
+    /* Long values, not many headers: the count is capped at
+     * UVHTTP_MAX_HEADERS (64), but 10 x 2000 bytes already exceeds the
+     * 2*UVHTTP_INITIAL_BUFFER_SIZE initial header buffer. Values stay under
+     * the header value field (UVHTTP_HEADER_VALUE_BUFFER_SIZE, 2048). */
+    std::string value(2000, 'v');
+    const int kHeaders = 10;
+    for (int i = 0; i < kHeaders; ++i) {
+        std::string name = "X-Long-" + std::to_string(i);
+        ASSERT_EQ(uvhttp_response_set_header(&response, name.c_str(),
+                                             value.c_str()),
+                  UVHTTP_OK)
+            << "failed at header " << i;
+    }
+
+    char* data = nullptr;
+    size_t len = 0;
+    ASSERT_EQ(uvhttp_response_build_data(&response, &data, &len), UVHTTP_OK);
+    ASSERT_NE(data, nullptr);
+
+    std::string wire(data, len);
+    EXPECT_EQ(wire.find("HTTP/1.1 200 OK\r\n"), 0u);
+    /* Every header fits: no header may be cut at the buffer boundary. */
+    for (int i : {0, 1, kHeaders / 2, kHeaders - 1}) {
+        std::string expect = "X-Long-" + std::to_string(i) + ": " + value +
+                             "\r\n";
+        EXPECT_NE(wire.find(expect), std::string::npos)
+            << "header " << i << " missing or truncated";
+    }
+    EXPECT_NE(wire.find("\r\n\r\npayload"), std::string::npos)
+        << "final response incomplete";
+    uvhttp_free(data);
+}
+
+/* Header block details that the compressed-body tests do not reach: an empty
+ * response declares Content-Length: 0, and headers beyond the inline
+ * capacity live in the heap array that cleanup must free (ASan checks it). */
+TEST_F(UvhttpCompressionTest, EmptyResponseDeclaresZeroLength) {
+    char* data = nullptr;
+    size_t len = 0;
+    ASSERT_EQ(uvhttp_response_build_data(&response, &data, &len), UVHTTP_OK);
+    ASSERT_NE(data, nullptr);
+    std::string wire(data, len);
+    EXPECT_NE(wire.find("Content-Type: text/plain\r\n"), std::string::npos);
+    EXPECT_NE(wire.find("Content-Length: 0\r\n"), std::string::npos);
+    EXPECT_NE(wire.find("Connection: keep-alive\r\n"), std::string::npos);
+    uvhttp_free(data);
+}
+
+TEST_F(UvhttpCompressionTest, HeadersBeyondInlineCapacityAreFreed) {
+    /* UVHTTP_INLINE_HEADERS_CAPACITY is 32: the 33rd header allocates
+     * headers_extra, which TearDown's cleanup must release. */
+    for (int i = 0; i < UVHTTP_INLINE_HEADERS_CAPACITY + 3; ++i) {
+        std::string name = "X-Extra-" + std::to_string(i);
+        ASSERT_EQ(uvhttp_response_set_header(&response, name.c_str(), "v"),
+                  UVHTTP_OK);
+    }
+    EXPECT_GE(response.header_count,
+              (size_t)UVHTTP_INLINE_HEADERS_CAPACITY + 1);
+    char* data = nullptr;
+    size_t len = 0;
+    ASSERT_EQ(uvhttp_response_build_data(&response, &data, &len), UVHTTP_OK);
+    std::string wire(data, len);
+    EXPECT_NE(wire.find("X-Extra-32: v\r\n"), std::string::npos);
+    EXPECT_NE(wire.find("X-Extra-34: v\r\n"), std::string::npos);
+    uvhttp_free(data);
+}

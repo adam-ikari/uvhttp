@@ -105,6 +105,23 @@ jobs:
             -lpthread -lm -ldl \
             -o build_fuzz/fuzz_websocket
 
+          # Link the multipart/form-data parser harness (same library + deps).
+          $CC $CFLAGS $INCLUDES -fsanitize=fuzzer,address \
+            test/fuzz/fuzz_multipart.c \
+            build_fuzz/dist/lib/libuvhttp.a \
+            build_fuzz/dist/lib/libminiz.a \
+            deps/xxhash/libxxhash.a \
+            -Wl,--start-group \
+            deps/llhttp/build/libllhttp.a \
+            deps/cjson/build/libcjson.a \
+            deps/mbedtls/build/library/libmbedtls.a \
+            deps/mbedtls/build/library/libmbedx509.a \
+            deps/mbedtls/build/library/libmbedcrypto.a \
+            deps/libuv/build/libuv.a \
+            -Wl,--end-group \
+            -lpthread -lm -ldl \
+            -o build_fuzz/fuzz_multipart
+
           # Static-path harness links the static-files-enabled library built
           # above, since resolve_safe_path is compiled out of the default one.
           $CC $CFLAGS $INCLUDES -fsanitize=fuzzer,address \
@@ -129,10 +146,19 @@ jobs:
 
       - name: Run fuzz_request (60s, no crashes expected)
         run: |
-          ./build_fuzz/fuzz_request -max_total_time=60 -max_len=4096 -print_final_stats=1
+          # Seed corpus: from an empty corpus the fuzzer spent millions of
+          # runs without getting past on_message_begin (cov stuck at 12).
+          # These three inputs reach URL/header/body callbacks immediately.
+          ./build_fuzz/fuzz_request -max_total_time=60 -max_len=4096 -print_final_stats=1 test/fuzz/corpus/request
       - name: Run fuzz_websocket (60s, no crashes expected)
         run: |
           ./build_fuzz/fuzz_websocket -max_total_time=60 -max_len=256 -print_final_stats=1
+
+      - name: Run fuzz_multipart (60s, no crashes expected)
+        run: |
+          # Seed corpus: the harness maps boundary bytes to printable letters,
+          # so the seed body uses the mapped boundary (see fuzz_multipart.c).
+          ./build_fuzz/fuzz_multipart -max_total_time=60 -max_len=4096 -print_final_stats=1 test/fuzz/corpus/multipart
 
       - name: Run fuzz_static_path (60s, no crashes expected)
         run: |

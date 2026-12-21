@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [security, http, static, ci, coverage]
 created: "2026-11-10T05:19:04"
-updated: "2026-11-10T10:42:38"
+updated: "2026-12-21T13:03:17"
 ---
 
 <!-- compiled_truth -->
@@ -59,4 +59,28 @@ updated: "2026-11-10T10:42:38"
   kind: decision
   summary: "代码评审补充修复：静态处理函数负责发送响应，目录列表分支此前只设置 body 不 send，启用 listing 时请求挂起；read_file_content（≤64KB 及 index 文件）同样改为 open(O_NOFOLLOW)+fstat 消除同一 TOCTOU；LRU 拒绝阈值改为与淘汰目标一致的 90% 预算，避免 90%–100% 区间条目清空缓存后仍失败"
   source: "PR #503 review"
+  affects: [quality-audit-security-hardening]
+
+- time: 2026-12-16T10:28:49
+  kind: note
+  summary: "目录列表的可达性：路由只对精确路径匹配（根路由只接 \"/\"），且 static 不 percent-decode，所以请求路径里的 \"/<script>/\" 到不了列表生成，实际的反射面只有根路径本身；但 generate_directory_listing 仍把 request_path 原样插入 title/h1，作为公共 API 输入必须转义。另：列表超过 UVHTTP_MAX_BODY_SIZE 时 set_body 失败被忽略，曾发出 200 + 空 body，现已改为 500。"
+  source: "src/uvhttp_static.c generate_directory_listing + uvhttp_static_handle_request"
+  affects: [quality-audit-security-hardening]
+
+- time: 2026-12-21T06:34:54
+  kind: decision
+  summary: "目录清单 HTML 容量下溢：snprintf 截断返回「本应长度」，offset 超过 buffer_size 后下一次写入 size 回绕成巨大值（堆溢出）。头部两次写转义路径，长 '&' 目录路径即可触发；remaining_capacity 越界返回 0。真实目录 + 开启清单的用例；恢复旧写法则 ASan 报 heap-buffer-overflow；默认 143/143、ASan/UBSan 154/154（b80a6b4）"
+  source: b80a6b4
+  affects: [quality-audit-security-hardening]
+
+- time: 2026-12-21T07:35:30
+  kind: decision
+  summary: "static 补 If-Match / If-Unmodified-Since（RFC 9110 §13.2.2 前两步）：If-Match 强比较（* 任意、弱标签不匹配），无 If-Match 时查 If-Unmodified-Since；缓存/sendfile/缓冲三条路径在 INM/IMS 之前回 412。过期 If-Match 此前被正常服务。变异负控；默认 143/143、ASan/UBSan 154/154（12583a8）"
+  source: 12583a8
+  affects: [quality-audit-security-hardening]
+
+- time: 2026-12-21T13:03:17
+  kind: decision
+  summary: "static 的 If-None-Match 命中按方法区分：GET/HEAD 304，其它方法 412（RFC 9110 §13.1.2），三条发送路径共用 conditional_status；POST 此前得到 304。变异负控；默认 143/143、ASan/UBSan 154/154（ac08b51）"
+  source: ac08b51
   affects: [quality-audit-security-hardening]

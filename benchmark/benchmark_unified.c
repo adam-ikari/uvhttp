@@ -880,14 +880,14 @@ int main(int argc, char* argv[]) {
 
     char cwd[UVHTTP_MAX_FILE_PATH_SIZE];
     if (getcwd(cwd, sizeof(cwd)) != NULL) {
-        /* 确保路径不会溢出 */
+        /* Make sure the path does not overflow */
         size_t cwd_len = strlen(cwd);
         size_t public_len = strlen("/public");
         if (cwd_len + public_len + 1 < sizeof(static_config.root_directory)) {
             memcpy(static_config.root_directory, cwd, cwd_len);
             memcpy(static_config.root_directory + cwd_len, "/public", public_len + 1);
         } else {
-            /* 路径太长，使用当前目录 */
+            /* Path too long; use the current directory */
             strncpy(static_config.root_directory, "./public", sizeof(static_config.root_directory) - 1);
             static_config.root_directory[sizeof(static_config.root_directory) - 1] = '\0';
         }

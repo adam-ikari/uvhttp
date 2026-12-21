@@ -80,6 +80,8 @@ struct cache_manager {
  * @param cache_ttl CacheTTL(seconds), 0representsnever
  * @param cache outputParameter, ReturncreateCachemanage
  * @return UVHTTP_OK Success, othervaluerepresentsError
+ * @note On failure *cache is NULL; on success release it with
+ *       uvhttp_lru_cache_free.
  */
 uvhttp_error_t uvhttp_lru_cache_create(size_t max_memory_usage, int max_entries,
                                        int cache_ttl, uvhttp_lru_cache_t** cache);

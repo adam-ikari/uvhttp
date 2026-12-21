@@ -20,10 +20,18 @@ extern "C" {
 #endif
 
 #define MAX_ROUTES 128
+/* The trie stores at most 12 children per node (uvhttp_route_node_t::
+ * child_indices). A table where one path segment would need a 13th child
+ * cannot migrate: that registration fails with UVHTTP_ERROR_OUT_OF_MEMORY
+ * and the router keeps its array table (migration is atomic). */
 #define MAX_ROUTE_PATH_LEN 256
 #define MAX_PARAMS 16
 #define MAX_PARAM_NAME_LEN 64
 #define MAX_PARAM_VALUE_LEN 256
+/* Longest param name a route can carry: the trie node stores it in a 32-byte
+ * field (31 chars + NUL). Registration rejects longer names in both router
+ * implementations so no name is silently truncated. */
+#define MAX_ROUTE_PARAM_NAME_LEN 31
 
 // Route parameters
 typedef struct {
@@ -51,8 +59,8 @@ typedef struct uvhttp_route_node {
     uint32_t child_indices[12];       /* 48 bytes - Compact child storage */
 
     /* Cache line 2: Variable length data (64 bytes) */
-    char segment_data[32];    /* 32 bytes - Path segment */
-    char param_name_data[32]; /* 32 bytes - Parameter name */
+    char segment_data[32];                /* 32 bytes - Path segment */
+    char param_name_data[MAX_ROUTE_PARAM_NAME_LEN + 1]; /* 32 bytes - name */
 } uvhttp_route_node_t;
 
 // Array routing structure
@@ -90,6 +98,13 @@ struct uvhttp_router {
     /* Fallback routing support (8-byte aligned) */
     void* fallback_context;                    /* 8 bytes */
     uvhttp_request_handler_t fallback_handler; /* 8 bytes */
+
+    /* Wildcard (trailing '*') routes. Kept out of the array/trie tables so a
+     * migration cannot turn '*' into a literal segment; matched last, longest
+     * prefix first. */
+    array_route_t* wildcard_routes;
+    size_t wildcard_route_count;
+    size_t wildcard_capacity;
 };
 
 typedef struct uvhttp_router uvhttp_router_t;

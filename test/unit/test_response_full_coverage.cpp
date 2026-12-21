@@ -281,8 +281,9 @@ TEST(UvhttpResponseTest, ResponseBuildDataNoBody) {
     EXPECT_NE(data, nullptr);
     EXPECT_GT(length, 0);
     
-    /* 验证响应数据包含 Content-Length: 0 */
-    EXPECT_NE(strstr(data, "Content-Length: 0"), nullptr);
+    /* 验证 204 不带 Content-Length（RFC 9110 §8.6 禁止） */
+    EXPECT_EQ(strstr(data, "Content-Length"), nullptr);
+    EXPECT_NE(strstr(data, "HTTP/1.1 204 No Content"), nullptr);
     
     /* 释放数据 */
     uvhttp_free(data);
@@ -812,4 +813,16 @@ TEST(UvhttpResponseTest, ResponseBuildDataLongHeaderName) {
     
     /* 释放数据 */
     uvhttp_free(data);
+}
+
+/* init 失败也必须留下可安全 cleanup 的对象：先填脏值，失败后 cleanup
+ * 不能去 free 栈上的垃圾指针（LTO 下曾 double free）。 */
+TEST(UvhttpResponseTest, InitNullClientLeavesCleanableObject) {
+    uvhttp_response_t response;
+    memset(&response, 0xA5, sizeof(response));
+    EXPECT_EQ(uvhttp_response_init(&response, nullptr),
+              UVHTTP_ERROR_INVALID_PARAM);
+    ASSERT_EQ(response.body, nullptr);
+    ASSERT_EQ(response.headers_extra, nullptr);
+    uvhttp_response_cleanup(&response);
 }

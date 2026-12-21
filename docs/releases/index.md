@@ -4,6 +4,7 @@ Version-by-version release notes for UVHTTP. For the full commit-level history, 
 
 | Version | Date | Type | Notes |
 |---------|------|------|-------|
+| **4.0.0** | 2026-12-21 | Major | [Event-loop ownership, protocol hardening](./v4.0.0-release-notes.md) |
 | **3.0.0** | 2026-10-18 | Major | [API atomization, breaking changes](./v3.0.0-release-notes.md) |
 | 2.8.1 | 2026-09-29 | Patch | [Zero-copy threshold fix, paired benchmark gate](./v2.8.1-release-notes.md) |
 | 2.8.0 | 2026-09-23 | Minor | [Zero-copy writev, review fix batch](./v2.8.0-release-notes.md) |

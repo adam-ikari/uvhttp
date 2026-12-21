@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [release, ci, quality]
 created: "2026-10-04T14:24:33"
-updated: "2026-10-27T14:27:38"
+updated: "2026-12-20T09:30:28"
 ---
 
 <!-- compiled_truth -->
@@ -131,4 +131,10 @@ updated: "2026-10-27T14:27:38"
   kind: reversal
   summary: "纠正上一轮 reversal 的 rerun 语义：rerun 不是新增 run，而是同一 run 的新 attempt（run_attempt 递增，gh run list 只显示该 run 与最新 attempt 的结论；实证 actions/runner run 40339492476：attempt=2，created_at 14:25 / run_started_at 14:44）。真正留下历史 run 的是重新创建 release。据此 cancelled 不再忽略：最新 run 为 cancelled 判红并提示 gh run rerun <id>，避免最新 run 在运行中变红后被取消、旧成功 run 给出假绿。"
   source: "PR #490 评审；actions/runner run 40339492476"
+  affects: [release-checklist-enforced]
+
+- time: 2026-12-20T09:30:28
+  kind: decision
+  summary: "release_checklist --pre 在 HEAD 上 8/8：文档测试数与 ctest 不一致（introduction EN/ZH 写 144，默认构建实际 143），同步后通过；其余项（CHANGELOG/release-strategy/ctest/docs build/format ratchet/版本一致）本来就绿（40192b5）"
+  source: 40192b5
   affects: [release-checklist-enforced]

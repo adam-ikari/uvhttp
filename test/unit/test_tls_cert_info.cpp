@@ -18,6 +18,8 @@
  * 证书来源（诊断失败）。
  */
 
+#include "test_cert_path.h"
+
 #include <gtest/gtest.h>
 #include <string.h>
 
@@ -44,20 +46,8 @@ class TlsCertInfo : public ::testing::Test {
         mbedtls_x509_crt_free(&cert_);
     }
 
-    /* __FILE__ 在本项目 CMake 构建下展开为绝对路径（#434 验证过） */
-    static std::string ProjectRoot() {
-        static std::string root;
-        if (root.empty()) {
-            std::string f(__FILE__);
-            size_t unit = f.find("/test/unit/");
-            root = (unit == std::string::npos) ? std::string(".")
-                                               : f.substr(0, unit);
-        }
-        return root;
-    }
-
     static std::string CertPath(const char* name) {
-        return ProjectRoot() + "/test/certs/" + name;
+        return uvhttp_test_cert_path(name);
     }
 };
 

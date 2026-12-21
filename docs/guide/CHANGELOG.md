@@ -7,7 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-21
+
+MAJOR release: the library no longer owns the event loop
+(`uvhttp_server_new_with_loop` is removed), plus a protocol-hardening pass
+over HTTP request targets, WebSocket control frames and TLS.
+
+### Added
+- **IPv6 listen**: `uvhttp_server_listen` accepts IPv6 literals (`"::1"`,
+  `"::"`) in addition to IPv4 addresses.
+
 ### Fixed
+- **Request validation**: an HTTP/1.1 request needs exactly one valid Host
+  (any version rejects an invalid one); CONNECT is refused with 501 instead
+  of being dispatched; asterisk-form is OPTIONS-only; percent-encoded NUL and
+  mixed literal/encoded `..` are rejected.
+- **WebSocket**: a Pong clears the heartbeat's pending Ping; control frames
+  are capped at 125 bytes; outgoing Close codes are validated; text messages
+  and close reasons must be valid UTF-8 (1007).
+- **TLS**: `enable_tls13` no longer drops TLS 1.2 clients and
+  `enable_crl_checking(0)` no longer disables certificate verification; a
+  loaded CRL survives `enable_crl_checking` in either call order; hostname
+  verification follows RFC 6125 (SAN precedence, length-delimited, one-label
+  wildcards); certificate-info APIs report failure instead of a truncated
+  success; ticket-key APIs report NOT_SUPPORTED instead of pretending.
+- **Static files**: directory URLs redirect to the trailing slash;
+  percent-encoded file names resolve; the directory listing no longer
+  overflows on long escaped paths; If-Match / If-Unmodified-Since produce
+  412, and a matching If-None-Match is 412 for methods other than GET/HEAD.
+- **Responses**: compression is skipped when the peer explicitly refuses
+  gzip, and the response carries `Vary: Accept-Encoding`; duplicate
+  `Content-Length` headers collapse to one; a compressed body is never sent
+  without its `Content-Encoding`.
+- **Proxy headers**: X-Forwarded-For uses the rightmost entry when proxy
+  headers are trusted, and entries that are not IP literals are ignored
+  (the peer address is used).
+- **WebSocket**: a declared payload with no bytes is rejected.
+- **Router**: HEAD falls back to the GET route when no HEAD route exists.
+- **IPv4 peers**: dual-stack listeners report v4-mapped peers as plain IPv4.
 - **Server free lifetime**: `uvhttp_server_free` no longer frees the server
   after a bounded drain. Its memory and owned resources are released by the
   last close callback, so no libuv callback can run after the memory is gone.
@@ -20,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (8 KiB by default) per in-flight bodyless request. `uvhttp_request_get_body`
   returns NULL for a request without a body (the documented contract) and
   `uvhttp_request_get_body_length` is 0.
+
+### Removed (breaking)
+- **`uvhttp_server_new_with_loop`**: `uvhttp_server_new(loop, ...)` is the
+  only constructor; the library no longer creates, closes or frees an event
+  loop. A release that ships this must be a MAJOR (SemVer).
 
 ## [3.2.0] - 2026-12-15
 

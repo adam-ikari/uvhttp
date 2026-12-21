@@ -15,6 +15,7 @@
 
 #include <limits.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -34,7 +35,7 @@
  * @param input_len Input data length
  * @param output Output buffer (caller must free)
  * @param output_len Output data length
- * @return uvhttp_error_t UVHTTP_OK 成功，错误码失败
+ * @return uvhttp_error_t UVHTTP_OK on success, an error code on failure
  *
  * @note Uses zlib-style deflate (from qwrt's vendored miniz) at default level 6
  * @note Emits a real gzip stream (RFC 1952: gzip header + raw deflate + CRC32
@@ -126,31 +127,124 @@ static uvhttp_error_t uvhttp_compress_gzip(const char* input, size_t input_len,
 /* Function declaration */
 static void uvhttp_free_write_data(uv_write_t* req, int status);
 
+/* RFC 9110 §6.4.1: 1xx, 204, 205 and 304 responses never carry content. A
+ * body on any of them desynchronises the next response on a keep-alive
+ * connection (the peer skips the body by status, so the bytes are read as the
+ * start of the next message). */
+static int status_forbids_body(int status_code) {
+    return (status_code >= 100 && status_code < 200) ||
+           status_code == 204 || status_code == 205 || status_code == 304;
+}
+
+/* Content-Length is forbidden outright on 1xx and 204 (RFC 9110 §8.6); 304
+ * may legally carry one describing the selected representation. */
+static int status_forbids_content_length(int status_code) {
+    return (status_code >= 100 && status_code < 200) || status_code == 204;
+}
+
 static const char* get_status_text(int status_code) {
     switch (status_code) {
     case UVHTTP_STATUS_CONTINUE:
         return "Continue";
+    case 102: /* Processing - WebDAV */
+        return "Processing";
+    case 103: /* Early Hints */
+        return "Early Hints";
     case UVHTTP_STATUS_SWITCHING_PROTOCOLS:
         return "Switching Protocols";
     case UVHTTP_STATUS_OK:
         return "OK";
     case UVHTTP_STATUS_CREATED:
         return "Created";
+    case UVHTTP_STATUS_ACCEPTED:
+        return "Accepted";
+    case 203: /* Non-Authoritative Information */
+        return "Non-Authoritative Information";
     case UVHTTP_STATUS_NO_CONTENT:
         return "No Content";
+    case 205: /* Reset Content - no UVHTTP constant */
+        return "Reset Content";
+    case 206: /* Partial Content - static byte ranges */
+        return "Partial Content";
+    case 207: /* Multi-Status - WebDAV */
+        return "Multi-Status";
+    case 208: /* Already Reported - WebDAV */
+        return "Already Reported";
+    case 226: /* IM Used */
+        return "IM Used";
+    case 300: /* Multiple Choices */
+        return "Multiple Choices";
+    case 301: /* Moved Permanently */
+        return "Moved Permanently";
+    case 302: /* Found - examples/redirect handlers */
+        return "Found";
+    case 303: /* See Other */
+        return "See Other";
     case 304: /* No UVHTTP_STATUS_NOT_MODIFIED constant; static conditional
                   responses use the literal code. */
         return "Not Modified";
+    case 305: /* Use Proxy */
+        return "Use Proxy";
+    case 307: /* Temporary Redirect */
+        return "Temporary Redirect";
+    case 308: /* Permanent Redirect */
+        return "Permanent Redirect";
     case UVHTTP_STATUS_BAD_REQUEST:
         return "Bad Request";
     case UVHTTP_STATUS_UNAUTHORIZED:
         return "Unauthorized";
+    case 402: /* Payment Required */
+        return "Payment Required";
     case UVHTTP_STATUS_FORBIDDEN:
         return "Forbidden";
     case UVHTTP_STATUS_NOT_FOUND:
         return "Not Found";
     case UVHTTP_STATUS_METHOD_NOT_ALLOWED:
         return "Method Not Allowed";
+    case 406: /* Not Acceptable */
+        return "Not Acceptable";
+    case 407: /* Proxy Authentication Required */
+        return "Proxy Authentication Required";
+    case 408: /* Request Timeout */
+        return "Request Timeout";
+    case 409: /* Conflict */
+        return "Conflict";
+    case 410: /* Gone */
+        return "Gone";
+    case 411: /* Length Required */
+        return "Length Required";
+    case 412: /* Precondition Failed */
+        return "Precondition Failed";
+    case UVHTTP_STATUS_REQUEST_ENTITY_TOO_LARGE:
+        return "Payload Too Large";
+    case 414: /* URI Too Long - static path length */
+        return "URI Too Long";
+    case 415: /* Unsupported Media Type */
+        return "Unsupported Media Type";
+    case 416: /* Range Not Satisfiable - static byte ranges */
+        return "Range Not Satisfiable";
+    case 417: /* Expectation Failed */
+        return "Expectation Failed";
+    case 421: /* Misdirected Request */
+        return "Misdirected Request";
+    case 422: /* Unprocessable Content */
+        return "Unprocessable Content";
+    case 423: /* Locked - WebDAV */
+        return "Locked";
+    case 424: /* Failed Dependency - WebDAV */
+        return "Failed Dependency";
+    case 425: /* Too Early */
+        return "Too Early";
+    case 426: /* Upgrade Required */
+        return "Upgrade Required";
+    case 428: /* Precondition Required */
+        return "Precondition Required";
+    case 429: /* Too Many Requests - application filters */
+        return "Too Many Requests";
+    case 431: /* Request Header Fields Too Large - parser limits */
+        return "Request Header Fields Too Large";
+    case 451: /* Unavailable For Legal Reasons */
+        return "Unavailable For Legal Reasons";
     case UVHTTP_STATUS_INTERNAL_ERROR:
         return "Internal Server Error";
     case UVHTTP_STATUS_NOT_IMPLEMENTED:
@@ -159,6 +253,20 @@ static const char* get_status_text(int status_code) {
         return "Bad Gateway";
     case UVHTTP_STATUS_SERVICE_UNAVAILABLE:
         return "Service Unavailable";
+    case 504: /* Gateway Timeout */
+        return "Gateway Timeout";
+    case 505: /* HTTP Version Not Supported */
+        return "HTTP Version Not Supported";
+    case 506: /* Variant Also Negotiates */
+        return "Variant Also Negotiates";
+    case 507: /* Insufficient Storage - WebDAV */
+        return "Insufficient Storage";
+    case 508: /* Loop Detected - WebDAV */
+        return "Loop Detected";
+    case 510: /* Not Extended */
+        return "Not Extended";
+    case 511: /* Network Authentication Required */
+        return "Network Authentication Required";
     default:
         return "Unknown";
     }
@@ -233,6 +341,18 @@ static void append_uint(char* buffer, size_t* pos, size_t capacity,
     *pos += n;
 }
 
+/* Case-insensitive substring check for a Vary field value (a comma-separated
+ * list of field names). */
+static int value_mentions(const char* value, const char* token) {
+    size_t n = strlen(token);
+    for (const char* p = value; *p; ++p) {
+        if (strncasecmp(p, token, n) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void build_response_headers(uvhttp_response_t* response, char* buffer,
                                    size_t* length) {
     size_t pos = 0;
@@ -252,6 +372,11 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
     int has_content_type = 0;
     int has_content_length = 0;
     int has_connection = 0;
+    int has_date = 0;
+    int has_vary_ae = 0;
+    int body_forbidden = status_forbids_body(response->status_code);
+    int content_length_forbidden =
+        status_forbids_content_length(response->status_code);
 
     // traverseexistingheaders
     for (size_t i = 0; i < response->header_count; i++) {
@@ -274,6 +399,20 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
             continue;
         }
 
+        /* 1xx/204 must not carry Content-Length even if the caller set one. */
+        if (content_length_forbidden &&
+            strcasecmp(header->name, "Content-Length") == 0) {
+            continue;
+        }
+
+        /* Only the first Content-Length is emitted: two framing headers let
+         * a downstream cache and a client disagree (response smuggling).
+         * prepare() has already synced the first one to the body. */
+        if (has_content_length &&
+            strcasecmp(header->name, "Content-Length") == 0) {
+            continue;
+        }
+
         UVHTTP_APPEND_STR(header->name);
         UVHTTP_APPEND_STR(": ");
         UVHTTP_APPEND_STR(header->value);
@@ -290,6 +429,13 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
         case 10:
             has_connection |= strcasecmp(header->name, "Connection") == 0;
             break;
+        case 4:
+            if (strcasecmp(header->name, "Date") == 0) {
+                has_date = 1;
+            } else if (strcasecmp(header->name, "Vary") == 0) {
+                has_vary_ae |= value_mentions(header->value, "Accept-Encoding");
+            }
+            break;
         default:
             break;
         }
@@ -301,16 +447,46 @@ static void build_response_headers(uvhttp_response_t* response, char* buffer,
     }
 
     // HTTP/1.1 requirement: must have Content-Length or use chunked encoding
-    // here we always add Content-Length to ensure protocol compliance
+    // here we always add Content-Length to ensure protocol compliance.
+    // 1xx/204/304 never carry one (RFC 9110 §8.6); 205 must advertise an
+    // empty body since it suppresses content as well.
     if (!has_content_length) {
-        UVHTTP_APPEND_STR("Content-Length: ");
-        if (response->body && response->body_length > 0) {
-            UVHTTP_APPEND_UINT(response->body_length);
-        } else {
-            UVHTTP_APPEND_STR("0");
+        if (response->status_code == 205) {
+            UVHTTP_APPEND_STR("Content-Length: 0\r\n");
+        } else if (!body_forbidden) {
+            UVHTTP_APPEND_STR("Content-Length: ");
+            if (response->body && response->body_length > 0) {
+                UVHTTP_APPEND_UINT(response->body_length);
+            } else {
+                UVHTTP_APPEND_STR("0");
+            }
+            UVHTTP_APPEND_STR("\r\n");
         }
-        UVHTTP_APPEND_STR("\r\n");
     }
+
+    /* RFC 9110 §6.6.1: an origin server must date every response except
+     * 1xx. IMF-fixdate is the preferred format (§5.6.7). */
+    if (!has_date && !(response->status_code >= 100 &&
+                       response->status_code < 200)) {
+        time_t now = time(NULL);
+        struct tm tm_buf;
+        char date[64];
+        if (now != (time_t)-1 && gmtime_r(&now, &tm_buf) &&
+            strftime(date, sizeof(date), "%a, %d %b %Y %H:%M:%S GMT",
+                     &tm_buf) > 0) {
+            UVHTTP_APPEND_STR("Date: ");
+            UVHTTP_APPEND_STR(date);
+            UVHTTP_APPEND_STR("\r\n");
+        }
+    }
+
+    /* Compression is negotiated with Accept-Encoding (RFC 9110 §12.5.3), so
+     * a response that could be compressed must tell caches to key on it. */
+#if UVHTTP_FEATURE_COMPRESSION
+    if (response->compress && !has_vary_ae) {
+        UVHTTP_APPEND_STR("Vary: Accept-Encoding\r\n");
+    }
+#endif
 
     // HTTP/1.1 optimization: set Connection header based on keep-alive
     if (!has_connection) {
@@ -340,17 +516,25 @@ uvhttp_error_t uvhttp_response_init(uvhttp_response_t* response, void* client) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
+    /* Zero before validating: a failed init must still leave an object that
+     * uvhttp_response_cleanup can safely see (it frees body/headers_extra).
+     * Returning early left the caller's stack garbage in place and cleanup
+     * double-freed it under LTO. */
+    memset(response, 0, sizeof(uvhttp_response_t));
+
     if (!client) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
-
-    memset(response, 0, sizeof(uvhttp_response_t));
 
     // HTTP/1.1optimize: setdefaultvalue
     response->keepalive = 1;  // HTTP/1.1defaultkeepconnection
     response->status_code = UVHTTP_STATUS_OK;
     response->sent = 0;      // not sent
     response->finished = 0;  // not complete
+    /* No Accept-Encoding seen yet: keep the historical behaviour of
+     * compressing when the application opts in. on_message_complete narrows
+     * this to 0 when the peer explicitly refuses gzip. */
+    response->accept_gzip = 1;
     response->headers_capacity =
         UVHTTP_INLINE_HEADERS_CAPACITY; /* initial capacity: 32 inline headers
                                          */
@@ -443,10 +627,11 @@ uvhttp_error_t uvhttp_response_set_header(uvhttp_response_t* response,
         if (old_extra_count == 0) {
             /* first allocation, use malloc */
             new_extra = uvhttp_alloc(new_extra_count * sizeof(uvhttp_header_t));
-            /* 释放可能残留的旧 headers_extra：当 headers_capacity 恰好等于
-             * UVHTTP_INLINE_HEADERS_CAPACITY（例如之前 capacity 为 0 时首次扩展
-             * 分配了一个 0 大小的占位块）时，old_extra_count 会被记为 0
-             * 走此分支， 若不释放旧指针直接覆盖会造成内存泄漏。*/
+            /* Free any leftover old headers_extra: when headers_capacity is
+             * exactly UVHTTP_INLINE_HEADERS_CAPACITY (e.g. an earlier first
+             * expansion from capacity 0 allocated a zero-sized placeholder),
+             * old_extra_count is 0 and this branch runs; overwriting the old
+             * pointer without freeing it would leak. */
             if (response->headers_extra) {
                 uvhttp_free(response->headers_extra);
             }
@@ -707,14 +892,12 @@ static void uvhttp_free_write_data(uv_write_t* req, int status) {
  *
  * response->body_length is restored to its original value on every path.
  */
-#if UVHTTP_FEATURE_COMPRESSION
-/* After compression, a caller-set Content-Length no longer matches the bytes
- * actually sent (the body is now gzip). Update it in place to the compressed
- * length: build_response_headers' has_content_length gate then keeps the
- * caller's header position but with the correct value. Without this, a manual
- * Content-Length combined with compression advertises the pre-compression
- * size while sending the compressed body — clients frame-misalign (data
- * corruption). */
+/* A caller-set Content-Length that disagrees with the bytes actually queued
+ * desynchronises keep-alive framing: the peer reads the declared count and
+ * mistakes the rest for the next response. The framework owns framing, so
+ * rewrite the header to the real length whenever a body is present (a
+ * body-less response such as sendfile keeps the caller's value). Compression
+ * rewrites it again to the compressed size. */
 static void uvhttp_response_sync_content_length(uvhttp_response_t* response,
                                                 size_t new_len) {
     for (size_t i = 0; i < response->header_count; i++) {
@@ -725,7 +908,7 @@ static void uvhttp_response_sync_content_length(uvhttp_response_t* response,
         }
     }
 }
-#endif /* UVHTTP_FEATURE_COMPRESSION */
+
 static uvhttp_error_t uvhttp_response_prepare_wire(
     uvhttp_response_t* response, char** out_headers, size_t* out_headers_len,
     const char** out_body, size_t* out_body_len, char** out_owned) {
@@ -734,6 +917,12 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
     *out_body = NULL;
     *out_body_len = 0;
     *out_owned = NULL;
+
+    /* Framing comes before compression: fix a caller-set Content-Length that
+     * does not match the queued body, then let compression update it again. */
+    if (response->body) {
+        uvhttp_response_sync_content_length(response, response->body_length);
+    }
 
     /* ========== Step 1: Compress body first (before building headers)
      * ========== */
@@ -744,11 +933,13 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
     char* compressed_body = NULL; /* track for cleanup */
 
 #if UVHTTP_FEATURE_COMPRESSION
-    /* 零开销检查：编译期优化会完全移除这个分支 */
-    if (response->compress && response->body &&
+    /* Zero-overhead check: the compiler removes this branch entirely */
+    if (response->compress && response->accept_gzip && response->body &&
+        !status_forbids_body(response->status_code) &&
         response->body_length >= (size_t)response->compress_threshold) {
 
-        /* 先查 gzip LRU 缓存：相同 body 内容只压缩一次 */
+        /* Check the gzip LRU cache first: identical body content is compressed
+         * once */
         size_t cached_len = 0;
         const char* cached = NULL;
         if (response->gzip_cache) {
@@ -759,41 +950,49 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
         }
 
         if (cached) {
-            /* 缓存命中：直接用缓存压缩结果（send 收尾只释放
-             * compressed_body，安全） */
-            body_to_send = cached;
-            body_length = cached_len;
+            /* Cache hit: use the cached compressed result only when the
+             * Content-Encoding header can be recorded. With a full header
+             * array it would send gzip bytes the peer cannot identify.
+             * (send cleanup only frees compressed_body, so cached is safe) */
             response->body_length = cached_len;
-            uvhttp_response_set_header(response, "Content-Encoding", "gzip");
-            uvhttp_response_sync_content_length(response, cached_len);
-            UVHTTP_LOG_DEBUG(
-                "Response compressed (cache hit): %zu -> %zu bytes\n",
-                original_body_length, cached_len);
+            if (uvhttp_response_set_header(response, "Content-Encoding",
+                                           "gzip") == UVHTTP_OK) {
+                body_to_send = cached;
+                body_length = cached_len;
+                uvhttp_response_sync_content_length(response, cached_len);
+                UVHTTP_LOG_DEBUG(
+                    "Response compressed (cache hit): %zu -> %zu bytes\n",
+                    original_body_length, cached_len);
+            } else {
+                response->body_length = original_body_length;
+            }
         } else {
-            /* 尝试压缩响应体 */
+            /* Try compressing the body */
             size_t compressed_len = 0;
 
             uvhttp_error_t compress_result =
                 uvhttp_compress_gzip(response->body, response->body_length,
                                      &compressed_body, &compressed_len);
 
-            /* 如果压缩成功且有效（压缩后更小），使用压缩数据 */
+            /* If compression succeeded and helped (smaller output), use it */
             if (compress_result == UVHTTP_OK && compressed_body &&
-                compressed_len < response->body_length) {
+                compressed_len < response->body_length &&
+                /* The header must be recordable: without it the peer reads
+                 * gzip bytes as identity (corrupt response). A full header
+                 * array falls back to sending the original body. */
+                uvhttp_response_set_header(response, "Content-Encoding",
+                                           "gzip") == UVHTTP_OK) {
 
                 body_to_send = compressed_body;
                 body_length = compressed_len;
 
-                /* 临时更新 response->body_length，这样 build_response_headers
-                 * 会使用压缩后的大小 */
+                /* Temporarily update response->body_length so
+                 * build_response_headers uses the compressed size */
                 response->body_length = compressed_len;
 
-                /* 添加 Content-Encoding 头 */
-                uvhttp_response_set_header(response, "Content-Encoding",
-                                           "gzip");
-
                 uvhttp_response_sync_content_length(response, compressed_len);
-                /* 缓存压缩结果（内部拷贝，不受 response 释放影响） */
+                /* Cache the compressed result (copied internally, so it is
+                 * unaffected by response free) */
                 if (response->gzip_cache) {
                     uvhttp_gzip_cache_put(
                         (uvhttp_gzip_cache_t*)response->gzip_cache,
@@ -809,7 +1008,7 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
                     (1.0 - (double)compressed_len / original_body_length) *
                         100);
             } else {
-                /* 压缩失败或无效，使用原数据 */
+                /* Compression failed or did not help; use the original data */
                 if (compressed_body) {
                     uvhttp_free(compressed_body);
                     compressed_body = NULL;
@@ -829,7 +1028,7 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
         if (compressed_body) {
             uvhttp_free(compressed_body);
         }
-        /* 恢复原始 body_length */
+        /* Restore the original body_length */
         response->body_length = original_body_length;
         return UVHTTP_ERROR_OUT_OF_MEMORY;
     }
@@ -837,7 +1036,7 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
     size_t headers_length = headers_size;
     build_response_headers(response, headers_buffer, &headers_length);
 
-    /* 恢复原始 body_length */
+    /* Restore the original body_length */
     response->body_length = original_body_length;
 
     /* check if buffer is too small, if so reallocate larger buffer */
@@ -861,8 +1060,10 @@ static uvhttp_error_t uvhttp_response_prepare_wire(
     *out_headers_len = headers_length;
     /* RFC 7231 §4.3.2: a HEAD response carries the same headers (including
      * Content-Length) as the GET would, but no body bytes. Suppress here so
-     * both the copy and the zero-copy send paths share the rule. */
-    if (response->head_request) {
+     * both the copy and the zero-copy send paths share the rule. The same
+     * applies to 1xx/204/205/304, which never carry content. */
+    if (response->head_request ||
+        status_forbids_body(response->status_code)) {
         body_to_send = NULL;
         body_length = 0;
     }
@@ -922,7 +1123,7 @@ uvhttp_error_t uvhttp_response_build_data(uvhttp_response_t* response,
         memcpy(response_data + headers_length, body_to_send, body_length);
     }
 
-    /* 释放临时压缩缓冲区 */
+    /* Free the temporary compression buffer */
     if (compressed_body) {
         uvhttp_free(compressed_body);
     }
@@ -1310,14 +1511,14 @@ uvhttp_error_t uvhttp_response_set_compress(uvhttp_response_t* response,
 
     response->compress = enable ? 1 : 0;
 
-    /* 重置压缩相关状态 */
+    /* Reset compression state */
     if (!enable) {
         response->compress_algorithm = 0;
         response->compress_threshold = 0;
     } else {
-        /* 设置默认值 */
+        /* Set defaults */
         if (response->compress_threshold == 0) {
-            response->compress_threshold = 1024; /* 默认 1KB */
+            response->compress_threshold = 1024; /* default 1 KiB */
         }
     }
 
@@ -1330,12 +1531,12 @@ uvhttp_error_t uvhttp_response_set_compress_algorithm(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
-    /* 只有启用压缩时才能设置算法 */
+    /* The algorithm can only be set while compression is enabled */
     if (!response->compress) {
         return UVHTTP_ERROR_INVALID_PARAM; /* Compression not enabled */
     }
 
-    /* 验证算法类型 */
+    /* Validate the algorithm */
     if (algorithm < 0 || algorithm > 1) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
@@ -1350,7 +1551,7 @@ uvhttp_error_t uvhttp_response_set_compress_threshold(
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
-    /* 验证阈值范围 */
+    /* Validate the threshold */
     if (threshold > UVHTTP_MAX_BODY_SIZE) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
@@ -1362,35 +1563,35 @@ uvhttp_error_t uvhttp_response_set_compress_threshold(
 /* ========== Compression Helper Functions ========== */
 
 /**
- * @brief 可压缩的文件扩展名列表
+ * @brief File extensions that are compressible
  */
 static const char* const COMPRESSIBLE_EXTENSIONS[] = {
-    /* 文本文件 */
+    /* Text */
     ".html", ".htm", ".css", ".js", ".json", ".xml", ".txt", ".md",
-    /* 脚本文件 */
+    /* Scripts */
     ".php", ".py", ".rb", ".pl", ".sh", ".bat", ".cmd",
-    /* 配置文件 */
+    /* Config */
     ".ini", ".cfg", ".conf", ".yaml", ".yml", ".toml",
-    /* 数据文件 */
+    /* Data */
     ".csv", ".sql", ".log",
-    /* Web 相关 */
+    /* Web */
     ".svg", ".woff", ".woff2", ".ttf", ".eot", NULL};
 
 /**
- * @brief 不压缩的文件扩展名列表
+ * @brief File extensions that are not compressible
  */
 static const char* const NON_COMPRESSIBLE_EXTENSIONS[] = {
-    /* 图片 */
+    /* Images */
     ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".ico", ".tiff", ".tif",
-    /* 视频 */
+    /* Video */
     ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".3gp",
-    /* 音频 */
+    /* Audio */
     ".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a", ".wma",
-    /* 压缩文件 */
+    /* Archives */
     ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".lzma", ".z",
-    /* 二进制文件 */
+    /* Binaries */
     ".exe", ".dll", ".so", ".dylib", ".bin", ".elf", ".o", ".a", ".lib",
-    /* 办公文档（已压缩） */
+    /* Office documents (already compressed) */
     ".docx", ".xlsx", ".pptx", ".pdf", NULL};
 
 int uvhttp_should_compress_by_extension(const char* filename) {
@@ -1398,7 +1599,7 @@ int uvhttp_should_compress_by_extension(const char* filename) {
         return 0;
     }
 
-    /* 查找最后一个点（文件扩展名） */
+    /* Find the last dot (file extension) */
     const char* last_dot = NULL;
     const char* p = filename;
     while (*p) {
@@ -1408,26 +1609,26 @@ int uvhttp_should_compress_by_extension(const char* filename) {
         p++;
     }
 
-    /* 没有扩展名，不压缩 */
+    /* No extension: do not compress */
     if (!last_dot) {
         return 0;
     }
 
-    /* 检查是否在非压缩列表中 */
+    /* Check the non-compressible list */
     for (size_t i = 0; NON_COMPRESSIBLE_EXTENSIONS[i] != NULL; i++) {
         if (strcasecmp(last_dot, NON_COMPRESSIBLE_EXTENSIONS[i]) == 0) {
             return 0;
         }
     }
 
-    /* 检查是否在可压缩列表中 */
+    /* Check the compressible list */
     for (size_t i = 0; COMPRESSIBLE_EXTENSIONS[i] != NULL; i++) {
         if (strcasecmp(last_dot, COMPRESSIBLE_EXTENSIONS[i]) == 0) {
             return 1;
         }
     }
 
-    /* 未知扩展名，不压缩（保守策略） */
+    /* Unknown extension: do not compress (conservative) */
     return 0;
 }
 
@@ -1436,7 +1637,7 @@ int uvhttp_should_compress_by_content_type(const char* content_type) {
         return 0;
     }
 
-    /* 不压缩的类型 */
+    /* Types that are not compressed */
     if (strncasecmp(content_type, "image/", 6) == 0)
         return 0;
     if (strncasecmp(content_type, "video/", 6) == 0)
@@ -1456,7 +1657,7 @@ int uvhttp_should_compress_by_content_type(const char* content_type) {
     if (strncasecmp(content_type, "application/vnd.", 16) == 0)
         return 0;
 
-    /* 可压缩的类型 */
+    /* Types that are compressed */
     if (strncasecmp(content_type, "text/", 5) == 0)
         return 1;
     if (strcasecmp(content_type, "application/json") == 0)
@@ -1472,7 +1673,7 @@ int uvhttp_should_compress_by_content_type(const char* content_type) {
     if (strcasecmp(content_type, "application/atom+xml") == 0)
         return 1;
 
-    /* 未知类型，不压缩（保守策略） */
+    /* Unknown type: do not compress (conservative) */
     return 0;
 }
 

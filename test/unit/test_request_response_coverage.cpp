@@ -771,26 +771,38 @@ class ClientIpTcpTest : public ::testing::Test {
         }
     }
 
-    bool SetupConnectedSocket() {
+    /* The peer-name branch dispatches on the socket family, so both families
+     * need a real accepted socket: IPv4 exercises the AF_INET arm, IPv6 the
+     * AF_INET6 arm. */
+    bool SetupConnectedSocket(int family = AF_INET) {
         // Initialize server TCP handle
         int r = uv_tcp_init(&loop, &server_handle);
         if (r != 0)
             return false;
         server_initialized = true;
 
-        struct sockaddr_in addr;
-        uv_ip4_addr("127.0.0.1", 0, &addr);  // port 0 = ephemeral
-        r = uv_tcp_bind(&server_handle, (const struct sockaddr*)&addr, 0);
+        struct sockaddr_storage addr_storage;
+        struct sockaddr* addr = (struct sockaddr*)&addr_storage;
+        int port = 0;
+        if (family == AF_INET6) {
+            uv_ip6_addr("::1", 0, (struct sockaddr_in6*)&addr_storage);
+        } else {
+            uv_ip4_addr("127.0.0.1", 0, (struct sockaddr_in*)&addr_storage);
+        }
+        r = uv_tcp_bind(&server_handle, addr, 0);
         if (r != 0)
             return false;
 
         // Get the actual bound port
-        int namelen = sizeof(addr);
-        r = uv_tcp_getsockname(&server_handle, (struct sockaddr*)&addr,
-                               &namelen);
+        int namelen = sizeof(addr_storage);
+        r = uv_tcp_getsockname(&server_handle, addr, &namelen);
         if (r != 0)
             return false;
-        int port = ntohs(addr.sin_port);
+        if (family == AF_INET6) {
+            port = ntohs(((struct sockaddr_in6*)&addr_storage)->sin6_port);
+        } else {
+            port = ntohs(((struct sockaddr_in*)&addr_storage)->sin_port);
+        }
 
         // Set server data pointer for callback
         server_handle.data = this;
@@ -816,12 +828,17 @@ class ClientIpTcpTest : public ::testing::Test {
         client_initialized = true;
 
         // Connect client to server using libuv async connect
-        struct sockaddr_in connect_addr;
-        uv_ip4_addr("127.0.0.1", port, &connect_addr);
+        struct sockaddr_storage connect_storage;
+        struct sockaddr* connect_addr = (struct sockaddr*)&connect_storage;
+        if (family == AF_INET6) {
+            uv_ip6_addr("::1", port, (struct sockaddr_in6*)&connect_storage);
+        } else {
+            uv_ip4_addr("127.0.0.1", port, (struct sockaddr_in*)&connect_storage);
+        }
         connect_req.data = this;
 
-        r = uv_tcp_connect(&connect_req, &client_handle,
-                           (const struct sockaddr*)&connect_addr, on_connect);
+        r = uv_tcp_connect(&connect_req, &client_handle, connect_addr,
+                           on_connect);
         if (r != 0)
             return false;
 
@@ -848,6 +865,23 @@ TEST_F(ClientIpTcpTest, GetClientIp_TcpPeerName_IPv4) {
     const char* ip = uvhttp_request_get_client_ip(&req);
     ASSERT_NE(ip, nullptr);
     EXPECT_STREQ(ip, "127.0.0.1");
+}
+
+/* AF_INET6 peer: the getpeername result is formatted with uv_ip6_name, a
+ * branch the IPv4 tests never reach. The expected value is the *canonical*
+ * form libuv prints for the loopback address, not the "::1" we dialed. */
+TEST_F(ClientIpTcpTest, GetClientIp_TcpPeerName_IPv6) {
+    if (!SetupConnectedSocket(AF_INET6)) {
+        GTEST_SKIP() << "IPv6 loopback unavailable in this environment";
+    }
+
+    memset(&req, 0, sizeof(req));
+    req.headers_capacity = UVHTTP_INLINE_HEADERS_CAPACITY;
+    req.client = (uv_stream_t*)accepted_handle;
+
+    const char* ip = uvhttp_request_get_client_ip(&req);
+    ASSERT_NE(ip, nullptr);
+    EXPECT_EQ(std::string(ip), std::string("::1"));
 }
 
 TEST_F(ClientIpTcpTest, GetClientIp_TcpPeerName_WithXForwardedFor_Untrusted) {

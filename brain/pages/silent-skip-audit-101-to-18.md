@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [test, ci, quality, false-positive]
 created: "2026-10-05T01:30:20"
-updated: "2026-11-23T23:43:41"
+updated: "2026-12-21T08:37:18"
 ---
 
 <!-- compiled_truth -->
@@ -93,4 +93,10 @@ if (result == UVHTTP_OK) {     // create 对合法输入恒 OK → 守卫恒真
   kind: decision
   summary: "剩余 18→15：request_extended AddHeaderEmptyName、router_enhanced ParsePathParamsNoParams、server_api ServerNewWithLoopSuccess 三项已改为显式断言；现余 12 TLS if(ctx)(OOM) + 3 version feature 守卫，均合法，不再下调"
   source: "2026-11-23 复核 scripts/ci/check_test_validity.py 实际 15 项"
+  affects: [silent-skip-audit-101-to-18]
+
+- time: 2026-12-21T08:37:18
+  kind: reversal
+  summary: "遗留的「add_header 接受空名」已修：uvhttp_request_add_header 现在拒绝空 header 名（RFC 7230 §3.2 token 至少一个字符），有对应测试"
+  source: "2026-12-21 巡检"
   affects: [silent-skip-audit-101-to-18]

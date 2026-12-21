@@ -55,6 +55,8 @@ uvhttp_error_t uvhttp_lru_cache_create(size_t max_memory_usage, int max_entries,
             "Failed to create LRU cache: invalid output parameter");
         return UVHTTP_ERROR_INVALID_PARAM;
     }
+    /* Failure must leave a defined value in the out parameter. */
+    *cache = NULL;
 
     if (max_memory_usage == 0) {
         UVHTTP_LOG_ERROR(
@@ -758,6 +760,13 @@ void uvhttp_lru_cache_set_max_entries(uvhttp_lru_cache_t* cache, int max_entries
 void uvhttp_lru_cache_set_cache_ttl(uvhttp_lru_cache_t* cache, int cache_ttl) {
     if (!cache)
         return;
+
+    if (cache_ttl < 0) {
+        UVHTTP_LOG_WARN(
+            "Ignoring cache_ttl=%d (must be >= 0; 0 means never expire)",
+            cache_ttl);
+        return;
+    }
 
     cache->cache_ttl = cache_ttl;
 }

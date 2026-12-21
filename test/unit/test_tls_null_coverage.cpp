@@ -4,6 +4,7 @@
 #include "uvhttp_tls.h"
 
 #include <gtest/gtest.h>
+#include <mbedtls/ssl.h>
 
 /* 测试TLS初始化 */
 TEST(UvhttpTlsNullCoverageTest, TlsInit) {
@@ -135,7 +136,38 @@ TEST(UvhttpTlsNullCoverageTest, TlsContextEnableTls13Null) {
 /* 测试设置TLS1.3密码套件NULL */
 TEST(UvhttpTlsNullCoverageTest, TlsContextSetTls13CipherSuitesNull) {
     uvhttp_error_t err = uvhttp_tls_context_set_tls13_cipher_suites(NULL, NULL);
-    /* 可能返回OK（函数可能忽略NULL） */
+    EXPECT_EQ(err, UVHTTP_ERROR_TLS_INVALID_PARAM);
+}
+
+/* 名字不认识必须被拒，不能悄悄不生效 */
+TEST(UvhttpTlsNullCoverageTest, Tls13CipherSuitesRejectsUnknownName) {
+    uvhttp_tls_context_t* ctx = NULL;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, "NOT_A_CIPHER"),
+              UVHTTP_ERROR_TLS_INVALID_PARAM);
+    uvhttp_tls_context_free(ctx);
+}
+
+/* 已知的套件名必须被接受，且配置后仍可正常建 ssl 对象 */
+TEST(UvhttpTlsNullCoverageTest, Tls13CipherSuitesAcceptsKnownName) {
+    uvhttp_tls_context_t* ctx = NULL;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+    const char* name = mbedtls_ssl_get_ciphersuite_name(MBEDTLS_TLS1_3_AES_128_GCM_SHA256);
+    ASSERT_NE(name, nullptr);
+    EXPECT_EQ(uvhttp_tls_context_set_tls13_cipher_suites(ctx, name), UVHTTP_OK);
+    uvhttp_tls_context_free(ctx);
+}
+
+/* early data 无法在这个 mbedTLS 构建里生效：必须明说，而不是返回 OK */
+TEST(UvhttpTlsNullCoverageTest, EarlyDataIsReportedUnsupported) {
+    uvhttp_tls_context_t* ctx = NULL;
+    ASSERT_EQ(uvhttp_tls_context_new(&ctx), UVHTTP_OK);
+    ASSERT_NE(ctx, nullptr);
+    EXPECT_EQ(uvhttp_tls_context_enable_early_data(ctx, 1),
+              UVHTTP_ERROR_NOT_SUPPORTED);
+    uvhttp_tls_context_free(ctx);
 }
 
 /* 测试启用早期数据NULL */

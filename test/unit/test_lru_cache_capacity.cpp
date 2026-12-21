@@ -188,6 +188,60 @@ TEST_F(LruCacheCapacity, ZeroMaxEntriesWouldDisableTheEntryCeiling) {
         << "条目上限必须仍然生效";
 }
 
+/* put 的淘汰循环里有两处只在「所需空间无法通过淘汰获得」时才走到的返回：
+ * 缓存已空，以及整批一条都淘汰不掉（全部条目被 priority 阈值保护）。
+ * 两者此前都无测试，而漏掉后一处会让 put 在不可满足的条件下无限循环。 */
+TEST_F(LruCacheCapacity, PutOnEmptyCacheStillOverBudgetReturnsOom) {
+    Create(kBudget);
+
+    /* 空缓存 + 单条目超过 0.9×预算：淘汰循环第一次判断就命中 lru_tail==NULL */
+    EXPECT_EQ(Put("/big.bin", 8 * 1024, 'x'), UVHTTP_ERROR_OUT_OF_MEMORY);
+    EXPECT_EQ(cache_->entry_count, 0);
+}
+
+TEST_F(LruCacheCapacity, PutWhenEveryEntryIsProtectedReturnsOom) {
+    Create(kBudget);
+
+    ASSERT_EQ(Put("/keep.bin", 64, 'k'), UVHTTP_OK);
+    uvhttp_lru_cache_enable_priority_eviction(cache_, 1);
+    uvhttp_lru_cache_set_min_priority_threshold(cache_, 10);
+    ASSERT_EQ(uvhttp_lru_cache_set_entry_priority(cache_, "/keep.bin", 200),
+              UVHTTP_OK);
+
+    /* 2KB 内容单独放得进 0.9×预算（过不了前面的预检就不会进淘汰循环），
+     * 但与已有条目合计超预算；唯一条目在阈值之上，remove_lowest_priority
+     * 返回 NULL：整批淘汰为 0，必须返回 OOM 而不是继续循环 */
+    EXPECT_EQ(Put("/big.bin", 2 * 1024, 'x'), UVHTTP_ERROR_OUT_OF_MEMORY);
+    EXPECT_EQ(cache_->entry_count, 1) << "受保护条目不能被淘汰";
+    EXPECT_NE(uvhttp_lru_cache_find(cache_, "/keep.bin"), nullptr);
+}
+
+/* TTL 的写点不变量：负值曾被静默接受，且它的含义是「永不过期」的反面
+ * （is_expired 对 cache_ttl <= 0 一律不判过期）—— 同一 API 里 0 是「永不
+ * 过期」，负数却同样永不失效，是两种输入同一种效果且与文档不符。
+ * get_config 是公开读回点，不依赖内部 struct。 */
+TEST_F(LruCacheCapacity, SetCacheTtlRejectsNegativeAndAcceptsZero) {
+    Create(kBudget);
+
+    uvhttp_lru_cache_set_cache_ttl(cache_, 300);
+    int ttl = -1;
+    uvhttp_lru_cache_get_config(cache_, nullptr, nullptr, &ttl, nullptr,
+                                nullptr, nullptr);
+    EXPECT_EQ(ttl, 300);
+
+    uvhttp_lru_cache_set_cache_ttl(cache_, -5);
+    ttl = -1;
+    uvhttp_lru_cache_get_config(cache_, nullptr, nullptr, &ttl, nullptr,
+                                nullptr, nullptr);
+    EXPECT_EQ(ttl, 300) << "负 TTL 必须被拒，不能静默改成永不淘汰";
+
+    uvhttp_lru_cache_set_cache_ttl(cache_, 0);
+    ttl = -1;
+    uvhttp_lru_cache_get_config(cache_, nullptr, nullptr, &ttl, nullptr,
+                                nullptr, nullptr);
+    EXPECT_EQ(ttl, 0) << "0 是合法值：永不过期";
+}
+
 TEST_F(LruCacheCapacity, SetMaxEntriesAcceptsPositiveValue) {
     Create(kBudget);
 

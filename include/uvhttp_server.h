@@ -144,7 +144,7 @@ struct uvhttp_server {
      * accessed ========== */
     /* Frequently accessed in on_connection, connection management */
     int is_listening;          /* 4 bytes - useparsinglisten */
-    int owns_loop;             /* 4 bytes - useloop */
+    int _padding_loop;         /* 4 bytes - former owns_loop, kept for layout */
     int freed;                 /* 4 bytes - flag to prevent double free */
     int draining;              /* 4 bytes - reject new requests with 503 */
     size_t active_connections; /* 8 bytes - Connection */
@@ -257,33 +257,28 @@ UVHTTP_CHECK_ALIGNMENT(uvhttp_server_t, max_connections,
 
 /* API functions */
 /**
- * @brief create new HTTP Server
- * @param loop Event loop (must be provided by application layer, cannot be
- * NULL)
- * @param server output parameter, used for receive server pointer
- * @return UVHTTP_OK success, other value represents failure
- * @note Success when, *server is set to valid server object, must use
- * uvhttp_server_free release
- * @note Failure when, *server is set to NULL
+ * @brief Create a new HTTP server on a caller-owned event loop
+ *
+ * @param loop Event loop owned by the application layer (required; the
+ *        library never creates, runs, closes or frees it)
+ * @param server Output parameter, receives the server pointer
+ * @return UVHTTP_OK on success, other value on failure
+ *
+ * @note This is the only server constructor. Loop ownership is unambiguous:
+ *       the caller creates the loop, runs it, and closes it after the server
+ *       has been freed. The library is an HTTP service library, not a
+ *       framework, so it does not own the application's event loop.
+ * @note Success when *server is set to a valid server object, which must be
+ *       released with uvhttp_server_free.
+ * @note Failure when *server is set to NULL.
  */
 uvhttp_error_t uvhttp_server_new(uv_loop_t* loop, uvhttp_server_t** server);
-
-/**
- * @brief create Server withinfrastructureevent loop
- * @param server output parameter, used for receive server pointer
- * @return UVHTTP_OK success, other value represents failure
- * @note Creating the libuv event loop internally, the library will handle
- * the lifecycle of the event loop (including cleanup)
- * @note Related to uvhttp_server_new, this function is suitable for application
- * scenarios that do not need to manage the event loop themselves
- */
-uvhttp_error_t uvhttp_server_new_with_loop(uvhttp_server_t** server);
 /**
  * @brief Start listening for incoming connections
  *
- * @param server Server created with uvhttp_server_new /
- * uvhttp_server_new_with_loop
- * @param host Bind address (e.g. "0.0.0.0" or "127.0.0.1")
+ * @param server Server created with uvhttp_server_new
+ * @param host Bind address, IPv4 or IPv6 literal (e.g. "0.0.0.0",
+ *             "127.0.0.1", "::1", "::")
  * @param port TCP port to bind
  * @return UVHTTP_OK on success, error code otherwise
  *
@@ -374,7 +369,8 @@ uvhttp_error_t uvhttp_server_close_connections(uvhttp_server_t* server);
  * @param loop Event loop (owned by the caller; the server never closes it)
  * @param routes Route table (may be NULL only when route_count is 0)
  * @param route_count Number of entries in routes
- * @param host Bind address (e.g. "0.0.0.0" or "127.0.0.1")
+ * @param host Bind address, IPv4 or IPv6 literal (e.g. "0.0.0.0",
+ *             "127.0.0.1", "::1", "::")
  * @param port TCP port to bind
  * @param server Output parameter; set to NULL on every failure path
  * @return UVHTTP_OK on success, error code otherwise
@@ -459,8 +455,8 @@ uvhttp_error_t uvhttp_server_set_error_callback(
  *       server and are released by this function. The caller MUST NOT free
  *       them separately, otherwise the double free occurs. The same applies
  *       to any config reached through the context.
- * @note If the server was created with uvhttp_server_new_with_loop, the
- *       internal event loop is also closed here.
+ * @note The event loop is not touched: it belongs to the caller, who closes
+ *       it after this call.
  */
 uvhttp_error_t uvhttp_server_free(uvhttp_server_t* server);
 

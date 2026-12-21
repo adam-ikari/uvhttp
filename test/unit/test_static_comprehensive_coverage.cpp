@@ -19,9 +19,10 @@
 /* ========== 测试创建和释放 ========== */
 
 TEST(UvhttpStaticComprehensiveTest, CreateNullConfig) {
-    uvhttp_static_context_t* ctx = NULL;
+    uvhttp_static_context_t* ctx = (uvhttp_static_context_t*)0x1;
     uvhttp_error_t result = uvhttp_static_create(NULL, &ctx);
     EXPECT_NE(result, UVHTTP_OK);
+    EXPECT_EQ(ctx, nullptr);
 }
 
 TEST(UvhttpStaticComprehensiveTest, CreateNullContext) {

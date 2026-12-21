@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [ci, asan, ubsan, coverage, static-files]
 created: "2026-10-03T03:34:47"
-updated: "2026-10-18T06:37:38"
+updated: "2026-12-17T10:21:23"
 ---
 
 <!-- compiled_truth -->
@@ -104,4 +104,10 @@ nm dist/lib/libuvhttp.a | grep -w uvhttp_static_resolve_safe_path
   kind: evidence
   summary: "minimal 配置（WEBSOCKET=OFF）下 test_protocol_upgrade_boost_coverage 段错误 + 1 个用例失败，属既有缺陷且与 d3 无关：protocol_registry 只在 #if UVHTTP_FEATURE_WEBSOCKET 的 register_websocket_upgrade 里分配（src/uvhttp_server.c:329），registry 恒为 NULL，而 test/unit/test_protocol_upgrade_boost_coverage.cpp:240 直接 reg->protocol_count 解引用"
   source: "2026-10-18 d3 验证跑 minimal 组合时定位"
+  affects: [sanitizer-feature-blindspot]
+
+- time: 2026-12-17T10:21:23
+  kind: evidence
+  summary: "本地 make verify-memory-safety 也补齐了 feature 面：此前只有 CI 的 asan-gate/nightly 传 static+router-cache ON，Makefile 仍用默认 OFF。对齐后实跑 ASan/UBSan 各 150/150 PASS（2026-12-17）。"
+  source: 2026-12-17 make verify-memory-safety
   affects: [sanitizer-feature-blindspot]

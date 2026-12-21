@@ -23,12 +23,14 @@
 #    include "uvhttp_utils.h"
 #    include "uvhttp_validation.h"
 
+#    include <ctype.h>
 #    include <dirent.h>
 #    include <errno.h>
 #    include <fcntl.h>
 #    include <stdio.h>
 #    include <stdlib.h>
 #    include <string.h>
+#    include <strings.h>
 #    include <sys/stat.h>
 #    include <time.h>
 
@@ -103,8 +105,8 @@ static const char* get_file_extension(const char* file_path) {
 
 /* forward declaration */
 static uvhttp_result_t uvhttp_static_sendfile_with_config(
-    const char* file_path, void* response,
-    const uvhttp_static_config_t* config, size_t offset, size_t length);
+    const char* file_path, void* response, const uvhttp_static_config_t* config,
+    size_t offset, size_t length, const char* mime_path);
 
 /**
  * HTML escape function - prevent XSS attack
@@ -530,6 +532,13 @@ static void sort_dir_entries(dir_entry_t* entries, size_t count) {
 /**
  * generate directory list HTML
  */
+/* Capacity left for the next snprintf. snprintf returns the length it would
+ * have written, so after a truncated write offset can exceed buffer_size and
+ * buffer_size - offset would wrap to a huge size (heap overflow). */
+static size_t remaining_capacity(size_t buffer_size, size_t offset) {
+    return offset < buffer_size ? buffer_size - offset : 0;
+}
+
 static char* generate_directory_listing(const char* dir_path,
                                         const char* request_path) {
     if (!dir_path || !request_path) {
@@ -559,10 +568,15 @@ static char* generate_directory_listing(const char* dir_path,
         uvhttp_free(entries);
         return NULL;
     }
-    /* startgenerateHTML */
+    /* startgenerateHTML. The request path is attacker-controlled and appears
+     * in the title and the heading, so it gets the same HTML escaping as the
+     * entry names below: raw, it is reflected XSS ("/<script>/"). */
+    char escaped_path[UVHTTP_MAX_PATH_SIZE * 6];
+    html_escape(escaped_path, request_path, sizeof(escaped_path));
+
     size_t offset = 0;
     offset +=
-        snprintf(html + offset, buffer_size - offset,
+        snprintf(html + offset, remaining_capacity(buffer_size, offset),
                  "<!DOCTYPE html>\n"
                  "<html>\n"
                  "<head>\n"
@@ -585,11 +599,11 @@ static char* generate_directory_listing(const char* dir_path,
                  "<h1>Directory listing for %s</h1>\n"
                  "<table>\n"
                  "<tr><th>Name</th><th>Size</th><th>Modified</th></tr>\n",
-                 request_path, request_path);
+                 escaped_path, escaped_path);
 
     /* add parent directory link */
     if (strcmp(request_path, "/") != 0) {
-        offset += snprintf(html + offset, buffer_size - offset,
+        offset += snprintf(html + offset, remaining_capacity(buffer_size, offset),
                            "<tr><td><a href=\"../\">../</a></td><td "
                            "class=\"dir\">-</td><td>-</td></tr>\n");
     }
@@ -621,12 +635,12 @@ static char* generate_directory_listing(const char* dir_path,
         /* generate table row */
         if (dir_entry->is_dir) {
             offset += snprintf(
-                html + offset, buffer_size - offset,
+                html + offset, remaining_capacity(buffer_size, offset),
                 "<tr><td><a href=\"%s/\" class=\"dir\">%s/</a></td><td "
                 "class=\"dir\">-</td><td>%s</td></tr>\n",
                 escaped_href, escaped_name, time_str);
         } else {
-            offset += snprintf(html + offset, buffer_size - offset,
+            offset += snprintf(html + offset, remaining_capacity(buffer_size, offset),
                                "<tr><td><a href=\"%s\">%s</a></td><td "
                                "class=\"size\">%zu</td><td>%s</td></tr>\n",
                                escaped_href, escaped_name, dir_entry->size,
@@ -635,7 +649,7 @@ static char* generate_directory_listing(const char* dir_path,
     }
 
     /* completeHTML */
-    snprintf(html + offset, buffer_size - offset,
+    snprintf(html + offset, remaining_capacity(buffer_size, offset),
              "</table>\n"
              "<p style=\"margin-top: 20px; color: #666; font-size: small;\">"
              "%zu entries total"
@@ -857,6 +871,19 @@ uvhttp_range_result_t uvhttp_static_parse_range(
     return UVHTTP_RANGE_SATISFIABLE;
 }
 
+/* RFC 9110 §13.1.2: a matching If-None-Match is 304 for GET/HEAD but a
+ * failed precondition (412) for any other method. Returns 0 when the
+ * request's conditionals pass. */
+static int conditional_status(uvhttp_request_t* request, const char* etag,
+                              time_t last_modified) {
+    if (!uvhttp_request_is_not_modified(request, etag, last_modified)) {
+        return 0;
+    }
+    return (request->method == UVHTTP_GET || request->method == UVHTTP_HEAD)
+               ? 304
+               : 412;
+}
+
 int uvhttp_static_check_conditional_request(void* request, const char* etag,
                                             time_t last_modified) {
     /* Kept for source compatibility with uvhttp_static.h; the logic lives in
@@ -865,12 +892,74 @@ int uvhttp_static_check_conditional_request(void* request, const char* etag,
                                           last_modified);
 }
 
+/* RFC 9110 §13.2.2 evaluation order, first two steps: If-Match (strong
+ * comparison, "*" matches any current representation) and, when If-Match is
+ * absent, If-Unmodified-Since. Returns 1 when the precondition fails (412). */
+static int precondition_failed(uvhttp_request_t* request, const char* etag,
+                               time_t last_modified) {
+    const char* if_match = uvhttp_request_get_header(request, "If-Match");
+    if (if_match) {
+        const char* p = if_match;
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        if (*p == '*') {
+            return 0; /* any current representation matches */
+        }
+        size_t etag_len = etag ? strlen(etag) : 0;
+        int etag_strong = etag_len > 0 && strncmp(etag, "W/", 2) != 0;
+        const char* cur = if_match;
+        while (*cur) {
+            while (*cur == ' ' || *cur == ',' || *cur == '\t') {
+                cur++;
+            }
+            const char* start = cur;
+            int in_quotes = 0;
+            while (*cur) {
+                if (*cur == '"') {
+                    in_quotes = !in_quotes;
+                } else if (*cur == ',' && !in_quotes) {
+                    break;
+                }
+                cur++;
+            }
+            const char* end = cur;
+            while (end > start && (end[-1] == ' ' || end[-1] == '\t')) {
+                end--;
+            }
+            size_t len = (size_t)(end - start);
+            /* Strong comparison: a weak tag on either side never matches. */
+            if (etag_strong && len == etag_len &&
+                strncmp(start, etag, len) == 0 &&
+                !(len >= 2 && start[0] == 'W' && start[1] == '/')) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+
+    const char* ius =
+        uvhttp_request_get_header(request, "If-Unmodified-Since");
+    if (ius && last_modified > 0) {
+        time_t t;
+        if (uvhttp_parse_http_date(ius, &t) && last_modified > t) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
  * create static file service context
  */
 uvhttp_error_t uvhttp_static_create(const uvhttp_static_config_t* config,
                                     uvhttp_static_context_t** context) {
-    if (!config || !context) {
+    if (!context) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
+    /* Failure must leave a defined value in the out parameter. */
+    *context = NULL;
+    if (!config) {
         return UVHTTP_ERROR_INVALID_PARAM;
     }
 
@@ -929,17 +1018,67 @@ void uvhttp_static_free(uvhttp_static_context_t* ctx) {
     uvhttp_free(ctx);
 }
 
+/* Percent-decode a URL path for filesystem lookup. '%2F' stays escaped:
+ * RFC 3986 treats it as data inside a segment, and decoding it would turn a
+ * file name into a path separator. '%00' cannot be a file name and is
+ * rejected (the URL validator already refuses it). Returns 0 on success,
+ * -1 when the result does not fit or contains %00. */
+static int url_path_decode(const char* in, char* out, size_t out_size) {
+    size_t o = 0;
+    for (const char* p = in; *p; p++) {
+        if (*p == '%' && *(p + 1) && *(p + 2) &&
+            isxdigit((unsigned char)*(p + 1)) &&
+            isxdigit((unsigned char)*(p + 2))) {
+            int hi = isdigit((unsigned char)*(p + 1))
+                         ? *(p + 1) - '0'
+                         : (tolower((unsigned char)*(p + 1)) - 'a' + 10);
+            int lo = isdigit((unsigned char)*(p + 2))
+                         ? *(p + 2) - '0'
+                         : (tolower((unsigned char)*(p + 2)) - 'a' + 10);
+            int v = hi * 16 + lo;
+            if (v == 0) {
+                return -1;
+            }
+            if (v == '/') {
+                if (o + 3 >= out_size) {
+                    return -1;
+                }
+                memcpy(out + o, p, 3);
+                o += 3;
+                p += 2;
+                continue;
+            }
+            if (o + 1 >= out_size) {
+                return -1;
+            }
+            out[o++] = (char)v;
+            p += 2;
+            continue;
+        }
+        if (o + 1 >= out_size) {
+            return -1;
+        }
+        out[o++] = *p;
+    }
+    out[o] = '\0';
+    return 0;
+}
+
 /**
  * check if file path is safe (prevent path traversal attack)
  */
-int uvhttp_static_resolve_safe_path(const char* root_dir, const char* file_path,
-                                    char* resolved_path, size_t buffer_size) {
-    if (!root_dir || !file_path || !resolved_path || buffer_size == 0) {
+static int resolve_safe_path_validated(const char* root_dir,
+                                       const char* validate_path,
+                                       const char* file_path,
+                                       char* resolved_path,
+                                       size_t buffer_size) {
+    if (!root_dir || !validate_path || !file_path || !resolved_path ||
+        buffer_size == 0) {
         return 0;
     }
 
-    /* verifyinputpath */
-    if (!uvhttp_validate_url_path(file_path)) {
+    /* verifyinputpath: the URL form, before percent-decoding */
+    if (!uvhttp_validate_url_path(validate_path)) {
         return 0;
     }
 
@@ -1022,6 +1161,12 @@ int uvhttp_static_resolve_safe_path(const char* root_dir, const char* file_path,
     return 1;
 }
 
+int uvhttp_static_resolve_safe_path(const char* root_dir, const char* file_path,
+                                    char* resolved_path, size_t buffer_size) {
+    return resolve_safe_path_validated(root_dir, file_path, file_path,
+                                       resolved_path, buffer_size);
+}
+
 /**
  * apply configured custom headers: "Name: value" lines separated by CRLF
  */
@@ -1100,10 +1245,18 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
      * absent - resolve_safe_path() requires an existing path, so the request
      * turned into a blanket 403. */
 
-    /* build safe file path */
+    /* build safe file path. The URL is validated in its encoded form and
+     * decoded only for the filesystem lookup, so a file name with spaces or
+     * non-ASCII bytes is reachable without weakening the traversal checks. */
+    char decoded_path[UVHTTP_MAX_PATH_SIZE];
+    if (url_path_decode(clean_path, decoded_path, sizeof(decoded_path)) != 0) {
+        uvhttp_send_error_response(response, 414, "URI Too Long", NULL);
+        return UVHTTP_OK;
+    }
     char safe_path[UVHTTP_MAX_FILE_PATH_SIZE];
-    if (!uvhttp_static_resolve_safe_path(ctx->config.root_directory, clean_path,
-                                         safe_path, sizeof(safe_path))) {
+    if (!resolve_safe_path_validated(ctx->config.root_directory, clean_path,
+                                     decoded_path, safe_path,
+                                     sizeof(safe_path))) {
         /* Invalid (traversal) and nonexistent paths are indistinguishable here;
          * 404 avoids leaking which candidate paths exist under the root. */
         uvhttp_response_set_status(response, 404);
@@ -1114,12 +1267,42 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
     uvhttp_lru_cache_entry_t* cache_entry = uvhttp_lru_cache_find(ctx->cache, safe_path);
 
     if (cache_entry) {
+        /* The miss path negotiates a .gz sibling, so a cached response must
+         * still advertise Vary even though the hit itself serves only one
+         * variant; otherwise a shared cache could hand gzip bytes to a
+         * client that never accepted them. */
+        int vary = 0;
+        size_t fp_len = strlen(cache_entry->file_path);
+        if (fp_len > 3 &&
+            strcmp(cache_entry->file_path + fp_len - 3, ".gz") == 0) {
+            vary = 1;
+        } else {
+            char gz_path[UVHTTP_MAX_FILE_PATH_SIZE];
+            struct stat gz_st;
+            int n = snprintf(gz_path, sizeof(gz_path), "%s.gz",
+                             cache_entry->file_path);
+            vary = n > 0 && n < (int)sizeof(gz_path) &&
+                   stat(gz_path, &gz_st) == 0;
+        }
+        if (vary) {
+            uvhttp_response_set_header(response, "Vary", "Accept-Encoding");
+        }
         /* send response from cache */
-        if (uvhttp_static_check_conditional_request(
-                request, cache_entry->etag, cache_entry->last_modified)) {
-            uvhttp_response_set_status(response, 304); /* Not Modified */
-            set_304_validators(response, cache_entry->etag,
-                               cache_entry->last_modified);
+        if (precondition_failed(request, cache_entry->etag,
+                                cache_entry->last_modified)) {
+            uvhttp_response_set_status(response, 412);
+            uvhttp_response_set_header(response, "Content-Type", "text/plain");
+            uvhttp_response_send(response);
+            return UVHTTP_OK;
+        }
+        int cond = conditional_status(request, cache_entry->etag,
+                                      cache_entry->last_modified);
+        if (cond) {
+            uvhttp_response_set_status(response, cond);
+            if (cond == 304) {
+                set_304_validators(response, cache_entry->etag,
+                                   cache_entry->last_modified);
+            }
             apply_custom_headers(response, ctx->config.custom_headers);
         } else {
             size_t range_off = 0;
@@ -1160,9 +1343,13 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                 } else {
                     uvhttp_response_set_status(response, 200);
                 }
-                uvhttp_response_set_body(response,
-                                         cache_entry->content + range_off,
-                                         range_len);
+                if (uvhttp_response_set_body(response,
+                                             cache_entry->content + range_off,
+                                             range_len) != UVHTTP_OK) {
+                    uvhttp_send_error_response(response, 500,
+                                               "Internal Server Error", NULL);
+                    return UVHTTP_OK;
+                }
                 apply_custom_headers(response, ctx->config.custom_headers);
             }
         }
@@ -1179,6 +1366,27 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
         /* check if it's a directory */
         struct stat st;
         if (stat(safe_path, &st) == 0 && S_ISDIR(st.st_mode)) {
+            /* A directory URL is canonical only with the trailing slash:
+             * every href in the index/listing is relative to it. Redirect
+             * before serving anything, keeping the query string. */
+            size_t clean_len = strlen(clean_path);
+            if (clean_len > 0 && clean_path[clean_len - 1] != '/') {
+                const char* query = strchr(url, '?');
+                char location[UVHTTP_MAX_PATH_SIZE + UVHTTP_MAX_URL_SIZE];
+                int n = snprintf(location, sizeof(location), "%s/%s",
+                                 clean_path, query ? query : "");
+                if (n < 0 || (size_t)n >= sizeof(location)) {
+                    uvhttp_send_error_response(response, 414, "URI Too Long",
+                                               NULL);
+                    return UVHTTP_OK;
+                }
+                uvhttp_response_set_status(response, 301);
+                uvhttp_response_set_header(response, "Location", location);
+                uvhttp_response_set_header(response, "Content-Type",
+                                           "text/plain");
+                uvhttp_response_send(response);
+                return UVHTTP_OK;
+            }
             if (ctx->config.enable_directory_listing) {
                 /* generate directory list */
                 char* dir_html =
@@ -1187,10 +1395,20 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                     uvhttp_response_set_status(response, 200);
                     uvhttp_response_set_header(response, "Content-Type",
                                                "text/html");
-                    uvhttp_response_set_body(response, dir_html,
-                                             strlen(dir_html));
-                    apply_custom_headers(response, ctx->config.custom_headers);
+                    /* A listing larger than UVHTTP_MAX_BODY_SIZE is refused by
+                     * set_body, and the ignored error used to go out as a 200
+                     * with no body at all. It is not a server failure: the
+                     * directory simply holds more than this server can list, so
+                     * answer 404 like every other unservable path here (a 500
+                     * would promise that retrying could work). */
+                    uvhttp_error_t body_err = uvhttp_response_set_body(
+                        response, dir_html, strlen(dir_html));
                     uvhttp_free(dir_html);
+                    if (body_err != UVHTTP_OK) {
+                        uvhttp_response_set_status(response, 404);
+                        return UVHTTP_ERROR_NOT_FOUND;
+                    }
+                    apply_custom_headers(response, ctx->config.custom_headers);
                     /* Same contract as the cache and read paths: the handler
                      * owns the send; callers only translate the result. */
                     uvhttp_response_send(response);
@@ -1228,23 +1446,30 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
     }
 
     /* check if a pre-compressed .gz version exists and client accepts gzip */
+    int serving_gz = 0;
+    char identity_path[UVHTTP_MAX_FILE_PATH_SIZE];
+    uvhttp_safe_strncpy(identity_path, safe_path, sizeof(identity_path));
     if (file_size >= 512) { /* only precompress files >= 512 bytes */
-        const char* accept_encoding =
-            uvhttp_request_get_header(request, "Accept-Encoding");
-        if (accept_encoding && strstr(accept_encoding, "gzip")) {
-            char gz_path[UVHTTP_MAX_FILE_PATH_SIZE];
-            int ret = snprintf(gz_path, sizeof(gz_path), "%s.gz", safe_path);
-            if (ret > 0 && ret < (int)sizeof(gz_path)) {
-                size_t gz_size;
-                time_t gz_mtime;
-                /* The .gz variant must obey the same limit as the original:
-                 * switching after the check above would bypass it. */
-                if (get_file_info(gz_path, &gz_size, &gz_mtime) == 0 &&
-                    gz_size > 0 && gz_size <= ctx->config.max_file_size) {
-                    uvhttp_safe_strncpy(safe_path, gz_path, sizeof(safe_path));
-                    file_size = gz_size;
-                    last_modified = gz_mtime;
-                }
+        char gz_path[UVHTTP_MAX_FILE_PATH_SIZE];
+        int ret = snprintf(gz_path, sizeof(gz_path), "%s.gz", safe_path);
+        size_t gz_size;
+        time_t gz_mtime;
+        /* The .gz variant must obey the same limit as the original: switching
+         * after the check above would bypass it. */
+        if (ret > 0 && ret < (int)sizeof(gz_path) &&
+            get_file_info(gz_path, &gz_size, &gz_mtime) == 0 && gz_size > 0 &&
+            gz_size <= ctx->config.max_file_size) {
+            /* Which representation is sent depends on Accept-Encoding, so a
+             * shared cache must key on it whichever variant is chosen. */
+            uvhttp_response_set_header(response, "Vary", "Accept-Encoding");
+            const char* accept_encoding =
+                uvhttp_request_get_header(request, "Accept-Encoding");
+            if (accept_encoding &&
+            uvhttp_accepts_content_coding(accept_encoding, "gzip")) {
+                uvhttp_safe_strncpy(safe_path, gz_path, sizeof(safe_path));
+                file_size = gz_size;
+                last_modified = gz_mtime;
+                serving_gz = 1;
             }
         }
     }
@@ -1262,10 +1487,18 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                                     sizeof(etag));
 
         /* checkconditionrequest */
-        if (uvhttp_static_check_conditional_request(request, etag,
-                                                    last_modified)) {
-            uvhttp_response_set_status(response, 304); /* Not Modified */
-            set_304_validators(response, etag, last_modified);
+        if (precondition_failed(request, etag, last_modified)) {
+            uvhttp_response_set_status(response, 412);
+            uvhttp_response_set_header(response, "Content-Type", "text/plain");
+            uvhttp_response_send(response);
+            return UVHTTP_OK;
+        }
+        int cond = conditional_status(request, etag, last_modified);
+        if (cond) {
+            uvhttp_response_set_status(response, cond);
+            if (cond == 304) {
+                set_304_validators(response, etag, last_modified);
+            }
             apply_custom_headers(response, ctx->config.custom_headers);
             uvhttp_response_send(response);
             return 0;
@@ -1298,7 +1531,8 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
 
         /* use sendfile to send (pass config) */
         uvhttp_result_t sendfile_result = uvhttp_static_sendfile_with_config(
-            safe_path, response, &ctx->config, range_off, range_len);
+            safe_path, response, &ctx->config, range_off, range_len,
+            serving_gz ? identity_path : NULL);
         if (sendfile_result != UVHTTP_OK) {
             UVHTTP_LOG_ERROR("sendfile failed: %s",
                              uvhttp_error_string(sendfile_result));
@@ -1332,10 +1566,19 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
                                 sizeof(etag));
 
     /* checkconditionrequest */
-    if (uvhttp_static_check_conditional_request(request, etag, last_modified)) {
+    if (precondition_failed(request, etag, last_modified)) {
+        uvhttp_response_set_status(response, 412);
+        uvhttp_response_set_header(response, "Content-Type", "text/plain");
+        uvhttp_response_send(response);
+        return UVHTTP_OK;
+    }
+    int cond = conditional_status(request, etag, last_modified);
+    if (cond) {
         uvhttp_free(file_content);
-            uvhttp_response_set_status(response, 304); /* Not Modified */
-        set_304_validators(response, etag, last_modified);
+        uvhttp_response_set_status(response, cond);
+        if (cond == 304) {
+            set_304_validators(response, etag, last_modified);
+        }
         apply_custom_headers(response, ctx->config.custom_headers);
         uvhttp_response_send(response);
         return UVHTTP_OK;
@@ -1386,13 +1629,24 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
     } else {
         uvhttp_response_set_status(response, 200);
     }
-    uvhttp_response_set_body(response, file_content + range_off, range_len);
-    apply_custom_headers(response, ctx->config.custom_headers);
-    uvhttp_response_send(response);
+    uvhttp_error_t body_err =
+        uvhttp_response_set_body(response, file_content + range_off, range_len);
 
     /* cache_put and response_set_body both copy the content, so the
      * read_file_content buffer is owned by this function */
     uvhttp_free(file_content);
+
+    if (body_err != UVHTTP_OK) {
+        /* A 200 with no body looks like a truncated answer; the range was
+         * satisfiable but we could not hold it (OOM, or a body limit below
+         * the file size). */
+        uvhttp_send_error_response(response, 500, "Internal Server Error",
+                                   NULL);
+        return UVHTTP_OK;
+    }
+
+    apply_custom_headers(response, ctx->config.custom_headers);
+    uvhttp_response_send(response);
 
     return 0;
 }
@@ -1652,6 +1906,9 @@ typedef struct {
     int completed;
     int timed_out;            /* timeout fired: defer free until the pending
                                * uv_fs_sendfile callback has run */
+    int failed;               /* transfer ended early: the body is shorter than
+                               * the declared Content-Length, so the connection
+                               * must not be reused */
     uv_os_fd_t out_fd;        /* output file descriptor */
     uint64_t start_time;      /* start time (for timeout detection) */
     int retry_count;          /* retry count */
@@ -1730,6 +1987,18 @@ static void on_sendfile_timeout(uv_timer_t* timer) {
      * uv_fs_t->data and on_sendfile_complete dereferencing freed memory. */
     ctx->completed = 1;
     ctx->timed_out = 1;
+    ctx->failed = 1;
+
+    /* A sendfile stuck in the thread pool (blocked on a full socket) cannot be
+     * cancelled. Wake it and flush what TCP_CORK is holding: the write then
+     * fails, the pending callback runs, and on_file_close can close the
+     * connection exactly once. */
+    if (ctx->cork_enabled) {
+        int cork = 0;
+        setsockopt(ctx->out_fd, IPPROTO_TCP, TCP_CORK, &cork, sizeof(cork));
+        ctx->cork_enabled = 0;
+    }
+    shutdown(ctx->out_fd, SHUT_WR);
 
     /* stop timer */
     uv_timer_stop(timer);
@@ -1747,12 +2016,15 @@ static void on_sendfile_timeout(uv_timer_t* timer) {
  * for every sendfile transfer (success, error, timeout), so it is the one
  * place that may now hand the connection back to the HTTP state machine —
  * after the last body chunk is on the wire, never before. */
-static void sendfile_finish_connection(uvhttp_response_t* resp) {
+static void sendfile_finish_connection(uvhttp_response_t* resp, int failed) {
     if (!resp || !resp->client || !resp->client->data) {
         return;
     }
     uvhttp_connection_t* conn = (uvhttp_connection_t*)resp->client->data;
-    if (!resp->keepalive) {
+    /* A failed transfer already put a Content-Length on the wire but cannot
+     * deliver the rest of the body. Reusing the connection would desync the
+     * client, so failures close it just like Connection: close. */
+    if (failed || !resp->keepalive) {
         uvhttp_connection_close(conn);
     }
 #    if UVHTTP_FEATURE_WEBSOCKET
@@ -1777,7 +2049,7 @@ static void on_file_close(uv_fs_t* req) {
 
     /* releasecontextmemory */
     if (ctx) {
-        sendfile_finish_connection(ctx->response);
+        sendfile_finish_connection(ctx->response, ctx->failed);
         if (ctx->file_path) {
             uvhttp_free(ctx->file_path);
             ctx->file_path = NULL;
@@ -1838,6 +2110,7 @@ static void on_sendfile_complete(uv_fs_t* req) {
             /* socket may be closed (client disconnect): sync failure means no
              * callback will fire, so release ctx via on_file_close */
             if (resend_result < 0) {
+                ctx->failed = 1;
                 uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
                 return;
             }
@@ -1845,6 +2118,7 @@ static void on_sendfile_complete(uv_fs_t* req) {
         }
 
         /* send failure, close file and clean */
+        ctx->failed = 1;
         uv_fs_req_cleanup(req);
         uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
         return;
@@ -1890,6 +2164,7 @@ static void on_sendfile_complete(uv_fs_t* req) {
         /* socket may be closed (client disconnect): sync failure means no
          * callback will fire, so release ctx via on_file_close */
         if (resend_result < 0) {
+            ctx->failed = 1;
             uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
             return;
         }
@@ -1965,6 +2240,8 @@ uvhttp_error_t uvhttp_static_set_cache_config(uvhttp_static_context_t* ctx,
         ctx->config.max_cache_entries = max_entries;
         uvhttp_lru_cache_set_max_entries(ctx->cache, max_entries);
     }
+    /* cache_ttl < 0 means no change; 0 is a real value (never expire) and
+     * must reach the cache, not be swallowed by the no-change sentinel. */
     if (cache_ttl >= 0) {
         ctx->config.cache_ttl = cache_ttl;
         uvhttp_lru_cache_set_cache_ttl(ctx->cache, cache_ttl);
@@ -1975,8 +2252,14 @@ uvhttp_error_t uvhttp_static_set_cache_config(uvhttp_static_context_t* ctx,
 
 /* internal function: sendfile with config */
 static uvhttp_result_t uvhttp_static_sendfile_with_config(
-    const char* file_path, void* response,
-    const uvhttp_static_config_t* config, size_t offset, size_t length) {
+    const char* file_path, void* response, const uvhttp_static_config_t* config,
+    size_t offset, size_t length, const char* mime_path) {
+    /* Reject NULL arguments before open()/dereferences: open(NULL) is
+     * undefined behavior (glibc returns EFAULT, other libcs may crash) and a
+     * NULL response was only "safe" because that open failed first. */
+    if (!file_path || !response) {
+        return UVHTTP_ERROR_INVALID_PARAM;
+    }
     uvhttp_response_t* resp = (uvhttp_response_t*)response;
     int partial = 1; /* offset/length are finalised after fstat */
     char content_range[64];
@@ -2032,16 +2315,21 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
 
         /* setresponse */
         char mime_type[UVHTTP_MAX_HEADER_VALUE_SIZE];
-        uvhttp_static_get_mime_type(file_path, mime_type, sizeof(mime_type));
+        uvhttp_static_get_mime_type(mime_path ? mime_path : file_path,
+                                    mime_type, sizeof(mime_type));
 
         partial = (offset != 0) || (length != file_size);
         uvhttp_response_set_status(resp, partial ? 206 : 200);
         uvhttp_response_set_header(resp, "Content-Type", mime_type);
+        if (mime_path) {
+            /* The file on disk is the pre-compressed .gz variant; the MIME
+             * type above describes the decoded representation. */
+            uvhttp_response_set_header(resp, "Content-Encoding", "gzip");
+        }
         uvhttp_response_set_header(resp, "Accept-Ranges", "bytes");
         if (partial) {
-            snprintf(content_range, sizeof(content_range),
-                     "bytes %zu-%zu/%zu", offset,
-                     offset + (size_t)bytes_read - 1, file_size);
+            snprintf(content_range, sizeof(content_range), "bytes %zu-%zu/%zu",
+                     offset, offset + (size_t)bytes_read - 1, file_size);
             uvhttp_response_set_header(resp, "Content-Range", content_range);
         }
         uvhttp_response_set_body(resp, buffer, (size_t)bytes_read);
@@ -2109,7 +2397,8 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
 
         /* getMIMEtype */
         char mime_type[UVHTTP_MAX_HEADER_VALUE_SIZE];
-        uvhttp_static_get_mime_type(file_path, mime_type, sizeof(mime_type));
+        uvhttp_static_get_mime_type(mime_path ? mime_path : file_path,
+                                    mime_type, sizeof(mime_type));
 
         char content_length[64];
         snprintf(content_length, sizeof(content_length), "%zu", length);
@@ -2117,12 +2406,14 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         partial = (offset != 0) || (length != file_size);
         uvhttp_response_set_status(resp, partial ? 206 : 200);
         uvhttp_response_set_header(resp, "Content-Type", mime_type);
+        if (mime_path) {
+            uvhttp_response_set_header(resp, "Content-Encoding", "gzip");
+        }
         uvhttp_response_set_header(resp, "Content-Length", content_length);
         uvhttp_response_set_header(resp, "Accept-Ranges", "bytes");
         if (partial) {
-            snprintf(content_range, sizeof(content_range),
-                     "bytes %zu-%zu/%zu", offset, offset + length - 1,
-                     file_size);
+            snprintf(content_range, sizeof(content_range), "bytes %zu-%zu/%zu",
+                     offset, offset + length - 1, file_size);
             uvhttp_response_set_header(resp, "Content-Range", content_range);
         }
 
@@ -2146,6 +2437,7 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         if (build_result != UVHTTP_OK) {
             UVHTTP_LOG_ERROR("Failed to build response headers: %s",
                              uvhttp_error_string(build_result));
+            ctx->failed = 1;
             uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
             return build_result;
         }
@@ -2164,6 +2456,7 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         if (send_result != UVHTTP_OK) {
             UVHTTP_LOG_ERROR("Failed to send response headers: %s",
                              uvhttp_error_string(send_result));
+            ctx->failed = 1;
             uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
             return send_result;
         }
@@ -2187,7 +2480,7 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
         if (timer_result != 0) {
             UVHTTP_LOG_ERROR("Failed to init timeout timer: %s",
                              uv_strerror(timer_result));
-            sendfile_finish_connection(resp);
+            sendfile_finish_connection(resp, 1);
             close(ctx->in_fd);
             uvhttp_free(ctx->file_path);
             uvhttp_free(ctx);
@@ -2212,6 +2505,7 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
             /* clean resources */
             uv_timer_stop(&ctx->timeout_timer);
             uv_close((uv_handle_t*)&ctx->timeout_timer, NULL);
+            ctx->failed = 1;
             /* on_file_close (close_req.data == ctx) frees file_path + ctx */
             uv_fs_close(loop, &ctx->close_req, ctx->in_fd, on_file_close);
             return UVHTTP_ERROR_RESPONSE_SEND;
@@ -2226,7 +2520,8 @@ static uvhttp_result_t uvhttp_static_sendfile_with_config(
 uvhttp_result_t uvhttp_static_sendfile(const char* file_path, void* response) {
     /* call internal function, use NULL config (use default value);
      * offset 0 + length 0 means "the whole file" */
-    return uvhttp_static_sendfile_with_config(file_path, response, NULL, 0, 0);
+    return uvhttp_static_sendfile_with_config(file_path, response, NULL, 0, 0,
+                                              NULL);
 }
 
 #endif /* UVHTTP_FEATURE_STATIC_FILES */

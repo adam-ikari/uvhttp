@@ -231,19 +231,15 @@ TEST_F(UvhttpServerApiTest, ServerFreeNullIsNoOp) {
     EXPECT_EQ(uvhttp_server_free(NULL), UVHTTP_OK);
 }
 
-/* ========== 测试 uvhttp_server_new_with_loop ========== */
+/* The event loop belongs to the caller: server_free must leave it open and
+ * closable by its owner (the second constructor was removed for this). */
+TEST_F(UvhttpServerApiTest, ServerFreeLeavesCallerLoopOpen) {
+    ASSERT_EQ(create_server(), UVHTTP_OK);
+    ASSERT_EQ(uvhttp_server_free(server), UVHTTP_OK);
+    server = nullptr;
 
-TEST_F(UvhttpServerApiTest, ServerNewWithLoopNull) {
-    uvhttp_error_t err = uvhttp_server_new_with_loop(NULL);
-    EXPECT_NE(err, UVHTTP_OK);
+    EXPECT_EQ(uv_loop_close(loop), 0);
+    uvhttp_free(loop);
+    loop = nullptr;
 }
 
-TEST_F(UvhttpServerApiTest, ServerNewWithLoopSuccess) {
-    uvhttp_server_t* srv = NULL;
-    uvhttp_error_t err = uvhttp_server_new_with_loop(&srv);
-    /* server_new_with_loop 包装 uvhttp_server_new，对合法参数恒成功。守卫
-     * 让断言在它回归返回错误时被静默跳过——改为显式断言（同 #456）。 */
-    ASSERT_EQ(err, UVHTTP_OK);
-    ASSERT_NE(srv, nullptr);
-    uvhttp_server_free(srv);
-}

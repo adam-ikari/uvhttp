@@ -20,7 +20,7 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 | Plugin system, microservices, cloud-native, serverless | Infrastructure. Compile-time feature selection (27 CMake options) covers capability needs |
 | Hot reload | Process/supervisor concern |
 
-## Current Status (v3.1.2)
+## Current Status (v3.2.0)
 
 ### Delivered
 
@@ -33,39 +33,34 @@ What the library deliberately leaves out. Each item was evaluated and excluded; 
 - Middleware is compile-time and adds no runtime overhead.
 - 32-bit embedded support.
 - 27 compile-time options trim capabilities.
-- 3.1 API: atomic responses (`uvhttp_respond` family), single config channel, stats/draining/error observer, `Expect: 100-continue`, cookie helpers, conditional-response helpers, streaming request bodies with a multipart parser, SO_REUSEPORT listening, Unix-domain socket listening, TLS SNI with multiple certificates, static byte ranges, WebSocket subprotocol negotiation.
+- 3.x API: atomic responses (`uvhttp_respond` family), single config channel, stats/draining/error observer, `Expect: 100-continue`, cookie helpers, conditional-response helpers, streaming request bodies with a multipart parser, SO_REUSEPORT listening, Unix-domain socket listening, TLS SNI with multiple certificates, static byte ranges, WebSocket subprotocol negotiation.
 
 ### Quality Infrastructure
 
-- 147 unit tests in the default configuration (148 with static files, 100 in the minimal cut), all green
+- 140 CTest targets in the default configuration (150 with all features, 103 in the minimal cut), all green
 - ASan runs in the pre-release gate; UBSan, stress, and coverage run nightly
 - Coverage floor enforced (79% lines / 93% functions / 71% branches; baseline 80.4 / 94.8 / 72.5)
 - `make verify-release-gate` mirrors the six release-gate configurations locally
-- 4 libFuzzer harnesses (router / request / websocket / static-path)
+- 5 libFuzzer harnesses (router / request / websocket / static-path / multipart)
 - Same-runner paired performance gate: head vs base, 10% threshold, fail-closed
 - cppcheck static analysis, zero warnings
 - CI `GITHUB_TOKEN` scoped to `contents: read`
 
 ## Open Work
 
-Remaining gaps, ordered by value. The 3.1 backlog was delivered; what is left
-is architectural.
+The 3.x backlog is delivered; the decision record lives in the project brain's
+roadmap. What remains is on-demand or external:
 
-### Performance
-
-- [ ] Connection pooling optimization
-- [ ] Memory usage reduction per request
-- [ ] CPU efficiency on the hot path
-
-### Documentation
-
-- [ ] Architecture diagrams
-- [ ] Performance tuning guide
-
-### Platform
-
-- [x] macOS (built and tested on GitHub macOS runners)
-- [ ] FreeBSD - no schedule, on demand
+- **Performance**: the same-runner paired benchmark gate guards regressions.
+  Per-request allocation reduction was measured at 0.026% (below runner noise)
+  and closed; absolute-RPS targets are deliberately not used. Connection
+  pooling is a client-side concern - this is a server library, and keep-alive
+  reuse is already on the connection path.
+- **Documentation**: architecture is in
+  [ARCHITECTURE](../dev/ARCHITECTURE.md); metrics, optimization tips and tuning
+  are in [performance](performance.md).
+- **Platform**: macOS builds on GitHub macOS runners (non-blocking gate);
+  FreeBSD is unscheduled, on demand.
 
 ## Technology Stack
 

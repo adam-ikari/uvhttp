@@ -7,6 +7,11 @@
  * delimiter, inside part headers and inside binary payloads - the cases the
  * unit tests can only sample.
  *
+ * Note for seed corpora: the boundary bytes in the input are mapped to
+ * printable letters ('a' + byte % 26) before they reach the parser, so the
+ * body of a seed must delimit parts with the *mapped* boundary, not with the
+ * raw bytes stored in the input.
+ *
  * Callbacks count and checksum instead of storing, so memory stays bounded
  * no matter what the input claims.
  *

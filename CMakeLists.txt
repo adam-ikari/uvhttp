@@ -618,11 +618,11 @@ if(BUILD_WITH_COMPRESSION)
 endif()
 
 # ============================================================================
-# 创建静态库
+# Create the static library
 # ============================================================================
 add_library(uvhttp STATIC ${SOURCES})
 
-# 设置静态库属性，减小大小
+# Set static-library properties to keep it small
 set_target_properties(uvhttp PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/dist/lib
     POSITION_INDEPENDENT_CODE ON
@@ -710,7 +710,7 @@ list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*disabled.*")
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_loop_helper.cpp")
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_time_mock.cpp")
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_.*_mock_coverage.cpp")
-# 排除 mock 测试文件（它们在单独的循环中处理）
+# Exclude mock test files (handled in a separate loop)
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_.*_mock\\.cpp")
 list(FILTER GTEST_TEST_FILES EXCLUDE REGEX ".*test_.*_libuv_fail\\.cpp")
 
@@ -753,8 +753,11 @@ foreach(test_file ${GTEST_TEST_FILES})
         endif()
     endif()
 
-    # Compression-related tests require compression support
-    if(${test_name} MATCHES ".*compression.*")
+    # Compression-related tests require compression support. gzip_cache tests
+    # are whole-file #if UVHTTP_FEATURE_COMPRESSION and their names do not
+    # contain "compression"; with the feature off they are empty shells that
+    # gtest exits 0 on.
+    if(${test_name} MATCHES ".*compression.*" OR ${test_name} MATCHES ".*gzip_cache.*")
         if(NOT BUILD_WITH_COMPRESSION)
             message(WARNING "Test ${test_name} requires compression support, skipping...")
             continue()
@@ -785,10 +788,33 @@ foreach(test_file ${GTEST_TEST_FILES})
         endif()
     endif()
 
-    # WebSocket-related tests require WebSocket support
-    if(${test_name} MATCHES ".*websocket.*")
+    # WebSocket-related tests require WebSocket support. upgrade_token and
+    # ws_subprotocol are whole-file #if UVHTTP_FEATURE_WEBSOCKET but their
+    # names do not contain "websocket"; with the feature off they are empty
+    # shells that gtest exits 0 on.
+    if(${test_name} MATCHES ".*websocket.*" OR ${test_name} MATCHES ".*upgrade_token.*" OR ${test_name} MATCHES ".*ws_subprotocol.*")
         if(NOT BUILD_WITH_WEBSOCKET)
             message(WARNING "Test ${test_name} requires WebSocket support, skipping...")
+            continue()
+        endif()
+    endif()
+
+    # test_router_child_limit is whole-file #if !UVHTTP_FEATURE_ROUTER_CACHE:
+    # with the cache on it compiles to an empty binary that gtest exits 0 on.
+    if(${test_name} STREQUAL "test_router_child_limit")
+        if(BUILD_WITH_ROUTER_CACHE)
+            continue()
+        endif()
+    endif()
+
+    # Several static-module test files are wrapped whole in
+    # #if UVHTTP_FEATURE_STATIC_FILES, and the LRU cache ships only with static
+    # files (see the UVHTTP_FEATURE_LRU_CACHE block above). With the feature off
+    # they compile to a binary with no cases that gtest still exits 0 on, so
+    # CTest counts them as passed. Register them only when the code they test
+    # can exist.
+    if(NOT BUILD_WITH_STATIC_FILES)
+        if(${test_name} MATCHES ".*static.*" OR ${test_name} MATCHES ".*lru_cache.*")
             continue()
         endif()
     endif()
@@ -815,7 +841,6 @@ foreach(test_file ${GTEST_TEST_FILES})
     # Remove -Werror for test files, allow unused variable warnings
     target_compile_options(${test_name} PRIVATE -Wno-error=unused-variable -Wno-error=unused-but-set-variable -Wno-error=unused-function)
     # Enable statistics for tests
-    target_compile_definitions(${test_name} PRIVATE UVHTTP_FEATURE_STATISTICS=1)
     
     # Common include directories
     target_include_directories(${test_name} PRIVATE
@@ -834,6 +859,15 @@ foreach(test_file ${GTEST_TEST_FILES})
     endif()
 endforeach()
 
+# test_custom_allocator force-selects the custom branch for its own translation
+# unit, but its fault-injection case only controls the library when the whole
+# tree was built with UVHTTP_ALLOCATOR_TYPE=2. Pass the configured value so the
+# test can guard itself instead of failing in every other allocator build.
+if(TARGET test_custom_allocator)
+    target_compile_definitions(test_custom_allocator PRIVATE
+        UVHTTP_TREE_ALLOCATOR_TYPE=${UVHTTP_ALLOCATOR_TYPE})
+endif()
+
 # ============================================================================
 # Compile mock tests with libuv mock library
 # ============================================================================
@@ -843,7 +877,7 @@ endforeach()
 if(NOT APPLE)
 file(GLOB MOCK_TEST_FILES test/unit/test_*_mock*.cpp test/unit/test_*_libuv_fail*.cpp)
 list(FILTER MOCK_TEST_FILES EXCLUDE REGEX ".*disabled.*")
-# 排除辅助文件（test_time_mock.cpp 和 test_loop_helper.cpp）
+# Exclude helper files (test_time_mock.cpp and test_loop_helper.cpp)
 list(FILTER MOCK_TEST_FILES EXCLUDE REGEX ".*test_time_mock\\.cpp")
 list(FILTER MOCK_TEST_FILES EXCLUDE REGEX ".*test_loop_helper\\.cpp")
 
@@ -853,14 +887,14 @@ foreach(test_file ${MOCK_TEST_FILES})
     add_executable(${test_name} ${test_file} ${SOURCES})
     set_target_properties(${test_name} PROPERTIES LINKER_LANGUAGE CXX)
     
-    # 链接 mock 库
+    # Link the mock library
     target_link_libraries(${test_name} PRIVATE
         ${GTEST_LIBS}
         ${LIBS}
         libuv_mock
     )
     
-    # 添加链接器 wrap 选项
+    # Add linker wrap options
     target_link_options(${test_name} PRIVATE
         -Wl,--wrap=uv_loop_init
         -Wl,--wrap=uv_loop_close
@@ -893,6 +927,8 @@ foreach(test_file ${MOCK_TEST_FILES})
         -Wl,--wrap=uv_tcp_getpeername
         -Wl,--wrap=uv_idle_stop
         -Wl,--wrap=uv_tcp_getsockname
+        -Wl,--wrap=uv_async_init
+        -Wl,--wrap=uv_async_send
     )
     
     add_dependencies(${test_name} libuv xxhash gtest libuv_mock llhttp)
@@ -905,7 +941,6 @@ foreach(test_file ${MOCK_TEST_FILES})
     endif()
     
     target_compile_options(${test_name} PRIVATE -Wno-error=unused-variable -Wno-error=unused-but-set-variable -Wno-error=unused-function)
-    target_compile_definitions(${test_name} PRIVATE UVHTTP_FEATURE_STATISTICS=1)
     
     target_include_directories(${test_name} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -922,6 +957,11 @@ foreach(test_file ${MOCK_TEST_FILES})
             ${CMAKE_CURRENT_SOURCE_DIR}/deps/mimalloc/include
         )
     endif()
+
+    # Mock tests are tests too: without this they are compiled but never run,
+    # so a broken mock (or a real error-path regression) goes unnoticed.
+    add_test(NAME ${test_name}
+             COMMAND ${CMAKE_BINARY_DIR}/dist/bin/${test_name})
 endforeach()
 endif() # NOT APPLE (mock tests need GNU ld --wrap)
 
@@ -957,7 +997,8 @@ enable_testing()
 # cropped builds skip some targets, and registering a missing executable makes
 # ctest report "Not Run" (a failure) for tests that cannot exist in that config.
 foreach(test_name ${UVHTTP_ENABLED_TEST_TARGETS})
-    add_test(NAME ${test_name} COMMAND ${CMAKE_BINARY_DIR}/dist/bin/${test_name})
+    add_test(NAME ${test_name}
+             COMMAND ${CMAKE_BINARY_DIR}/dist/bin/${test_name})
 endforeach()
 
 # Add gtest sample test to CTest
@@ -1387,7 +1428,16 @@ install(
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/uvhttp
 )
 
-# Install pkg-config file
+# Install pkg-config file. The .pc must stay valid when the install tree is
+# relocated (`cmake --install --prefix`, DESTDIR staging, multiarch libdir), so
+# prefix is expressed relative to the file itself instead of baking in
+# CMAKE_INSTALL_PREFIX: pcfiledir is <prefix>/<libdir>/pkgconfig.
+string(REPLACE "/" ";" _pc_dir_parts "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+set(PC_PREFIX_REL "")
+foreach(_part IN LISTS _pc_dir_parts)
+    string(APPEND PC_PREFIX_REL "../")
+endforeach()
+string(REGEX REPLACE "/$" "" PC_PREFIX_REL "${PC_PREFIX_REL}")
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/uvhttp.pc.in"
     "${CMAKE_CURRENT_BINARY_DIR}/uvhttp.pc"

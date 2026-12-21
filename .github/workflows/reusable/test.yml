@@ -22,6 +22,11 @@ on:
         type: number
         default: 60
         description: 'Test timeout in seconds'
+      job_timeout_minutes:
+        required: false
+        type: number
+        default: 15
+        description: 'Job timeout in minutes (GitHub expressions have no arithmetic, so it cannot be derived from timeout)'
       parallel:
         required: false
         type: number
@@ -47,7 +52,7 @@ on:
 jobs:
   test:
     runs-on: ${{ inputs.os }}
-    timeout-minutes: ${{ inputs.timeout > 0 && inputs.timeout / 60 || 15 }}
+    timeout-minutes: ${{ inputs.job_timeout_minutes }}
     outputs:
       status: ${{ steps.run-test.outputs.status }}
       total: ${{ steps.run-test.outputs.total }}
