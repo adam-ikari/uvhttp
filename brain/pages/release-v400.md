@@ -5,7 +5,7 @@ category: project
 status: active
 tags: [release, semver, api]
 created: "2026-12-21T14:45:17"
-updated: "2026-12-21T15:46:11"
+updated: "2026-12-21T20:11:38"
 ---
 
 <!-- compiled_truth -->
@@ -61,4 +61,10 @@ MAJOR，因此下一版是 **4.0.0**，不是 3.3.0/3.2.1。
   kind: evidence
   summary: "README/README_CN 同步到 4.0.0：徽章、详细发布记录、Version History 表、示例输出；Key Metrics 仍标 v3.2.0（那组数字是旧版测的）。check-docs 通过，默认 143/143（6da0259）"
   source: 6da0259
+  affects: [release-v400]
+
+- time: 2026-12-21T20:11:38
+  kind: evidence
+  summary: "v4.0.0 已落地：PR #546 以 merge commit 合入（21c9311），CI 故障说明 #547（b523ab1），tag v4.0.0=53b4541 已 push，GitHub Release 建为 pre-release（不转 latest）；随后 #548 roadmap、#549 版本引用、#550 门禁结果，main=1a8922b 默认 143/143。转 latest 待 Actions 恢复（清单在 cluster/design/uvhttp-v4.0.0-promote-checklist.md）"
+  source: 1a8922b
   affects: [release-v400]
