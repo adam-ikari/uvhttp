@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [security, http, static, ci, coverage]
 created: "2026-11-10T05:19:04"
-updated: "2026-12-21T07:35:30"
+updated: "2026-12-21T13:03:17"
 ---
 
 <!-- compiled_truth -->
@@ -77,4 +77,10 @@ updated: "2026-12-21T07:35:30"
   kind: decision
   summary: "static 补 If-Match / If-Unmodified-Since（RFC 9110 §13.2.2 前两步）：If-Match 强比较（* 任意、弱标签不匹配），无 If-Match 时查 If-Unmodified-Since；缓存/sendfile/缓冲三条路径在 INM/IMS 之前回 412。过期 If-Match 此前被正常服务。变异负控；默认 143/143、ASan/UBSan 154/154（12583a8）"
   source: 12583a8
+  affects: [quality-audit-security-hardening]
+
+- time: 2026-12-21T13:03:17
+  kind: decision
+  summary: "static 的 If-None-Match 命中按方法区分：GET/HEAD 304，其它方法 412（RFC 9110 §13.1.2），三条发送路径共用 conditional_status；POST 此前得到 304。变异负控；默认 143/143、ASan/UBSan 154/154（ac08b51）"
+  source: ac08b51
   affects: [quality-audit-security-hardening]
