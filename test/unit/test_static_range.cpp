@@ -206,10 +206,10 @@ class StaticRangeTest : public ::testing::Test {
     /* One request on a fresh connection; returns the raw header block and
      * fills body with exactly Content-Length bytes. */
     std::string Request(const char* path, const char* extra_headers,
-                        std::string* body) {
+                        std::string* body, const char* method = "GET") {
         int fd = ConnectTo(port_);
         EXPECT_GE(fd, 0);
-        std::string req = std::string("GET ") + path +
+        std::string req = std::string(method) + " " + path +
                           " HTTP/1.1\r\nHost: localhost\r\n" +
                           (extra_headers ? extra_headers : "") + "\r\n";
         EXPECT_EQ(send(fd, req.data(), req.size(), 0), (ssize_t)req.size());
@@ -648,4 +648,20 @@ TEST_F(StaticRangeTest, PreconditionsProduce412) {
                   "If-Unmodified-Since: Thu, 01 Jan 1970 00:00:00 GMT\r\n",
                   &body);
     EXPECT_NE(hdr.find("HTTP/1.1 412"), std::string::npos) << hdr;
+}
+
+/* RFC 9110 §13.1.2: a matching If-None-Match is 304 for GET/HEAD but a
+ * failed precondition (412) for any other method. */
+TEST_F(StaticRangeTest, IfNoneMatchOnPostIs412) {
+    std::string body;
+    std::string hdr = Request("/small.txt", nullptr, &body);
+    std::string etag = HeaderValue(hdr, "ETag");
+    ASSERT_FALSE(etag.empty()) << hdr;
+    const std::string inm = "If-None-Match: " + etag + "\r\n";
+
+    hdr = Request("/small.txt", inm.c_str(), &body, "POST");
+    EXPECT_NE(hdr.find("HTTP/1.1 412"), std::string::npos) << hdr;
+
+    hdr = Request("/small.txt", inm.c_str(), &body);
+    EXPECT_NE(hdr.find("HTTP/1.1 304"), std::string::npos) << hdr;
 }

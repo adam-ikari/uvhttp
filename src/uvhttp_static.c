@@ -871,6 +871,19 @@ uvhttp_range_result_t uvhttp_static_parse_range(
     return UVHTTP_RANGE_SATISFIABLE;
 }
 
+/* RFC 9110 §13.1.2: a matching If-None-Match is 304 for GET/HEAD but a
+ * failed precondition (412) for any other method. Returns 0 when the
+ * request's conditionals pass. */
+static int conditional_status(uvhttp_request_t* request, const char* etag,
+                              time_t last_modified) {
+    if (!uvhttp_request_is_not_modified(request, etag, last_modified)) {
+        return 0;
+    }
+    return (request->method == UVHTTP_GET || request->method == UVHTTP_HEAD)
+               ? 304
+               : 412;
+}
+
 int uvhttp_static_check_conditional_request(void* request, const char* etag,
                                             time_t last_modified) {
     /* Kept for source compatibility with uvhttp_static.h; the logic lives in
@@ -1282,11 +1295,14 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
             uvhttp_response_send(response);
             return UVHTTP_OK;
         }
-        if (uvhttp_static_check_conditional_request(
-                request, cache_entry->etag, cache_entry->last_modified)) {
-            uvhttp_response_set_status(response, 304); /* Not Modified */
-            set_304_validators(response, cache_entry->etag,
-                               cache_entry->last_modified);
+        int cond = conditional_status(request, cache_entry->etag,
+                                      cache_entry->last_modified);
+        if (cond) {
+            uvhttp_response_set_status(response, cond);
+            if (cond == 304) {
+                set_304_validators(response, cache_entry->etag,
+                                   cache_entry->last_modified);
+            }
             apply_custom_headers(response, ctx->config.custom_headers);
         } else {
             size_t range_off = 0;
@@ -1477,10 +1493,12 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
             uvhttp_response_send(response);
             return UVHTTP_OK;
         }
-        if (uvhttp_static_check_conditional_request(request, etag,
-                                                    last_modified)) {
-            uvhttp_response_set_status(response, 304); /* Not Modified */
-            set_304_validators(response, etag, last_modified);
+        int cond = conditional_status(request, etag, last_modified);
+        if (cond) {
+            uvhttp_response_set_status(response, cond);
+            if (cond == 304) {
+                set_304_validators(response, etag, last_modified);
+            }
             apply_custom_headers(response, ctx->config.custom_headers);
             uvhttp_response_send(response);
             return 0;
@@ -1554,10 +1572,13 @@ uvhttp_result_t uvhttp_static_handle_request(uvhttp_static_context_t* ctx,
         uvhttp_response_send(response);
         return UVHTTP_OK;
     }
-    if (uvhttp_static_check_conditional_request(request, etag, last_modified)) {
+    int cond = conditional_status(request, etag, last_modified);
+    if (cond) {
         uvhttp_free(file_content);
-            uvhttp_response_set_status(response, 304); /* Not Modified */
-        set_304_validators(response, etag, last_modified);
+        uvhttp_response_set_status(response, cond);
+        if (cond == 304) {
+            set_304_validators(response, etag, last_modified);
+        }
         apply_custom_headers(response, ctx->config.custom_headers);
         uvhttp_response_send(response);
         return UVHTTP_OK;
