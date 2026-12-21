@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-21T08:19:12"
+updated: "2026-12-21T09:44:01"
 ---
 
 <!-- compiled_truth -->
@@ -374,4 +374,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "WS build_frame 拒绝 payload=NULL 且 len>0：帧头声明长度却不拷载荷，对端会一直等（send_frame 会发出截断帧）；空 control 帧仍合法。变异负控；默认 143/143、ASan/UBSan 154/154（867f029）"
   source: 867f029
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-21T09:44:01
+  kind: decision
+  summary: "双栈监听（\"::\"）下的 IPv4 对端按 IPv4 报告：IN6_IS_ADDR_V4MAPPED 时用 inet_ntop 输出 127.0.0.1 而不是 ::ffff:127.0.0.1，避免同一客户端在按 IP 的策略里出现两个地址。变异负控；默认 143/143、ASan/UBSan 154/154（a54a551）"
+  source: a54a551
   affects: [v300-mechanism-audit]
