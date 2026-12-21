@@ -71,6 +71,8 @@ access to request method, path, headers, query parameters, and body.
 - **Purpose**: Get the client IP address
 - **Preconditions**: `request` must be valid.
 - **Returns**: IP address string in per-call static storage, valid until the next call. Copy it to keep it longer.
+  - Without `config->trust_proxy_headers`: the TCP peer address. IPv4 peers on a dual-stack (`"::"`) listener are reported as plain IPv4 (`127.0.0.1`, not `::ffff:127.0.0.1`).
+  - With it: the rightmost non-empty `X-Forwarded-For` entry (each proxy appends, so the leftmost is client-controlled), else `X-Real-IP`, else the peer. An entry that is not an IPv4/IPv6 literal is ignored and the peer address is used.
 - **Thread safety**: Not thread-safe (shared static buffer).
 
 ### uvhttp_request_foreach_header

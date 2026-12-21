@@ -48,7 +48,9 @@ Passing `NULL` as the filter removes the one currently installed; a server from
 Identify the client with `uvhttp_request_get_client_ip()`. It returns the IPv6
 or IPv4 peer address, and honors `X-Forwarded-For` / `X-Real-IP` only when
 `config->trust_proxy_headers` is set, because proxy headers are client-controlled
-and trivially spoofable. Leave that off unless you really do sit behind a proxy.
+and trivially spoofable. When trusted, the rightmost non-empty
+`X-Forwarded-For` entry wins (proxies append; the leftmost is whatever the
+client sent) and only IP literals are accepted. Leave that off unless you really do sit behind a proxy.
 The returned pointer may address an internal buffer that the next call
 overwrites; copy it if you keep it.
 

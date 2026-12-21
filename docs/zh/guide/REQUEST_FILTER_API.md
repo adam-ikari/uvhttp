@@ -45,6 +45,8 @@ uvhttp_error_t uvhttp_server_set_request_filter(uvhttp_server_t* server,
 识别客户端用 `uvhttp_request_get_client_ip()`。它返回 IPv6 或 IPv4 的对端地址，
 只有在 `config->trust_proxy_headers` 置位时才认 `X-Forwarded-For` /
 `X-Real-IP`，因为代理头由客户端控制、极易伪造。不是真的站在代理后面就别开。
+信任时取最右侧的非空 `X-Forwarded-For` 项（代理是逐个追加的，最左项是客户端自己发的），
+且只接受 IP 字面量。
 返回的指针可能指向内部缓冲区，下一次调用就会覆盖它，需要保留就立刻拷走。
 
 ## 按客户端的固定窗口
