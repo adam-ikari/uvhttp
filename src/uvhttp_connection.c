@@ -1800,6 +1800,8 @@ static int on_websocket_message(uvhttp_ws_connection_t* ws_conn,
  * call after handshake response send, create WebSocket connection object and
  * set callback
  */
+static int switch_to_websocket_impl(uvhttp_connection_t* conn);
+
 uvhttp_error_t uvhttp_connection_handle_websocket_handshake(
     uvhttp_connection_t* conn, const char* ws_key) {
     if (!conn || !ws_key) {
@@ -1886,8 +1888,13 @@ uvhttp_error_t uvhttp_connection_handle_websocket_handshake(
         }
     }
 
-    /* switch to WebSocket data read pattern */
-    uvhttp_connection_switch_to_websocket(conn);
+    /* switch to WebSocket data read pattern. On failure the connection has
+     * been closed (and may already be freed), so returning is the only safe
+     * option: registering it in the manager or reading conn->server would be
+     * a use-after-free. */
+    if (switch_to_websocket_impl(conn) != 0) {
+        return UVHTTP_ERROR_IO_ERROR;
+    }
 
     /* add to connection manager */
     if (conn->server) {
@@ -1901,9 +1908,9 @@ uvhttp_error_t uvhttp_connection_handle_websocket_handshake(
 /* switch to WebSocket data process pattern
  * stopHTTPread, startWebSocketframeread
  */
-void uvhttp_connection_switch_to_websocket(uvhttp_connection_t* conn) {
+static int switch_to_websocket_impl(uvhttp_connection_t* conn) {
     if (!conn) {
-        return;
+        return -1;
     }
 
     /* Guard against re-entering a connection that is already closing. If the
@@ -1918,7 +1925,7 @@ void uvhttp_connection_switch_to_websocket(uvhttp_connection_t* conn) {
      * would leak. Return immediately: neither overwrite the state nor call
      * uv_read_stop/uv_read_start on a handle that is being closed. */
     if (conn->state == UVHTTP_CONN_STATE_CLOSING) {
-        return;
+        return -1;
     }
 
     /* stopHTTPread */
@@ -1931,11 +1938,19 @@ void uvhttp_connection_switch_to_websocket(uvhttp_connection_t* conn) {
     if (uv_read_start(conn->stream, on_alloc_buffer,
                       on_websocket_read) != 0) {
         UVHTTP_LOG_ERROR("Failed to start WebSocket reading\n");
+        /* Closes the connection; its close callbacks may free conn before
+         * this function returns (mock libuv runs them synchronously), so the
+         * caller must not touch conn again. */
         uvhttp_connection_close(conn);
-        return;
+        return -1;
     }
 
     UVHTTP_LOG_DEBUG("Switched to WebSocket mode for connection\n");
+    return 0;
+}
+
+void uvhttp_connection_switch_to_websocket(uvhttp_connection_t* conn) {
+    (void)switch_to_websocket_impl(conn);
 }
 
 /* closeWebSocketconnection */
