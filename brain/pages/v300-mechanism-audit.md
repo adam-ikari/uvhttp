@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-23T03:51:46"
+updated: "2026-12-23T04:35:28"
 ---
 
 <!-- compiled_truth -->
@@ -404,4 +404,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: decision
   summary: "WS 握手在 switch_to_websocket 失败后不再继续：内部 impl 返回 0/-1（公开 void 签名不变），失败立即返回 IO_ERROR；此前会读 conn->server、把正在关闭的连接注册进 manager 并返回 OK（clang 分析标 UAF）。mock 强制 read_start 失败的用例 + 变异负控；默认 143/143、ASan 154/154（2ed0526，PR #561 merge 7333045）"
   source: 2ed0526
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-23T04:35:28
+  kind: evidence
+  summary: "静态分析收官：GCC -fanalyzer 对 src/ 22 文件只有 5 条误报（2 leak 指针已存入容器、3 null-deref 受长度守卫）；clang --analyze 找到 1 个真缺陷（WS 切换失败后继续使用 conn，已修 2ed0526）与 1 条不可复现的 router 零容量告警（公开 API 下容量恒为 100，实测无溢出）。默认 143/143、ASan 154/154（27c1978）"
+  source: 27c1978
   affects: [v300-mechanism-audit]
