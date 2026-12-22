@@ -1610,6 +1610,9 @@ static int handler_compressed_with_vary(uvhttp_request_t* request,
     (void)request;
     const std::string body = CompressibleBody();
     uvhttp_response_set_header(response, "Vary", "Origin");
+    /* A different field name that merely contains "Accept-Encoding": it must
+     * not count as having declared the real one. */
+    uvhttp_response_set_header(response, "Vary", "X-Accept-Encoding");
     uvhttp_response_set_header(response, "Content-Type", "text/plain");
     uvhttp_response_set_compress(response, 1);
     uvhttp_response_set_body(response, body.data(), body.size());
@@ -1710,6 +1713,8 @@ TEST_F(E2EAutomatedTest, AppVaryDoesNotHideAcceptEncoding) {
     ASSERT_NE(hdr_end, std::string::npos);
     std::string headers = raw.substr(0, hdr_end);
     EXPECT_NE(headers.find("Vary: Origin"), std::string::npos) << headers;
+    EXPECT_NE(headers.find("Vary: X-Accept-Encoding"), std::string::npos)
+        << headers;
     EXPECT_NE(headers.find("Vary: Accept-Encoding"), std::string::npos)
         << headers;
 }
