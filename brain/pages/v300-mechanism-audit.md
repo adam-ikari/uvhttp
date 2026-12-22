@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [audit, cmake, packaging, api, docs]
 created: "2026-10-28T14:54:26"
-updated: "2026-12-21T16:19:45"
+updated: "2026-12-23T03:51:46"
 ---
 
 <!-- compiled_truth -->
@@ -398,4 +398,10 @@ pkg-config、Makefile 目标、scripts、构建产物、活跃文档示例。
   kind: evidence
   summary: "更正上一条：被 shell 吞掉的表达式是 `inputs.timeout / 60`（timeout-minutes 的计算）；现已改为显式 job_timeout_minutes 输入（3bd32db）"
   source: 3bd32db
+  affects: [v300-mechanism-audit]
+
+- time: 2026-12-23T03:51:46
+  kind: decision
+  summary: "WS 握手在 switch_to_websocket 失败后不再继续：内部 impl 返回 0/-1（公开 void 签名不变），失败立即返回 IO_ERROR；此前会读 conn->server、把正在关闭的连接注册进 manager 并返回 OK（clang 分析标 UAF）。mock 强制 read_start 失败的用例 + 变异负控；默认 143/143、ASan 154/154（2ed0526，PR #561 merge 7333045）"
+  source: 2ed0526
   affects: [v300-mechanism-audit]
