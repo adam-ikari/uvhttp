@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [ci, portability, macos, build]
 created: "2026-11-24T01:32:01"
-updated: "2026-12-18T16:33:22"
+updated: "2026-12-22T12:15:08"
 ---
 
 <!-- compiled_truth -->
@@ -60,4 +60,10 @@ runner）。作为 PR 必需门禁会因外部容量阻塞合并。设为 non-bl
   kind: evidence
   summary: "macOS 门禁已观察到变绿：decb587 补 _DARWIN_C_SOURCE 后，最近 15 次 ci-pr 的 macos-build 为 8 成功 / 7 失败；所有失败 run 都早于该修复（最近失败 2026-12-14T06:39Z，修复提交 06:58Z）。non-blocking 设置保留，因为排队取消仍会发生。"
   source: 2026-12-18 gh run list/view ci-pr.yml
+  affects: [macos-cross-platform-build]
+
+- time: 2026-12-22T12:15:08
+  kind: evidence
+  summary: "2026-12-22 观察：最近 8 次 ci-pr 的 macos-build 结论为 4 success、1 cancelled、3 无结论（含刚触发的 #557），无 failure。与 12-18 的记录（8 成功/7 失败，失败均早于 decb587）一致：macOS 门禁健康，仍保持非阻塞（排队取消仍会发生）"
+  source: 2026-12-22 gh run list/view ci-pr.yml
   affects: [macos-cross-platform-build]
