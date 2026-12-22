@@ -345,8 +345,20 @@ static void append_uint(char* buffer, size_t* pos, size_t capacity,
  * list of field names). */
 static int value_mentions(const char* value, const char* token) {
     size_t n = strlen(token);
-    for (const char* p = value; *p; ++p) {
-        if (strncasecmp(p, token, n) == 0) {
+    const char* p = value;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ',') {
+            p++;
+        }
+        const char* start = p;
+        while (*p && *p != ',') {
+            p++;
+        }
+        const char* end = p;
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) {
+            end--;
+        }
+        if ((size_t)(end - start) == n && strncasecmp(start, token, n) == 0) {
             return 1;
         }
     }
