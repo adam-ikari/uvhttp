@@ -224,3 +224,19 @@ TEST_F(UvhttpConnectionMockTest,
 
     uvhttp_connection_free(conn);
 }
+
+/* A failed uv_read_start inside the WS switch closes the connection (the
+ * mock runs the close callbacks synchronously, so conn can already be freed).
+ * The handshake must report failure and must not touch conn again - it used
+ * to read conn->server afterwards and register a dangling WS connection.
+ */
+TEST_F(UvhttpConnectionMockTest, WsHandshakeFailsWhenSwitchCannotRead) {
+    uvhttp_connection_t* conn = nullptr;
+    ASSERT_EQ(uvhttp_connection_new(server, &conn), UVHTTP_OK);
+    ASSERT_NE(conn, nullptr);
+
+    libuv_mock_set_uv_read_start_result(-1);
+    uvhttp_error_t rc = uvhttp_connection_handle_websocket_handshake(
+        conn, "dGhlIHNhbXBsZSBub25jZQ==");
+    EXPECT_NE(rc, UVHTTP_OK);
+}
